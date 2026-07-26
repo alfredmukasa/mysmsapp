@@ -10,7 +10,9 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+build
 *.local
+.env
 
 # @distube/ytdl-core runtime cache
 *-player-script.js

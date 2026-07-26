@@ -1,6 +1,15 @@
 import { useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import Head from 'next/head';
+
+const setMetaTag = (attr, key, content) => {
+  let tag = document.head.querySelector(`meta[${attr}="${key}"]`);
+  if (!tag) {
+    tag = document.createElement('meta');
+    tag.setAttribute(attr, key);
+    document.head.appendChild(tag);
+  }
+  tag.setAttribute('content', content);
+};
 
 const SharePage = () => {
   const [searchParams] = useSearchParams();
@@ -12,22 +21,20 @@ const SharePage = () => {
   useEffect(() => {
     // Update document title
     document.title = `Shared Message from ${userName}`;
-  }, [userName]);
+
+    setMetaTag('property', 'og:title', `Message shared by ${userName}`);
+    setMetaTag('property', 'og:description', message);
+    setMetaTag('property', 'og:image', iconUrl);
+    setMetaTag('property', 'og:type', 'website');
+
+    setMetaTag('name', 'twitter:card', 'summary_large_image');
+    setMetaTag('name', 'twitter:title', `Message shared by ${userName}`);
+    setMetaTag('name', 'twitter:description', message);
+    setMetaTag('name', 'twitter:image', iconUrl);
+  }, [userName, message, iconUrl]);
 
   return (
     <div className="share-page">
-      <Head>
-        <meta property="og:title" content={`Message shared by ${userName}`} />
-        <meta property="og:description" content={message} />
-        <meta property="og:image" content={iconUrl} />
-        <meta property="og:type" content="website" />
-        
-        <meta name="twitter:card" content="summary_large_image" />
-        <meta name="twitter:title" content={`Message shared by ${userName}`} />
-        <meta name="twitter:description" content={message} />
-        <meta name="twitter:image" content={iconUrl} />
-      </Head>
-
       <div className="share-container">
         <div className="share-card">
           <div className="share-header">
