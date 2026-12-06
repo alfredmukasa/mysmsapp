@@ -68,7 +68,7 @@ export default function FileWorkspace() {
             {types.every(type=>type==='pdf') && <label className="ws-upload-button">Add PDFs<input type="file" multiple accept=".pdf,application/pdf" disabled={busy} onChange={event=>{choose(event.target.files,true);event.target.value=''}} /></label>}
             <button className="ws-primary" disabled={!action || busy} onClick={run}>{busy?'Working…':action? action.label:'Choose an action'}</button>
           </div>
-          {id==='txt' && types[0]==='image' && <p className="ws-note">Image text extraction uses English OCR. The first run downloads a language model; the image is processed in your browser.</p>}
+          {id==='txt' && types[0]==='image' && <p className="ws-note">Image text extraction uses English OCR. The English model is loaded from this site; the image stays in your browser.</p>}
           {id==='pdf' && ['word','text','markdown'].includes(types[0]) && <p className="ws-note">Exports the text into a clean PDF. It does not preserve the original layout, tables, or images.</p>}
           {id==='pages' && action && <p className="ws-note">Renders whole PDF pages to PNGs in a ZIP. It does not extract individual embedded images.</p>}
           {id==='merge' && action && <p className="ws-note">PDFs merge in the order shown. Remove and re-add a file to change the order.</p>}

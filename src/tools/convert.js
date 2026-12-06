@@ -70,8 +70,20 @@ async function extract(file, format) {
       return text
     } finally { await doc.destroy() }
   }
-  const { createWorker } = await import('tesseract.js')
-  const worker = await createWorker('eng')
+  const [{ createWorker }, { default: workerPath }, { default: corePath }, { default: modelPath }] = await Promise.all([
+    import('tesseract.js'),
+    import('tesseract.js/dist/worker.min.js?url'),
+    import('tesseract.js-core/tesseract-core-lstm.wasm.js?url'),
+    import('@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz?url'),
+  ])
+  const langPath = new URL('.', new URL(modelPath, window.location.href)).href
+  let rejectStartup
+  const startupError = new Promise((_, reject) => { rejectStartup = reject })
+  const startWorker = createWorker('eng', 1, {
+    workerPath, corePath, langPath, workerBlobURL:false,
+    errorHandler: (error) => rejectStartup(new Error(String(error))),
+  })
+  const worker = await Promise.race([startWorker, startupError])
   try {
     const result = (await worker.recognize(file)).data.text.trim()
     if (!result) throw Error('No text was detected in the image.')
