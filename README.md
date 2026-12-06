@@ -1,50 +1,25 @@
-# React + TypeScript + Vite
+# My SMS App
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+A React/Vite utility site for file conversion and personal message cards.
 
-Currently, two official plugins are available:
+## Run or deploy
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react/README.md) uses [Babel](https://babeljs.io/) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+Use Node.js 22 or newer.
 
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type aware lint rules:
-
-- Configure the top-level `parserOptions` property like this:
-
-```js
-export default tseslint.config({
-  languageOptions: {
-    // other options...
-    parserOptions: {
-      project: ['./tsconfig.node.json', './tsconfig.app.json'],
-      tsconfigRootDir: import.meta.dirname,
-    },
-  },
-})
+```sh
+npm ci
+npm run build
+npm run lint
+node --test scripts/cards.test.mjs
+npm run preview
 ```
 
-- Replace `tseslint.configs.recommended` to `tseslint.configs.recommendedTypeChecked` or `tseslint.configs.strictTypeChecked`
-- Optionally add `...tseslint.configs.stylisticTypeChecked`
-- Install [eslint-plugin-react](https://github.com/jsx-eslint/eslint-plugin-react) and update the config:
+On Vercel, use the included configuration and a **preview branch** before production. Confirm the build is accessible to link crawlers: a preview behind Vercel authentication cannot generate third-party link previews. Open a public HTTPS message link in a private browser and check the HTML response and PNG response before sending it to a small test group. Then try pasting a fresh link into WhatsApp, Messenger, Telegram, and SMS. Their preview policies and caches vary; some apps truncate or disable previews. There is no app-side way to force them. The opened card page contains the full message.
 
-```js
-// eslint.config.js
-import react from 'eslint-plugin-react'
+## Message links
 
-export default tseslint.config({
-  // Set the react version
-  settings: { react: { version: '18.3' } },
-  plugins: {
-    // Add the react plugin
-    react,
-  },
-  rules: {
-    // other rules...
-    // Enable its recommended rules
-    ...react.configs.recommended.rules,
-    ...react.configs['jsx-runtime'].rules,
-  },
-})
-```
+The link includes the sender name, message, and card theme. These public links are encoded, not encrypted, and cannot be edited or individually revoked after they are copied. Do not include private information. The recipient can start their own editable version with a blank sender field. The site does not send SMS itself. Links do not rely on MongoDB or a shortener.
+
+## File tools
+
+All current tools live at `/tools`; old tool routes redirect there. The input selection controls which actions are enabled. Supported actions include Markdown to PDF/HTML/TXT; PDF merge, split, text extraction and page image export; image to PNG/JPG/WebP/PDF and English OCR; and TXT or DOCX text to PDF. Text-to-PDF does not preserve document layout; PDF page-image export is not individual embedded-image extraction. Scan-only PDFs can be rendered to images first. OCR downloads an English language model the first time and processes the image in the browser. Do not advertise conversion to Office, audio or video formats: those conversions are not implemented.

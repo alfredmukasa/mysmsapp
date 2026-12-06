@@ -1,4 +1,27 @@
 {
   "framework": "vite",
-  "outputDirectory": "build"
+  "outputDirectory": "build",
+  "rewrites": [
+    {
+      "source": "/s/:card",
+      "destination": "/api/share?card=:card"
+    },
+    {
+      "source": "/card-image/:card",
+      "destination": "/api/share-image?card=:card"
+    },
+    {
+      "source": "/:route(messages|about|tools|image-to-text|pdf-tools|image-conversion|pdf-to-image|merge-pdfs|word-to-pdf|split-pdfs|compress-pdf|pdf-to-text|video-downloader)",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/messages/:path*",
+      "destination": "/index.html"
+    }
+  ],
+  "functions": {
+    "api/share-image.js": {
+      "includeFiles": "public/fonts/DejaVuSans.ttf"
+    }
+  }
 }
