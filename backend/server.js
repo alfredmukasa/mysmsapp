@@ -4,7 +4,7 @@ const ytdl = require('@distube/ytdl-core');
 const app = express();
 
 app.use(cors({
-  origin: ['http://localhost:5173', 'http://localhost:5174', 'http://localhost:5000', 'http://localhost:3000'],
+  origin: ['http://localhost:5173', 'http://localhost:5174', 'http://localhost:5000', 'http://localhost:3000', ...(process.env.VIDEO_CORS_ORIGINS || '').split(',').map(origin => origin.trim()).filter(Boolean)],
   methods: ['GET', 'POST'],
   credentials: true
 }));
@@ -136,7 +136,20 @@ app.post('/api/download', async (req, res) => {
 
       const sanitizedTitle = info.videoDetails.title.replace(/[^\w\s-]/g, '');
       res.header('Content-Disposition', `attachment; filename="${sanitizedTitle}.mp4"`);
-      ytdl(url, { format }).pipe(res);
+      res.header('Content-Type', 'video/mp4');
+      const total = Number(format.contentLength);
+      if (Number.isSafeInteger(total) && total > 0) res.header('Content-Length', String(total));
+      const stream = ytdl(url, { format });
+      res.once('close', () => stream.destroy());
+      stream.once('error', err => {
+        if (res.headersSent) res.destroy(err);
+        else {
+          res.removeHeader('Content-Length');
+          res.removeHeader('Content-Disposition');
+          res.status(502).json({ message: 'The video source interrupted the transfer' });
+        }
+      });
+      stream.pipe(res);
     } else {
       return res.status(400).json({ 
         message: 'Direct download currently supported only for YouTube videos' 

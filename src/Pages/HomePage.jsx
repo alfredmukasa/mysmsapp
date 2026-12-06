@@ -1,14 +1,23 @@
 import { Link } from 'react-router-dom'
-import '../Styles/workspace.css'
+import { ArrowUpRight, CirclePlay, Files, MessageSquareText, ShieldCheck } from 'lucide-react'
+import { AppNav, WorkspaceHeader } from '../workspace/Chrome'
+
+const destinations = [
+  { path:'/tools', id:'01 / FILE TOOLS', name:'File workspace', detail:'Convert formats, merge PDFs, and pull text from documents or images.', icon:Files },
+  { path:'/messages', id:'02 / MESSAGES', name:'Message studio', detail:'Start with a template or write your own message. Share it as a personal card.', icon:MessageSquareText },
+  { path:'/video-downloader', id:'03 / VIDEO', name:'Video tools', detail:'Check a YouTube link, choose a quality, and follow the download.', icon:CirclePlay },
+]
 
 export default function HomePage() {
   return <main className="ws">
-    <nav className="ws-top" aria-label="Main navigation"><Link className="ws-brand" aria-current="page" to="/">My SMS App</Link><Link to="/tools">File tools</Link><Link to="/messages">Messages</Link></nav>
-    <header className="ws-header ws-home-header"><p className="ws-kicker">EVERYDAY UTILITIES</p><h1>Useful tools. Nothing in the way.</h1><p>Work with a file or send a message that feels like yours.</p></header>
-    <div className="ws-grid ws-home-grid">
-      <section className="ws-panel"><p className="ws-kicker">01 / FILES</p><h2>File workspace</h2><p>Convert supported formats, merge PDFs, and extract text without uploading your files.</p><Link className="ws-primary" to="/tools">Open file tools</Link></section>
-      <section className="ws-panel"><p className="ws-kicker">02 / MESSAGES</p><h2>Message studio</h2><p>Write a personal message and share a link to a designed card.</p><Link className="ws-primary" to="/messages">Create a message</Link></section>
-    </div>
-    <footer className="ws-footer"><Link to="/about">About</Link><Link to="/video-downloader">Video downloader</Link></footer>
+    <AppNav />
+    <WorkspaceHeader overline="YOUR WORKSPACE" title="Make quick work of everyday tasks." description="Work with your files, create a personal message, or open the video tool." />
+    <section className="ws-home-grid" aria-label="Workspace tools">
+      {destinations.map(({path,id,name,detail,icon:Icon}) => <Link key={path} to={path} className="ws-panel ws-launch-card ws-enter">
+        <div className="ws-launch-top"><span className="ws-tile"><Icon size={22} strokeWidth={1.7}/></span><ArrowUpRight size={18} strokeWidth={1.5}/></div>
+        <p className="ws-kicker">{id}</p><h2>{name}</h2><p>{detail}</p>
+      </Link>)}
+    </section>
+    <footer className="ws-footer"><span><ShieldCheck size={15}/> File conversions run on your device.</span><Link to="/about">About</Link></footer>
   </main>
 }

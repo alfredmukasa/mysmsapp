@@ -45,7 +45,7 @@ async function convertImage(file, target) {
   } finally { bitmap.close() }
 }
 
-async function extract(file, format) {
+async function extract(file, format, progress) {
   if (format === 'text') return file.text()
   if (format === 'markdown') {
     const parsed = new DOMParser().parseFromString(await markdownHtml(await file.text()), 'text/html')
@@ -61,6 +61,7 @@ async function extract(file, format) {
       if (doc.numPages > 100) throw Error('Text extraction is limited to 100 pages.')
       const pages = []
       for (let i=1; i<=doc.numPages; i++) {
+        progress('Reading PDF text…', (i-1)/doc.numPages*100, 'Page '+i+' of '+doc.numPages)
         const page = await doc.getPage(i)
         const content = await page.getTextContent()
         pages.push(content.items.map(item => (item.str || '') + (item.hasEOL ? '\n' : ' ')).join('').trim())
@@ -81,6 +82,10 @@ async function extract(file, format) {
   const startupError = new Promise((_, reject) => { rejectStartup = reject })
   const startWorker = createWorker('eng', 1, {
     workerPath, corePath, langPath, workerBlobURL:false,
+    logger: ({status,progress:percent}) => {
+      if(status==='recognizing text') progress('Reading the image…',percent*100)
+      else progress('Loading English OCR…')
+    },
     errorHandler: (error) => rejectStartup(new Error(String(error))),
   })
   const worker = await Promise.race([startWorker, startupError])
@@ -91,12 +96,13 @@ async function extract(file, format) {
   } finally { await worker.terminate() }
 }
 
-export async function runTool(id, files) {
+export async function runTool(id, files, progress = () => {}) {
   const file = files[0]
   const format = detect(file)
   const name = stem(file)
+  progress(id==='txt'?'Reading text…':id==='merge'?'Opening PDFs…':id==='split'?'Preparing to split PDF…':id==='pages'?'Opening PDF pages…':'Converting file…')
   if (['png','jpg','webp'].includes(id)) return { name:name+'.'+id, blob:await convertImage(file,id) }
-  if (id === 'txt') return { name:name+'.txt', blob:textBlob(await extract(file,format)) }
+  if (id === 'txt') return { name:name+'.txt', blob:textBlob(await extract(file,format,progress)) }
   if (id === 'html') {
     const content = format === 'markdown' ? await markdownHtml(await file.text()) : '<pre>'+escape(await file.text())+'</pre>'
     const html = '<!doctype html><html lang="en"><meta charset="utf-8"><title>'+escape(name)+'</title><main>'+content+'</main></html>'
@@ -112,7 +118,7 @@ export async function runTool(id, files) {
       const scale = Math.min(170/size.width,257/size.height)
       pdf.addImage(data,'PNG',20,20,size.width*scale,size.height*scale)
     } else {
-      const value = await extract(file,format)
+      const value = await extract(file,format,progress)
       if (/[^\x00-\x7f]/.test(value)) {
         const font = new Uint8Array(await (await fetch('/fonts/DejaVuSans.ttf')).arrayBuffer())
         let binary = ''
@@ -133,10 +139,12 @@ export async function runTool(id, files) {
   if (id === 'merge') {
     const { PDFDocument } = await import('pdf-lib')
     const out = await PDFDocument.create()
-    for (const entry of files) {
+    for (const [i,entry] of files.entries()) {
+      progress('Merging PDFs…',i/(files.length+1)*100,'File '+(i+1)+' of '+files.length)
       const src = await PDFDocument.load(await entry.arrayBuffer())
       for (const page of await out.copyPages(src, src.getPageIndices())) out.addPage(page)
     }
+    progress('Writing merged PDF…',files.length/(files.length+1)*100)
     return {name:'merged.pdf',blob:pdfBlob(await out.save())}
   }
   const { default: JSZip } = await import('jszip')
@@ -146,6 +154,7 @@ export async function runTool(id, files) {
     const src = await PDFDocument.load(await file.arrayBuffer())
     if (src.getPageCount() > 100) throw Error('Split is limited to 100 pages.')
     for (const i of src.getPageIndices()) {
+      progress('Splitting PDF…', i/(src.getPageCount()+1)*100, 'Page '+(i+1)+' of '+src.getPageCount())
       const out = await PDFDocument.create()
       const [page] = await out.copyPages(src,[i]); out.addPage(page)
       zip.file('page-'+(i+1)+'.pdf',await out.save())
@@ -155,6 +164,7 @@ export async function runTool(id, files) {
     try {
       if (doc.numPages > 25) throw Error('Image export is limited to 25 pages.')
       for (let i=1; i<=doc.numPages; i++) {
+        progress('Exporting page images…',(i-1)/(doc.numPages+1)*100,'Page '+i+' of '+doc.numPages)
         const page = await doc.getPage(i)
         const natural = page.getViewport({scale:1})
         const viewport = page.getViewport({scale:Math.min(1.5, 1800/Math.max(natural.width,natural.height))})
@@ -166,5 +176,5 @@ export async function runTool(id, files) {
       }
     } finally { await doc.destroy() }
   } else throw Error('This action is not supported.')
-  return {name:name+'-pages.zip',blob:await zip.generateAsync({type:'blob'})}
+  return {name:name+'-pages.zip',blob:await zip.generateAsync({type:'blob'},({percent})=>progress('Packaging ZIP…',undefined,Math.round(percent)+'% of ZIP written'))}
 }
