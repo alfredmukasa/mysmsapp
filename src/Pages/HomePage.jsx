@@ -5,7 +5,7 @@ import { AppNav, WorkspaceHeader } from '../workspace/Chrome'
 const destinations = [
   { path:'/tools', id:'01 / FILE TOOLS', name:'File workspace', detail:'Convert formats, merge PDFs, and pull text from documents or images.', icon:Files },
   { path:'/messages', id:'02 / MESSAGES', name:'Message studio', detail:'Start with a template or write your own message. Share it as a personal card.', icon:MessageSquareText },
-  { path:'/video-downloader', id:'03 / VIDEO', name:'Video tools', detail:'Check a YouTube link, choose a quality, and follow the download.', icon:CirclePlay },
+  { path:'/video-downloader', id:'03 / VIDEO', name:'Video tools', detail:'Download a direct video file or open a YouTube preview.', icon:CirclePlay },
 ]
 
 export default function HomePage() {

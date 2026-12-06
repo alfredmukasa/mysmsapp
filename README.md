@@ -28,4 +28,6 @@ All current tools live at `/tools`; old tool routes redirect there. The input se
 
 The app has phone, tablet, and desktop layouts and respects reduced-motion preferences. Interface sounds are optional and off by default. File actions report stages or page/file counts; video transfer percentages are only shown when the server provides the content length. Unknown totals show bytes received and an activity bar.
 
-The video UI uses the existing Express service, with `http://localhost:5000` as a development-only default. Configure `VITE_VIDEO_API_URL` on an HTTPS Vercel deployment and set the frontend origin in the service’s comma-separated `VIDEO_CORS_ORIGINS` allowlist. The app reports the service as disconnected if the API URL is not configured. A valid live integration depends on the existing video service and upstream availability.
+The Video tab downloads authorized MP4, MOV, M4V, and WebM files over HTTPS with browser streaming, honest progress, and cancellation. The source must allow cross-origin requests and return the correct video content type. Redirects, credentialed URLs, YouTube media URLs and transfers over 128 MB aren’t supported. The built-in sample runs entirely on the deployment. No public proxy or video API is necessary.
+
+YouTube watch, Shorts, live and short links can open a privacy-enhanced official player on request; playback depends on the video owner’s settings. YouTube Studio is linked for downloading your own uploads. The archived Express/ytdl path is not used by the hosted Video tab.
