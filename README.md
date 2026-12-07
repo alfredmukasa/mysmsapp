@@ -31,3 +31,5 @@ The app has phone, tablet, and desktop layouts and respects reduced-motion prefe
 The Video tab downloads authorized MP4, MOV, M4V, and WebM files over HTTPS with browser streaming, honest progress, and cancellation. The source must allow cross-origin requests and return the correct video content type. Redirects, credentialed URLs, YouTube media URLs and transfers over 128 MB aren’t supported. The built-in sample runs entirely on the deployment. No public proxy or video API is necessary.
 
 YouTube watch, Shorts, live and short links can open a privacy-enhanced official player on request; playback depends on the video owner’s settings. YouTube Studio is linked for downloading your own uploads. The archived Express/ytdl path is not used by the hosted Video tab.
+
+Conversions keep the last result ready to download again until you change the inputs. The PDF merge arrows control the output order. All templates can be browsed or searched; copying text does not publish a message card.

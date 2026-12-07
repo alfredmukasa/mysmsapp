@@ -57,13 +57,13 @@ export default function VideoDownload() {
     <WorkspaceHeader overline="VIDEO TOOLS" title="Preview or download a video." description="Save a direct video file, or open a YouTube video in the official player."><SoundToggle sound={sound}/></WorkspaceHeader>
     <div className="ws-video-grid">
       <section className="ws-panel ws-enter">
-        <h2>Video link</h2>
+        <div className="ws-panel-heading"><h2>Video link</h2><span className="ws-tag">Preview &amp; download</span></div>
         <form className="ws-form" onSubmit={inspect}>
           <label>Video URL<input type="url" required placeholder="https://example.com/video.mp4" disabled={busy} value={input} onChange={event=>reset(event.target.value)}/></label>
           <div className="ws-actions"><button className="ws-primary" disabled={busy||!input.trim()}><Link2 size={17}/> Check link</button><button type="button" disabled={busy} onClick={useSample}>Try a sample</button></div>
         </form>
         {selected?.kind==='file'&&<div className="ws-video-settings ws-enter">
-          <h3>{selected.sample?'Built-in sample':'Direct video file'}</h3>
+          <div className="ws-panel-heading"><h3>{selected.sample?'Built-in sample':'Direct video file'}</h3><span className="ws-tag">File link</span></div>
           <p className="ws-note">{selected.sample?'This short clip was created for testing.':'Only download files you own or have permission to save.'}</p>
           <div className="ws-actions">
             <button className="ws-primary" disabled={busy} onClick={download}><Download size={17}/> Download video</button>
@@ -75,7 +75,7 @@ export default function VideoDownload() {
           {preview&&<video src={selected.url} crossOrigin="anonymous" controls playsInline preload="metadata" onError={()=>setFeedback('This file could not be played in your browser. You can still try downloading it.')}/>}
         </div>}
         {selected?.kind==='youtube'&&<div className="ws-video-settings ws-enter">
-          <h3>YouTube video</h3>
+          <div className="ws-panel-heading"><h3>YouTube video</h3><span className="ws-tag">Player only</span></div>
           <p className="ws-note">Watch here or on YouTube. To save a video you uploaded, use the download option in YouTube Studio.</p>
           <div className="ws-actions">
             <button className="ws-primary" onClick={()=>setPreview(!preview)}><CirclePlay size={17}/>{preview?'Hide player':'Load YouTube player'}</button>

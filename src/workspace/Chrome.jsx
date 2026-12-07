@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { NavLink } from 'react-router-dom'
-import { Check, CirclePlay, Files, LayoutGrid, LoaderCircle, MessageSquareText, Volume2, VolumeX } from 'lucide-react'
+import { Check, CirclePlay, Files, Info, LayoutGrid, LoaderCircle, MessageSquareText, Volume2, VolumeX } from 'lucide-react'
 import '../Styles/workspace.css'
 
 const links = [
@@ -12,15 +12,18 @@ const links = [
 
 export function AppNav() {
   return <header className="ws-shell-header">
-    <NavLink className="ws-brand" to="/" end><span className="ws-brand-icon"><MessageSquareText size={17} strokeWidth={1.8} /></span><span>My SMS App</span></NavLink>
+    <a className="ws-skip" href="#workspace-start">Skip to workspace</a>
+    <NavLink className="ws-brand" to="/" end><span className="ws-brand-icon"><MessageSquareText size={17} strokeWidth={1.8} /></span><span>My SMS App<small className="ws-brand-caption">Everyday tools</small></span></NavLink>
+    <span className="ws-rail-label">WORKSPACE</span>
     <nav className="ws-top" aria-label="Main navigation">
       {links.map(([path,label,Icon])=><NavLink key={path} to={path} end={path==='/'}><Icon size={19} strokeWidth={1.7} /><span>{label}</span></NavLink>)}
     </nav>
+    <NavLink className="ws-rail-about" to="/about"><Info size={17} strokeWidth={1.7}/> About</NavLink>
   </header>
 }
 
 export function WorkspaceHeader({overline,title,description,children}) {
-  return <header className="ws-header ws-enter">
+  return <header id="workspace-start" className="ws-header ws-enter" tabIndex={-1}>
     <div><p className="ws-kicker">{overline}</p><h1>{title}</h1><p className="ws-subtitle">{description}</p></div>
     {children}
   </header>
