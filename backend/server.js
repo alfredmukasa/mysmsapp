@@ -1,7 +1,35 @@
+try {
+  require('dotenv').config();
+} catch (error) {
+  /* dotenv is optional; env vars can also be set directly */
+}
+
 const express = require('express');
 const cors = require('cors');
 const ytdl = require('@distube/ytdl-core');
 const app = express();
+
+// --- SMS (Twilio) ---
+// Add TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_FROM_NUMBER to backend/.env
+// (copy backend/.env.example). The client is created lazily so the server still
+// runs when Twilio is not installed or not configured.
+let twilioClient = null;
+let twilioResolved = false;
+const getTwilioClient = () => {
+  if (twilioResolved) return twilioClient;
+  twilioResolved = true;
+  const sid = process.env.TWILIO_ACCOUNT_SID;
+  const token = process.env.TWILIO_AUTH_TOKEN;
+  if (!sid || !token) return (twilioClient = null);
+  try {
+    const twilio = require('twilio');
+    twilioClient = twilio(sid, token);
+  } catch (error) {
+    console.error('Twilio SDK not installed. Run "npm install" in backend/.', error.message);
+    twilioClient = null;
+  }
+  return twilioClient;
+};
 
 app.use(cors({
   origin: ['http://localhost:5173', 'http://localhost:5174', 'http://localhost:5000', 'http://localhost:3000'],
@@ -148,7 +176,42 @@ app.post('/api/download', async (req, res) => {
   }
 });
 
-const PORT = process.env.PORT || 5000;
+app.post('/api/send-sms', async (req, res) => {
+  const { to, body } = req.body || {};
+  if (!to || !body) {
+    return res.status(400).json({ ok: false, message: 'A phone number (to) and message (body) are required.' });
+  }
+
+  const from = process.env.TWILIO_FROM_NUMBER;
+  const client = getTwilioClient();
+  if (!client || !from) {
+    return res.status(501).json({
+      ok: false,
+      configured: false,
+      message:
+        'SMS sending is not configured. Add TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_FROM_NUMBER to backend/.env.',
+    });
+  }
+
+  try {
+    const message = await client.messages.create({ to, from, body });
+    res.json({ ok: true, sid: message.sid, status: message.status });
+  } catch (error) {
+    console.error('send-sms error:', error.message);
+    res.status(502).json({ ok: false, message: error.message || 'Failed to send SMS.' });
+  }
+});
+
+// Inbound SMS webhook — set this public URL as the Messaging webhook in the
+// Twilio console once the backend is deployed. Twilio posts form-encoded data.
+app.post('/api/sms/incoming', express.urlencoded({ extended: false }), (req, res) => {
+  const { From, Body } = req.body || {};
+  console.log('Inbound SMS from %s: %s', From, Body);
+  res.type('text/xml').send('<Response></Response>');
+});
+
+// Default 5050 — on macOS port 5000 is used by AirPlay Receiver (ControlCenter).
+const PORT = process.env.PORT || 5050;
 app.listen(PORT, () => {
   console.log(`Server running on http://localhost:${PORT}`);
 });
