@@ -1,0 +1,11 @@
+# Never copy host (arm64/macOS) artifacts into the image — it builds its own.
+node_modules
+bin
+tmp
+.cache
+.env
+.env.*
+*.log
+npm-debug.log*
+Dockerfile
+.dockerignore

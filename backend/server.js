@@ -31,8 +31,13 @@ const getTwilioClient = () => {
   return twilioClient;
 };
 
+// When the frontend is served same-origin (Cloudflare Worker proxies /api/* to
+// this container) CORS is moot. For direct/cross-origin access in dev or other
+// hosts, allow localhost plus any origins in ALLOWED_ORIGIN (comma-separated).
+const allowedOrigins = ['http://localhost:5173', 'http://localhost:5174', 'http://localhost:5000', 'http://localhost:3000'];
+if (process.env.ALLOWED_ORIGIN) allowedOrigins.push(...process.env.ALLOWED_ORIGIN.split(',').map((s) => s.trim()).filter(Boolean));
 app.use(cors({
-  origin: ['http://localhost:5173', 'http://localhost:5174', 'http://localhost:5000', 'http://localhost:3000'],
+  origin: allowedOrigins,
   methods: ['GET', 'POST'],
   credentials: true
 }));
@@ -86,7 +91,10 @@ const run = promisify(execFile);
 const upload = multer({ dest: os.tmpdir(), limits: { fileSize: 100 * 1024 * 1024 } });
 
 /* ---- Video tool: info / stream / download / transcribe (yt-dlp + offline Whisper) ---- */
-const mediaUpload = multer({ dest: os.tmpdir(), limits: { fileSize: 1024 * 1024 * 1024 } }); // up to 1 GB
+// Capped at 100 MB: when deployed behind a Cloudflare Worker the request body
+// passes through the Worker, whose limit is 100 MB. The client caps uploads too.
+const MAX_UPLOAD = Number(process.env.MAX_UPLOAD_MB || 100) * 1024 * 1024;
+const mediaUpload = multer({ dest: os.tmpdir(), limits: { fileSize: MAX_UPLOAD } });
 
 const guardBins = (res) => {
   if (media.binsReady()) return true;
@@ -172,16 +180,28 @@ app.post('/api/media/transcribe', mediaUpload.single('file'), async (req, res) =
 const has = async (bin) => {
   try { await run('which', [bin]); return true; } catch { return false; }
 };
+
+// ImageMagick 7 ships `magick`; ImageMagick 6 (Debian/Ubuntu) ships `convert`.
+// Use whichever exists so the converter works on Linux and macOS alike.
+let imBinCache;
+const imageMagickBin = async () => {
+  if (imBinCache !== undefined) return imBinCache;
+  if (await has('magick')) imBinCache = 'magick';
+  else if (await has('convert')) imBinCache = 'convert';
+  else imBinCache = null;
+  return imBinCache;
+};
 const OFFICE = new Set(['doc','docx','docm','dot','dotx','odt','rtf','txt','md','csv','xls','xlsx','xlsm','ods','ppt','pptx','pptm','pps','ppsx','odp','key','pages','numbers','pub','wpd','html','htm','xps']);
 const FORMATS = { jpg: 'jpeg', jpeg: 'jpeg', png: 'png', webp: 'webp', pdf: 'pdf' };
 
 const toImage = async (input, ext, format, quality, width, workDir) => {
   const out = path.join(workDir, `out.${format === 'jpeg' ? 'jpg' : format}`);
-  if (await has('magick')) {
+  const im = await imageMagickBin();
+  if (im) {
     const args = [`${input}[0]`, '-background', 'white', '-alpha', 'remove', '-alpha', 'off'];
     if (width) args.push('-resize', `${width}x`);
     args.push('-quality', String(quality), out);
-    await run('magick', args);
+    await run(im, args);
     return out;
   }
   if (process.platform === 'darwin' && await has('sips')) {
@@ -198,7 +218,7 @@ const toImage = async (input, ext, format, quality, width, workDir) => {
 app.get('/api/convert/capabilities', async (req, res) => {
   res.json({
     office: await has('soffice'),
-    imagemagick: await has('magick'),
+    imagemagick: !!(await imageMagickBin()),
     sips: process.platform === 'darwin' && await has('sips'),
   });
 });

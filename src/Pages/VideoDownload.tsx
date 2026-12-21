@@ -41,8 +41,12 @@ const saveBlob = (blob: Blob, name: string) => {
 
 // A failed fetch() throws a TypeError ("Failed to fetch") when the server is
 // unreachable — turn that into a clear, actionable message.
+// Largest local file we accept for upload/transcription. Kept in step with the
+// backend cap (MAX_UPLOAD_MB) and the Cloudflare Worker's 100 MB body limit.
+const MAX_UPLOAD_MB = 100;
+
 const netMsg = (e: unknown, fallback: string) => {
-  if (e instanceof TypeError) return 'Couldn’t reach the video server. Start the backend (npm start in backend/) and try again.';
+  if (e instanceof TypeError) return 'Couldn’t reach the video server. Please check your connection and try again.';
   if (e instanceof Error) return e.message;
   return fallback;
 };
@@ -176,6 +180,10 @@ const VideoDownload = () => {
 
   /* ---------- pick / drop a local file ---------- */
   const takeFile = (f: File) => {
+    if (f.size > MAX_UPLOAD_MB * 1024 * 1024) {
+      setNotice(`That file is ${prettyBytes(f.size)}. Please choose one under ${MAX_UPLOAD_MB} MB, or paste a link instead.`);
+      return;
+    }
     setFile(f); setInfo(null); setUrl(''); setNotice(''); setSavedSize(null); setTranscript(null);
     setQuality('best'); setShowPicker(false);
   };
