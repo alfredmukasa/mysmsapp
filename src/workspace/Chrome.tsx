@@ -7,7 +7,6 @@ import {
   type LucideIcon,
   MessageSquareText,
   PenLine,
-  Wrench,
 } from 'lucide-react';
 
 type NavItem = {
@@ -18,8 +17,7 @@ type NavItem = {
 };
 
 const links: NavItem[] = [
-  { to: '/', label: 'Home', icon: LayoutGrid, end: true },
-  { to: '/tools', label: 'Tools', icon: Wrench },
+  { to: '/', label: 'Convert', icon: LayoutGrid, end: true },
   { to: '/video-downloader', label: 'Video', icon: CirclePlay },
   { to: '/messages', label: 'Messages', icon: PenLine },
 ];

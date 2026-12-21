@@ -1,15 +1,23 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { Link, Navigate, Route, BrowserRouter as Router, Routes } from 'react-router-dom';
 import HomePage from './Pages/HomePage';
-import PDFTools from './Pages/PDFTools';
-import ImageConversion from './Pages/ImageConversion';
-import ImageToText from './Pages/ImageToText';
-import VideoDownload from './Pages/VideoDownload';
-import Messages from './Pages/Messages';
 import AboutPage from './Pages/AboutPage';
 import { AppNav } from './workspace/Chrome';
-import ToolsLayout from './workspace/ToolsLayout';
 import './Styles/workspace.css';
+
+// Heavy routes are code-split so their deps (Lottie, jsPDF, react-player)
+// load only when the user opens them.
+const VideoDownload = lazy(() => import('./Pages/VideoDownload'));
+const Messages = lazy(() => import('./Pages/Messages'));
+
+const RouteFallback = () => (
+  <main className="ws">
+    <div className="route-loading" role="status" aria-live="polite">
+      <span className="route-spin" aria-hidden="true" />
+      Loading…
+    </div>
+  </main>
+);
 
 const NotFound = () => (
   <main className="tool-page">
@@ -28,31 +36,27 @@ const App = () => (
     <div className="app-shell">
       <AppNav />
       <div className="app-content" id="workspace-start" tabIndex={-1}>
+        <Suspense fallback={<RouteFallback />}>
         <Routes>
           <Route path="/" element={<HomePage />} />
-          <Route path="/tools" element={<ToolsLayout />}>
-            <Route index element={<Navigate to="/tools/documents" replace />} />
-            <Route path="documents" element={<PDFTools />} />
-            <Route path="documents/:tool" element={<PDFTools />} />
-            <Route path="images" element={<ImageConversion />} />
-            <Route path="text" element={<ImageToText />} />
-          </Route>
+          <Route path="/tools/*" element={<Navigate to="/" replace />} />
           {/* Redirects from the previous standalone tool routes */}
-          <Route path="/pdf-tools" element={<Navigate to="/tools/documents" replace />} />
-          <Route path="/merge-pdfs" element={<Navigate to="/tools/documents/merge" replace />} />
-          <Route path="/split-pdfs" element={<Navigate to="/tools/documents/split" replace />} />
-          <Route path="/compress-pdf" element={<Navigate to="/tools/documents/compress" replace />} />
-          <Route path="/pdf-to-image" element={<Navigate to="/tools/documents/to-image" replace />} />
-          <Route path="/pdf-to-text" element={<Navigate to="/tools/documents/to-text" replace />} />
-          <Route path="/word-to-pdf" element={<Navigate to="/tools/documents/word" replace />} />
-          <Route path="/image-conversion" element={<Navigate to="/tools/images" replace />} />
-          <Route path="/image-to-text" element={<Navigate to="/tools/text" replace />} />
+          <Route path="/pdf-tools" element={<Navigate to="/" replace />} />
+          <Route path="/merge-pdfs" element={<Navigate to="/" replace />} />
+          <Route path="/split-pdfs" element={<Navigate to="/" replace />} />
+          <Route path="/compress-pdf" element={<Navigate to="/" replace />} />
+          <Route path="/pdf-to-image" element={<Navigate to="/" replace />} />
+          <Route path="/pdf-to-text" element={<Navigate to="/" replace />} />
+          <Route path="/word-to-pdf" element={<Navigate to="/" replace />} />
+          <Route path="/image-conversion" element={<Navigate to="/" replace />} />
+          <Route path="/image-to-text" element={<Navigate to="/" replace />} />
           <Route path="/video-downloader" element={<VideoDownload />} />
           <Route path="/messages" element={<Messages />} />
           <Route path="/messages/generate" element={<Messages />} />
           <Route path="/about" element={<AboutPage />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
+        </Suspense>
       </div>
     </div>
   </Router>

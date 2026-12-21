@@ -1,321 +1,203 @@
-import React, { useMemo, useRef, useState } from 'react';
-import { Copy, Send, Sparkles } from 'lucide-react';
-import { API_BASE_URL } from '../apiConfig';
+import React, { useMemo, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { Lottie } from 'lottie-react';
+import { Check, Copy, Share2 } from 'lucide-react';
 import { useSound } from '../workspace/useSound';
+import allAnim from '../assets/lottie/all.json';
+import loveAnim from '../assets/lottie/love.json';
+import wishesAnim from '../assets/lottie/wishes.json';
+import greetingsAnim from '../assets/lottie/greetings.json';
+import blessingsAnim from '../assets/lottie/blessings.json';
+import gratitudeAnim from '../assets/lottie/gratitude.json';
+import celebrationsAnim from '../assets/lottie/celebrations.json';
 
-type Category = { name: string; blurb: string; messages: string[] };
+/* The app provides ready-to-use messages; the user browses, copies and shares.
+   Category icons are animated Lottie emoji (Google Noto, Apache-2.0), bundled
+   locally so they animate offline. */
 
-const categories: Category[] = [
-  {
-    name: 'Greetings',
-    blurb: 'Warm hellos',
-    messages: [
-      'Hello {name}, hope you are having a wonderful day!',
-      'Good morning {name}! Wishing you a bright day ahead.',
-      'Hi {name}, just thinking of you today.',
-    ],
-  },
-  {
-    name: 'Blessings',
-    blurb: 'Prayers & peace',
-    messages: [
-      'Praying for you today, {name}. Stay blessed.',
-      'May your day be filled with peace and joy, {name}.',
-      'Sending you strength and good thoughts, {name}.',
-    ],
-  },
-  {
-    name: 'Gratitude',
-    blurb: 'Say thanks',
-    messages: [
-      'Thank you so much, {name}! It means a lot.',
-      '{name}, I really appreciate everything you do.',
-    ],
-  },
-  {
-    name: 'Reminders',
-    blurb: 'Nudges',
-    messages: [
-      'Hi {name}, a friendly reminder about our plan.',
-      '{name}, don\u2019t forget to confirm when you can.',
-    ],
-  },
-  {
-    name: 'Celebrations',
-    blurb: 'Good news',
-    messages: [
-      'Congratulations {name}! So happy for you.',
-      'Happy birthday {name}! Have a lovely one.',
-    ],
-  },
+type Cat = { id: string; name: string; color: string; anim: object };
+const CATS: Cat[] = [
+  { id: 'all', name: 'All', color: '#a1a1aa', anim: allAnim },
+  { id: 'love', name: 'Love', color: '#ff5c8a', anim: loveAnim },
+  { id: 'wishes', name: 'Wishes', color: '#ffcf5c', anim: wishesAnim },
+  { id: 'greetings', name: 'Greetings', color: '#5ca8ff', anim: greetingsAnim },
+  { id: 'blessings', name: 'Blessings', color: '#b48cf2', anim: blessingsAnim },
+  { id: 'gratitude', name: 'Gratitude', color: '#3ebd7a', anim: gratitudeAnim },
+  { id: 'celebrations', name: 'Celebrations', color: '#f0883e', anim: celebrationsAnim },
+];
+const catById = (id: string) => CATS.find((c) => c.id === id) ?? CATS[0];
+
+type Msg = { id: string; cat: string; text: string };
+const MESSAGES: Msg[] = [
+  // Love
+  { id: 'lo1', cat: 'love', text: 'You mean the world to me, today and always.' },
+  { id: 'lo2', cat: 'love', text: 'Every moment with you feels like a blessing.' },
+  { id: 'lo3', cat: 'love', text: 'Just a reminder that you are deeply loved.' },
+  { id: 'lo4', cat: 'love', text: 'My heart smiles every time I think of you.' },
+  // Wishes
+  { id: 'wi1', cat: 'wishes', text: 'Wishing you a day as wonderful as you are.' },
+  { id: 'wi2', cat: 'wishes', text: 'May all your dreams find their way to you.' },
+  { id: 'wi3', cat: 'wishes', text: "Here's to good news, bright days and big smiles." },
+  { id: 'wi4', cat: 'wishes', text: 'Sending you a little wish for a beautiful week.' },
+  // Greetings
+  { id: 'gr1', cat: 'greetings', text: 'Hello! Hope your day is off to a lovely start.' },
+  { id: 'gr2', cat: 'greetings', text: 'Good morning — may today be kind to you.' },
+  { id: 'gr3', cat: 'greetings', text: 'Hi there, just thinking of you today.' },
+  { id: 'gr4', cat: 'greetings', text: 'Hey! Sending a little sunshine your way.' },
+  // Blessings
+  { id: 'bl1', cat: 'blessings', text: 'Praying for peace and joy to fill your day.' },
+  { id: 'bl2', cat: 'blessings', text: 'May you be blessed with strength and calm.' },
+  { id: 'bl3', cat: 'blessings', text: 'Sending you light, love and good thoughts.' },
+  { id: 'bl4', cat: 'blessings', text: 'May grace follow you wherever you go.' },
+  // Gratitude
+  { id: 'ga1', cat: 'gratitude', text: 'Thank you — it truly means so much.' },
+  { id: 'ga2', cat: 'gratitude', text: 'I appreciate you more than words can say.' },
+  { id: 'ga3', cat: 'gratitude', text: 'Grateful for you today and every day.' },
+  { id: 'ga4', cat: 'gratitude', text: 'You make the world a little better. Thank you.' },
+  // Celebrations
+  { id: 'ce1', cat: 'celebrations', text: 'Congratulations! You absolutely earned this.' },
+  { id: 'ce2', cat: 'celebrations', text: 'Happy birthday — may it be your best one yet!' },
+  { id: 'ce3', cat: 'celebrations', text: 'So proud of you. Enjoy every moment!' },
+  { id: 'ce4', cat: 'celebrations', text: 'Cheers to you and this wonderful news!' },
 ];
 
-const reactions = ['\u{1F64F}', '\u2764\uFE0F', '\u2728', '\u{1F389}', '\u{1F44F}', '\u{1F31F}'];
-const floaters = ['\u{1F64F}', '\u2728', '\u2764\uFE0F', '\u{1F31F}', '\u{1F932}'];
-
-type Bubble = {
-  id: number;
-  dir: 'out' | 'in';
-  text: string;
-  reaction: string;
-  time: string;
-  note?: string;
-};
-
-const now = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-
-function FloatingIcons({ reaction, burstKey }: { reaction: string; burstKey: number }) {
+/* Animated 3D emoji (Lottie) on a soft coloured halo. */
+const CatIcon = ({ cat, active }: { cat: Cat; active: boolean }) => {
+  const reduce = useReducedMotion();
   return (
-    <div className="sms-floaters" aria-hidden="true">
-      {floaters.map((icon, index) => (
-        <span key={icon} className="sms-floater" style={{ ['--i' as string]: index }}>
-          {icon}
-        </span>
-      ))}
-      {burstKey > 0 && (
-        <div className="sms-burst" key={burstKey}>
-          {Array.from({ length: 7 }).map((_, index) => (
-            <span key={index} className="sms-burst-icon" style={{ ['--i' as string]: index }}>
-              {reaction || '\u{1F64F}'}
-            </span>
-          ))}
-        </div>
-      )}
-    </div>
+    <span className={`msg-cat-ico${active ? ' is-active' : ''}`} style={{ ['--c' as string]: cat.color }}>
+      <Lottie src={cat.anim} loop={!reduce} autoplay={!reduce} className="msg-cat-lottie" />
+    </span>
   );
-}
+};
 
 const Messages = () => {
   const playSound = useSound();
-  const [phone, setPhone] = useState('');
-  const [name, setName] = useState('');
-  const [text, setText] = useState('Hello there, hope you are having a wonderful day!');
-  const [reaction, setReaction] = useState(reactions[0]);
-  const [activeCat, setActiveCat] = useState(categories[0].name);
-  const [thread, setThread] = useState<Bubble[]>([]);
-  const [status, setStatus] = useState('');
-  const [sending, setSending] = useState(false);
-  const [burstKey, setBurstKey] = useState(0);
-  const threadRef = useRef<HTMLDivElement>(null);
+  const [activeCat, setActiveCat] = useState('all');
+  const [copiedId, setCopiedId] = useState('');
+  const [stampId, setStampId] = useState('');
+  const [toast, setToast] = useState('');
 
-  const activeMessages = categories.find((category) => category.name === activeCat)?.messages ?? [];
+  const list = useMemo(
+    () => (activeCat === 'all' ? MESSAGES : MESSAGES.filter((m) => m.cat === activeCat)),
+    [activeCat],
+  );
+  const countFor = (id: string) => (id === 'all' ? MESSAGES.length : MESSAGES.filter((m) => m.cat === id).length);
 
-  const previewText = useMemo(() => text.replace(/\{name\}/g, name.trim() || 'there'), [text, name]);
+  const flashToast = (msg: string) => { setToast(msg); window.setTimeout(() => setToast(''), 1800); };
 
-  const pickMessage = (template: string) => {
-    setText(template);
-    setStatus('');
-  };
-
-  const scrollThread = () => {
-    requestAnimationFrame(() => {
-      threadRef.current?.scrollTo({ top: threadRef.current.scrollHeight, behavior: 'smooth' });
-    });
-  };
-
-  const send = async () => {
-    if (!previewText.trim()) {
-      setStatus('Write a message first.');
-      return;
-    }
-    if (!phone.trim()) {
-      setStatus('Enter a phone number, e.g. +15551234567.');
-      return;
-    }
-
-    setSending(true);
-    setStatus('');
-    setBurstKey((key) => key + 1);
-    playSound('send');
-
-    const sentId = Date.now();
-    setThread((current) => [
-      ...current,
-      { id: sentId, dir: 'out', text: previewText, reaction, time: now(), note: 'Sending\u2026' },
-    ]);
-    scrollThread();
-
-    const patchSent = (note: string) =>
-      setThread((current) => current.map((item) => (item.id === sentId ? { ...item, note } : item)));
-
-    let queued = false;
+  const copy = async (m: Msg) => {
     try {
-      const response = await fetch(`${API_BASE_URL}/send-sms`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ to: phone.trim(), body: previewText }),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (response.ok && data.ok) {
-        queued = true;
-        patchSent('Queued to carrier');
-        setStatus(`Queued to ${phone.trim()} via Twilio \u2713`);
-      } else if (response.status === 501 || data.configured === false) {
-        patchSent('Not sent \u00b7 preview');
-        setStatus('Not sent \u2014 add Twilio credentials to backend/.env to send real texts.');
+      await navigator.clipboard.writeText(m.text);
+      playSound('receive');
+      setCopiedId(m.id);
+      window.setTimeout(() => setCopiedId((c) => (c === m.id ? '' : c)), 1400);
+    } catch {
+      flashToast('Could not copy — select the text and copy it.');
+    }
+  };
+
+  const share = async (m: Msg) => {
+    playSound('send');
+    // stamp the card with its category icon while sharing
+    setStampId(m.id);
+    window.setTimeout(() => setStampId((s) => (s === m.id ? '' : s)), 1600);
+    try {
+      if (typeof navigator.share === 'function') {
+        await navigator.share({ text: m.text });
       } else {
-        patchSent('Not sent \u00b7 preview');
-        setStatus(data.message || 'Not sent \u2014 the SMS service returned an error.');
+        await navigator.clipboard.writeText(m.text);
+        flashToast('Copied — paste it anywhere to share.');
       }
     } catch {
-      patchSent('Not sent \u00b7 preview');
-      setStatus('Not sent \u2014 the backend is not reachable. Start it in backend/ with "npm start".');
-    } finally {
-      setSending(false);
-      // Show how the message looks on the recipient's phone. Real inbound replies
-      // are not shown here (they require a public Twilio webhook once deployed).
-      window.setTimeout(() => {
-        playSound('receive');
-        setThread((current) => [
-          ...current,
-          {
-            id: sentId + 1,
-            dir: 'in',
-            text: previewText,
-            reaction: '',
-            time: now(),
-            note: queued ? 'On their phone (preview)' : 'Preview only',
-          },
-        ]);
-        scrollThread();
-      }, 900);
-    }
-  };
-
-  const copyMessage = async () => {
-    try {
-      await navigator.clipboard.writeText(previewText);
-      setStatus('Message copied to clipboard.');
-    } catch {
-      setStatus('Could not copy \u2014 select the text and copy manually.');
+      /* user dismissed the share sheet — nothing to do */
     }
   };
 
   return (
-    <main className="tool-page sms-page">
-      <div className="container">
-        <div className="workspace-heading">
-          <p className="eyebrow">Message workspace</p>
+    <main className="ws msg">
+      <header className="ws-hero is-compact">
+        <div className="ws-hero-copy">
           <h1>Messages</h1>
-          <p className="workspace-note">Pick a message, personalise it, and send it as a text with a little blessing on top.</p>
+          <p>Pick a message, then copy it or share it — ready to send, no typing.</p>
         </div>
+      </header>
 
-        <div className="sms-shell">
-          <section className="sms-main">
-            <div className="sms-thread" ref={threadRef}>
-              {thread.length === 0 && (
-                <p className="sms-empty">No messages yet. Compose one below and send it.</p>
-              )}
-              {thread.map((bubble) => (
-                <div key={bubble.id} className={`sms-row sms-row-${bubble.dir}`}>
-                  <div className="sms-bubble">
-                    {bubble.dir === 'out' && <FloatingIcons reaction={bubble.reaction} burstKey={0} />}
-                    <p>{bubble.text}</p>
-                    <span className="sms-time">
-                      {bubble.time}
-                      {bubble.note ? ` \u00b7 ${bubble.note}` : ''}
-                    </span>
-                    {bubble.reaction && <span className="sms-reaction">{bubble.reaction}</span>}
-                  </div>
-                </div>
-              ))}
-
-              <div className="sms-row sms-row-out sms-row-preview">
-                <div className="sms-bubble sms-bubble-preview">
-                  <FloatingIcons reaction={reaction} burstKey={burstKey} />
-                  <span className="sms-preview-label">Preview</span>
-                  <p>{previewText || 'Your message preview appears here.'}</p>
-                  {reaction && <span className="sms-reaction">{reaction}</span>}
-                </div>
-              </div>
-            </div>
-
-            <div className="sms-compose">
-              <div className="sms-fields">
-                <label className="form-label">
-                  To (phone)
-                  <input
-                    className="form-control mt-1"
-                    type="tel"
-                    value={phone}
-                    onChange={(event) => setPhone(event.target.value)}
-                    placeholder="+15551234567"
-                  />
-                </label>
-                <label className="form-label">
-                  Name (optional)
-                  <input
-                    className="form-control mt-1"
-                    value={name}
-                    onChange={(event) => setName(event.target.value)}
-                    placeholder="e.g. Alex"
-                  />
-                </label>
-              </div>
-
-              <label className="form-label">
-                Message
-                <textarea
-                  className="form-control mt-1"
-                  rows={3}
-                  value={text}
-                  onChange={(event) => setText(event.target.value)}
-                />
-              </label>
-
-              <div className="sms-reactions" role="group" aria-label="Choose a reaction">
-                <Sparkles size={15} strokeWidth={1.7} />
-                {reactions.map((icon) => (
-                  <button
-                    key={icon}
-                    type="button"
-                    className={`sms-reaction-pick${reaction === icon ? ' is-active' : ''}`}
-                    aria-pressed={reaction === icon}
-                    onClick={() => setReaction(icon)}
-                  >
-                    {icon}
-                  </button>
-                ))}
-              </div>
-
-              <div className="sms-send-row">
-                <button className="btn btn-primary workspace-button" type="button" onClick={send} disabled={sending}>
-                  <Send size={16} strokeWidth={1.8} /> {sending ? 'Sending...' : 'Send message'}
-                </button>
-                <button className="btn btn-outline-primary workspace-button" type="button" onClick={copyMessage}>
-                  <Copy size={15} strokeWidth={1.8} /> Copy
-                </button>
-                {status && <p className="status-message sms-status" role="status">{status}</p>}
-              </div>
-            </div>
-          </section>
-
-          <aside className="sms-rail" aria-label="Message library">
-            <h2>Message library</h2>
-            <div className="sms-cat-tabs">
-              {categories.map((category) => (
-                <button
-                  key={category.name}
-                  type="button"
-                  className={`sms-cat${activeCat === category.name ? ' is-active' : ''}`}
-                  aria-pressed={activeCat === category.name}
-                  onClick={() => setActiveCat(category.name)}
+      <div className="msg-grid">
+        {/* ---- message cards ---- */}
+        <section className="msg-cards" aria-label="Messages">
+          <AnimatePresence mode="popLayout">
+            {list.map((m) => {
+              const c = catById(m.cat);
+              return (
+                <motion.article
+                  key={m.id}
+                  layout
+                  className="msg-card"
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.96 }}
+                  transition={{ duration: 0.25 }}
                 >
-                  <strong>{category.name}</strong>
-                  <small>{category.blurb}</small>
-                </button>
-              ))}
-            </div>
-            <div className="sms-templates">
-              {activeMessages.map((template) => (
-                <button key={template} type="button" className="sms-template" onClick={() => pickMessage(template)}>
-                  {template.replace(/\{name\}/g, name.trim() || 'there')}
-                </button>
-              ))}
-            </div>
-          </aside>
-        </div>
+                  <p className="msg-text">{m.text}</p>
+                  <div className="msg-actions">
+                    <button type="button" className="msg-btn" onClick={() => copy(m)}>
+                      {copiedId === m.id ? <><Check size={15} /> Copied</> : <><Copy size={15} /> Copy</>}
+                    </button>
+                    <button type="button" className="msg-btn msg-btn-share" onClick={() => share(m)}>
+                      <Share2 size={15} /> Share
+                    </button>
+                  </div>
+
+                  <AnimatePresence>
+                    {stampId === m.id && (
+                      <motion.span
+                        className="msg-stamp"
+                        style={{ ['--c' as string]: c.color }}
+                        initial={{ scale: 0.3, opacity: 0, rotate: -18 }}
+                        animate={{ scale: 1, opacity: 1, rotate: 0 }}
+                        exit={{ scale: 0.6, opacity: 0 }}
+                        transition={{ type: 'spring', stiffness: 260, damping: 18 }}
+                        aria-hidden="true"
+                      >
+                        <Lottie src={c.anim} loop autoplay className="msg-stamp-lottie" />
+                      </motion.span>
+                    )}
+                  </AnimatePresence>
+                </motion.article>
+              );
+            })}
+          </AnimatePresence>
+        </section>
+
+        {/* ---- category rail ---- */}
+        <aside className="msg-rail" aria-label="Category">
+          <h2>Category</h2>
+          <div className="msg-cats">
+            {CATS.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                className={`msg-cat${activeCat === c.id ? ' is-active' : ''}`}
+                aria-pressed={activeCat === c.id}
+                onClick={() => setActiveCat(c.id)}
+              >
+                <CatIcon cat={c} active={activeCat === c.id} />
+                <span className="msg-cat-name">{c.name}</span>
+                <span className="msg-cat-count">{countFor(c.id)}</span>
+              </button>
+            ))}
+          </div>
+        </aside>
       </div>
+
+      <AnimatePresence>
+        {toast && (
+          <motion.div className="msg-toast" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 12 }}>
+            {toast}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </main>
   );
 };

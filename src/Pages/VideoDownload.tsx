@@ -1,212 +1,514 @@
-import React, { DragEvent, FormEvent, useEffect, useMemo, useState } from 'react';
-import ReactPlayer from 'react-player';
-import { Download, Film, Link2, Play } from 'lucide-react';
+import React, { DragEvent, FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+  AlignLeft, Clapperboard, Copy, Download, FileDown, FileText, Globe,
+  Link2, Play, Plus, UploadCloud,
+} from 'lucide-react';
+import type { IconType } from 'react-icons';
+import {
+  SiYoutube, SiInstagram, SiFacebook, SiTiktok, SiX, SiVimeo, SiTwitch,
+  SiDailymotion, SiReddit, SiSoundcloud,
+} from 'react-icons/si';
+import { jsPDF } from 'jspdf';
 import { API_BASE_URL } from '../apiConfig';
+import { saveSession, loadSession, clearSession, saveLocal, loadLocal, clearLocal, onSessionReset } from '../workspace/session';
 
-type VideoQuality = {
-  quality?: string;
-  itag?: number;
+// Sites with a recognisable brand icon; anything else falls back to a globe.
+type Brand = { match: RegExp; Icon: IconType; color: string; label: string };
+const BRANDS: Brand[] = [
+  { match: /youtu/i, Icon: SiYoutube, color: '#FF0000', label: 'YouTube' },
+  { match: /tiktok/i, Icon: SiTiktok, color: '#f4f4f5', label: 'TikTok' },
+  { match: /instagram/i, Icon: SiInstagram, color: '#E4405F', label: 'Instagram' },
+  { match: /facebook|fb\b/i, Icon: SiFacebook, color: '#1877F2', label: 'Facebook' },
+  { match: /twitter|(^|[^a-z])x([^a-z]|$)/i, Icon: SiX, color: '#f4f4f5', label: 'X' },
+  { match: /vimeo/i, Icon: SiVimeo, color: '#1AB7EA', label: 'Vimeo' },
+  { match: /twitch/i, Icon: SiTwitch, color: '#9146FF', label: 'Twitch' },
+  { match: /dailymotion/i, Icon: SiDailymotion, color: '#0A84FF', label: 'Dailymotion' },
+  { match: /reddit/i, Icon: SiReddit, color: '#FF4500', label: 'Reddit' },
+  { match: /soundcloud/i, Icon: SiSoundcloud, color: '#FF5500', label: 'SoundCloud' },
+];
+// Icons shown on the start screen as a hint of what works.
+const POPULAR = BRANDS.slice(0, 7);
+const brandFor = (s: string) => BRANDS.find((b) => b.match.test(s || ''));
+
+const saveBlob = (blob: Blob, name: string) => {
+  const href = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = href; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(href), 1000);
 };
 
-type VideoInfo = {
+// A failed fetch() throws a TypeError ("Failed to fetch") when the server is
+// unreachable — turn that into a clear, actionable message.
+const netMsg = (e: unknown, fallback: string) => {
+  if (e instanceof TypeError) return 'Couldn’t reach the video server. Start the backend (npm start in backend/) and try again.';
+  if (e instanceof Error) return e.message;
+  return fallback;
+};
+
+type Quality = { id: string; label: string };
+type Info = {
   title: string;
-  thumbnail: string;
-  duration: string;
-  qualities: VideoQuality[];
+  uploader?: string;
+  durationSec: number;
+  thumbnail?: string;
   source: string;
+  qualities: Quality[];
+};
+type Segment = { start: number; end: number; text: string };
+type Transcript = { title: string; source: string; segments: Segment[]; text: string };
+
+const fmt = (sec: number) => {
+  if (!sec || sec < 0) sec = 0;
+  const s = Math.floor(sec % 60);
+  const m = Math.floor((sec / 60) % 60);
+  const h = Math.floor(sec / 3600);
+  const mm = String(m).padStart(2, '0');
+  const ss = String(s).padStart(2, '0');
+  return h > 0 ? `${h}:${mm}:${ss}` : `${m}:${ss}`;
+};
+
+const prettyBytes = (n: number) => {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 };
 
 const VideoDownload = () => {
   const [url, setUrl] = useState('');
-  const [info, setInfo] = useState<VideoInfo | null>(null);
-  const [quality, setQuality] = useState('');
-  const [status, setStatus] = useState('');
-  const [loading, setLoading] = useState(false);
   const [file, setFile] = useState<File | null>(null);
+  const [info, setInfo] = useState<Info | null>(null);
+  const [quality, setQuality] = useState('best');
+  const [probing, setProbing] = useState(false);
+  const [notice, setNotice] = useState('');
   const [dragging, setDragging] = useState(false);
+  const [showPicker, setShowPicker] = useState(true);
 
-  const localPreview = useMemo(() => (file ? URL.createObjectURL(file) : ''), [file]);
-  useEffect(() => () => {
-    if (localPreview) URL.revokeObjectURL(localPreview);
-  }, [localPreview]);
+  const [downloading, setDownloading] = useState(false);
+  const [savedSize, setSavedSize] = useState<number | null>(null);
 
-  const canPlayUrl = url.trim().length > 0 && !file;
+  const [tx, setTx] = useState<{ phase: string; pct: number; label: string } | null>(null);
+  const [transcript, setTranscript] = useState<Transcript | null>(null);
 
-  const findVideo = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!url.trim()) {
-      setStatus('Paste a video link first.');
-      return;
+  const fileInput = useRef<HTMLInputElement>(null);
+  const lastProbed = useRef('');
+  const didRestore = useRef(false);
+  const localUrl = useMemo(() => (file ? URL.createObjectURL(file) : ''), [file]);
+  useEffect(() => () => { if (localUrl) URL.revokeObjectURL(localUrl); }, [localUrl]);
+
+  /* ---- keep the session across navigation; clear after 30 min idle ---- */
+  useEffect(() => {
+    type Snap = { url: string; file?: File | null; info: Info | null; quality: string; transcript: Transcript | null; savedSize: number | null };
+    const snap = loadSession<Snap>('video.state') ?? loadLocal<Snap>('video.state');
+    if (snap) {
+      if (snap.url) setUrl(snap.url);
+      if (snap.file) setFile(snap.file);
+      if (snap.info) setInfo(snap.info);
+      if (snap.quality) setQuality(snap.quality);
+      if (snap.transcript) setTranscript(snap.transcript);
+      if (typeof snap.savedSize === 'number') setSavedSize(snap.savedSize);
+      if (snap.info || snap.file) { setShowPicker(false); lastProbed.current = (snap.url || '').trim(); }
     }
-    setLoading(true);
-    setStatus('');
-    setInfo(null);
+    didRestore.current = true;
+  }, []);
+
+  useEffect(() => {
+    if (!didRestore.current) return;
+    if (info || file || transcript) {
+      saveSession('video.state', { url, file, info, quality, transcript, savedSize });
+      if (file) clearLocal('video.state');
+      else saveLocal('video.state', { url, info, quality, transcript, savedSize });
+    } else {
+      clearSession('video.state');
+      clearLocal('video.state');
+    }
+  }, [url, file, info, quality, transcript, savedSize]);
+
+  useEffect(() => onSessionReset(() => {
+    setUrl(''); setFile(null); setInfo(null); setQuality('best');
+    setTranscript(null); setSavedSize(null); setTx(null); setShowPicker(true);
+    lastProbed.current = '';
+  }), []);
+
+  const hasSource = Boolean(info || file);
+
+  const resetAll = () => {
+    setUrl(''); setFile(null); setInfo(null); setQuality('best');
+    setNotice(''); setSavedSize(null); setTx(null); setTranscript(null);
+    setShowPicker(true);
+  };
+
+  /* ---------- load a URL ---------- */
+  const probe = async (event?: FormEvent) => {
+    event?.preventDefault();
+    const link = url.trim();
+    if (!/^https?:\/\//i.test(link)) { setNotice('Paste a full video link (https://…).'); return; }
+    lastProbed.current = link;
+    setProbing(true); setNotice(''); setInfo(null); setFile(null); setSavedSize(null); setTranscript(null);
     try {
-      const response = await fetch(`${API_BASE_URL}/video-info`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: url.trim() }),
+      const res = await fetch(`${API_BASE_URL}/media/info`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: link }),
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.message || 'Unable to read video');
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Could not read that link.');
       setInfo(data);
-      setQuality(data.qualities?.[0]?.quality ?? '');
-    } catch (error) {
-      setStatus(error instanceof Error ? error.message : 'Unable to reach the video service.');
+      setQuality(data.qualities?.[0]?.id ?? 'best');
+      setShowPicker(false);
+    } catch (e) {
+      setNotice(netMsg(e, 'Could not read that link.'));
     } finally {
-      setLoading(false);
+      setProbing(false);
     }
   };
 
-  const downloadVideo = async () => {
-    if (!info || !quality) return;
-    setStatus('Preparing download...');
+  // Auto-load: as soon as a complete link is pasted/typed, fetch it (debounced).
+  useEffect(() => {
+    const link = url.trim();
+    if (file || info || probing) return;
+    if (!/^https?:\/\/\S+\.\S+/i.test(link)) return;   // looks like a real URL
+    if (link === lastProbed.current) return;            // don't re-probe the same one
+    const id = window.setTimeout(() => { probe(); }, 650);
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [url, file, info, probing]);
+
+  /* ---------- pick / drop a local file ---------- */
+  const takeFile = (f: File) => {
+    setFile(f); setInfo(null); setUrl(''); setNotice(''); setSavedSize(null); setTranscript(null);
+    setQuality('best'); setShowPicker(false);
+  };
+
+  const onDrop = (e: DragEvent<HTMLElement>) => {
+    e.preventDefault(); setDragging(false);
+    const dropped = Array.from(e.dataTransfer.files ?? []).find((f) => f.type.startsWith('video/') || f.type.startsWith('audio/'));
+    if (dropped) { takeFile(dropped); return; }
+    const link = e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain');
+    if (link) { setUrl(link.trim()); setFile(null); }
+  };
+
+  /* ---------- download ---------- */
+  const doDownload = async () => {
+    if (!info) return;
+    setDownloading(true); setNotice(''); setSavedSize(null);
     try {
-      const response = await fetch(`${API_BASE_URL}/download`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: url.trim(), quality: { quality } }),
+      const res = await fetch(`${API_BASE_URL}/media/download`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: url.trim(), quality, title: info.title }),
       });
-      if (!response.ok) throw new Error('Unable to download video');
-      const blob = await response.blob();
-      const downloadUrl = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = downloadUrl;
-      anchor.download = `${info.title.replace(/[^\w\s-]/g, '')}.mp4`;
-      anchor.click();
-      URL.revokeObjectURL(downloadUrl);
-      setStatus('Download started.');
-    } catch (error) {
-      setStatus(error instanceof Error ? error.message : 'Unable to download video.');
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}));
+        throw new Error(j.message || 'Download failed.');
+      }
+      const blob = await res.blob();
+      const ext = quality === 'audio' ? 'mp3' : 'mp4';
+      const name = `${info.title.replace(/[^\w\s.-]/g, '').trim() || 'video'}.${ext}`;
+      saveBlob(blob, name);
+      setSavedSize(blob.size);
+    } catch (e) {
+      setNotice(netMsg(e, 'Download failed.'));
+    } finally {
+      setDownloading(false);
     }
   };
 
-  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    setDragging(false);
-    const dropped = Array.from(event.dataTransfer.files ?? []).find((item) => item.type.startsWith('video/'));
-    if (dropped) {
-      setFile(dropped);
-      setInfo(null);
-      setStatus(`Previewing ${dropped.name}`);
-      return;
-    }
-    const link = event.dataTransfer.getData('text/uri-list') || event.dataTransfer.getData('text/plain');
-    if (link) {
-      setFile(null);
-      setUrl(link.trim());
-      setStatus('');
+  /* ---------- transcribe (SSE over fetch) ---------- */
+  const labelFor = (p: { phase: string; pct?: number }) => {
+    switch (p.phase) {
+      case 'fetch': return 'Fetching audio…';
+      case 'extract': return 'Extracting audio…';
+      case 'model': return `Loading speech model… ${p.pct ?? 0}%`;
+      case 'transcribe': return `Transcribing… ${p.pct ?? 0}%`;
+      default: return 'Working…';
     }
   };
 
-  const clearPreview = () => {
-    setFile(null);
-    setInfo(null);
-    setUrl('');
-    setStatus('');
+  const doTranscribe = async () => {
+    if (!hasSource || tx) return;
+    setTx({ phase: 'fetch', pct: 0, label: 'Starting…' });
+    setTranscript(null); setNotice('');
+    try {
+      let res: Response;
+      if (file) {
+        const fd = new FormData();
+        fd.append('file', file);
+        res = await fetch(`${API_BASE_URL}/media/transcribe`, { method: 'POST', body: fd });
+      } else {
+        res = await fetch(`${API_BASE_URL}/media/transcribe`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: url.trim() }),
+        });
+      }
+      if (!res.ok || !res.body) {
+        const j = await res.json().catch(() => ({}));
+        throw new Error(j.message || 'Transcription service not available.');
+      }
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = '';
+      let result: { text: string; segments: Segment[] } | null = null;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let i;
+        while ((i = buf.indexOf('\n\n')) >= 0) {
+          const raw = buf.slice(0, i); buf = buf.slice(i + 2);
+          const ev = /event:\s*(.*)/.exec(raw)?.[1]?.trim();
+          const dataLine = raw.slice(raw.indexOf('data:') + 5).trim();
+          if (!dataLine) continue;
+          let data: Record<string, unknown>;
+          try { data = JSON.parse(dataLine); } catch { continue; }
+          if (ev === 'progress') {
+            const p = data as { phase: string; pct?: number };
+            const pct = p.phase === 'transcribe' || p.phase === 'model' ? (p.pct ?? 0) : 0;
+            setTx({ phase: p.phase, pct, label: labelFor(p) });
+          } else if (ev === 'done') {
+            result = data as unknown as { text: string; segments: Segment[] };
+          } else if (ev === 'failed') {
+            throw new Error((data as { message?: string }).message || 'Transcription failed.');
+          }
+        }
+      }
+      if (!result || !result.segments?.length) throw new Error('No speech was found in this video.');
+      setTranscript({
+        title: info?.title || file?.name || 'Transcript',
+        source: info?.source || 'Local file',
+        segments: result.segments,
+        text: result.text,
+      });
+    } catch (e) {
+      setNotice(netMsg(e, 'Transcription failed.'));
+    } finally {
+      setTx(null);
+    }
   };
+
+  /* ---------- exports ---------- */
+  const buildMd = (t: Transcript) => {
+    const head = `# ${t.title}\n\n_Source: ${t.source}_\n\n`;
+    const body = t.segments.map((s) => `**[${fmt(s.start)}]** ${s.text}`).join('\n\n');
+    return head + body + '\n';
+  };
+
+  const copyText = async () => {
+    if (!transcript) return;
+    await navigator.clipboard.writeText(transcript.segments.map((s) => `[${fmt(s.start)}] ${s.text}`).join('\n'));
+    setNotice('Transcript copied.');
+    window.setTimeout(() => setNotice(''), 1800);
+  };
+
+  const downloadMd = () => {
+    if (!transcript) return;
+    const name = `${(transcript.title || 'transcript').replace(/[^\w\s.-]/g, '').trim() || 'transcript'}.md`;
+    saveBlob(new Blob([buildMd(transcript)], { type: 'text/markdown;charset=utf-8' }), name);
+  };
+
+  const downloadPdf = () => {
+    if (!transcript) return;
+    const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+    const M = 56;
+    const pageW = doc.internal.pageSize.getWidth();
+    const pageH = doc.internal.pageSize.getHeight();
+    const timeW = 48;
+    const textX = M + timeW + 10;
+    const textW = pageW - textX - M;
+    let y = M;
+
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.setTextColor(17, 17, 17);
+    doc.text(doc.splitTextToSize(transcript.title, pageW - M * 2), M, y);
+    y += 22;
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(120, 120, 120);
+    doc.text(`Source: ${transcript.source}`, M, y);
+    y += 24;
+
+    for (const seg of transcript.segments) {
+      const lines: string[] = doc.splitTextToSize(seg.text, textW);
+      const blockH = lines.length * 14 + 8;
+      if (y + blockH > pageH - M) { doc.addPage(); y = M; }
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(140, 140, 140);
+      doc.text(fmt(seg.start), M, y + 1);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(11); doc.setTextColor(20, 20, 20);
+      doc.text(lines, textX, y);
+      y += blockH;
+    }
+    const name = `${(transcript.title || 'transcript').replace(/[^\w\s.-]/g, '').trim() || 'transcript'}.pdf`;
+    doc.save(name);
+  };
+
+  const streamSrc = info ? `${API_BASE_URL}/media/stream?url=${encodeURIComponent(url.trim())}&q=${encodeURIComponent(quality === 'audio' ? 'best' : quality)}` : '';
+  const playSrc = file ? localUrl : streamSrc;
 
   return (
-    <main className="tool-page">
-      <div className="container">
-        <div className="workspace-heading">
-          <p className="eyebrow">Media workspace</p>
-          <h1>Video tools</h1>
-          <p className="workspace-note">Paste a link to preview and download, or drop a local video to play it.</p>
-        </div>
+    <main
+      className="ws"
+      onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={onDrop}
+    >
+      <AnimatePresence>
+        {dragging && (
+          <motion.div className="ws-overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+            <UploadCloud size={44} strokeWidth={1.4} />
+            <strong>Drop a video or link</strong>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-        <div className="video-studio">
-          <section
-            className={`video-stage${dragging ? ' is-dragging' : ''}`}
-            onDragOver={(event) => {
-              event.preventDefault();
-              setDragging(true);
-            }}
-            onDragLeave={() => setDragging(false)}
-            onDrop={handleDrop}
-            aria-label="Video preview"
-          >
-            {file ? (
-              <video className="video-frame" src={localPreview} controls />
-            ) : canPlayUrl ? (
-              <div className="video-frame video-player">
-                <ReactPlayer url={url} controls width="100%" height="100%" />
+      <input
+        ref={fileInput}
+        type="file"
+        accept="video/*,audio/*"
+        hidden
+        onChange={(e) => { if (e.target.files?.[0]) takeFile(e.target.files[0]); e.target.value = ''; }}
+      />
+
+      <header className="ws-hero is-compact">
+        <div className="ws-hero-copy">
+          <h1>Video Studio</h1>
+          <p>Paste a link or drop a file — play, download, or transcribe it with timestamps.</p>
+        </div>
+      </header>
+
+      {notice && <p className="ws-notice" role="status">{notice}</p>}
+
+      {!hasSource && showPicker && (
+        <motion.section className="ws-drop" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }}>
+          <Clapperboard size={34} strokeWidth={1.4} className="ws-drop-icon" />
+          <h2>Add a video to start</h2>
+          <p>Paste a link, or drop a file anywhere on this page</p>
+          <button type="button" className="ws-btn ws-btn-solid" onClick={() => fileInput.current?.click()}>
+            <Plus size={16} /> Select file
+          </button>
+          <form className="vt-urlform" onSubmit={probe}>
+            <span className="vt-urlin">
+              <Link2 size={16} strokeWidth={1.7} />
+              <input
+                type="url"
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+                placeholder="Paste a link — it loads automatically"
+                aria-label="Video link"
+              />
+            </span>
+            <button type="submit" className="ws-btn ws-btn-line" disabled={probing}>
+              {probing ? 'Reading…' : 'Load'}
+            </button>
+          </form>
+
+          <div className="vt-works" aria-label="Supported sites">
+            <span className="vt-works-cap">Works with</span>
+            {POPULAR.map(({ Icon, color, label }) => (
+              <span className="vt-chip" key={label} title={label}><Icon size={16} color={color} /></span>
+            ))}
+            <span className="vt-chip vt-chip-more" title="and many more sites"><Globe size={15} /> +more</span>
+          </div>
+
+          <p className="vt-hint">Only download videos you have the right to use.</p>
+        </motion.section>
+      )}
+
+      {hasSource && (
+        <div className="vt-grid">
+          {/* ---------- left: preview + actions ---------- */}
+          <section className="vt-left" aria-label="Video">
+            <div className="vt-left-head">
+              <strong className="vt-src">
+                {file
+                  ? <><FileText size={15} /> Local file</>
+                  : (() => { const b = brandFor(info?.source || ''); return b
+                      ? <><b.Icon size={15} color={b.color} /> {b.label}</>
+                      : <><Globe size={15} /> {info?.source || 'Web'}</>; })()}
+              </strong>
+              <button type="button" className="ws-ghost" onClick={resetAll}>
+                <Plus size={15} /> Change video
+              </button>
+            </div>
+
+            <div className="vt-player">
+              {playSrc
+                ? <video key={playSrc} src={playSrc} controls poster={info?.thumbnail || undefined} preload="metadata" />
+                : <div className="vt-player-empty"><Play size={22} /></div>}
+            </div>
+
+            <div className="vt-meta">
+              <h2>{info?.title || file?.name}</h2>
+              <p>
+                {info?.uploader ? `${info.uploader} · ` : ''}
+                {info?.durationSec ? fmt(info.durationSec) : (file ? prettyBytes(file.size) : '')}
+              </p>
+            </div>
+
+            {info && (
+              <div className="vt-row">
+                <label className="vt-quality">
+                  <span>Quality</span>
+                  <select value={quality} onChange={(e) => setQuality(e.target.value)} className="ws-select">
+                    {info.qualities.map((q) => <option key={q.id} value={q.id}>{q.label}</option>)}
+                  </select>
+                </label>
+                <button type="button" className="ws-btn ws-btn-solid" onClick={doDownload} disabled={downloading}>
+                  <Download size={16} /> {downloading ? 'Preparing…' : 'Download'}
+                </button>
               </div>
-            ) : (
-              <div className="video-empty">
-                <span className="video-empty-icon">
-                  <Play size={22} strokeWidth={1.7} />
-                </span>
-                <strong>Drop a video or link to preview</strong>
-                <span>Paste a URL on the right, or drag a file or link here</span>
+            )}
+            {savedSize != null && <p className="vt-saved">Saved · {prettyBytes(savedSize)}</p>}
+
+            <div className="vt-row vt-row-tx">
+              <button type="button" className="ws-btn ws-btn-line" onClick={doTranscribe} disabled={Boolean(tx)}>
+                <AlignLeft size={16} /> {tx ? 'Transcribing…' : 'Transcribe'}
+              </button>
+              {file && <span className="vt-note">Audio stays on this machine.</span>}
+            </div>
+
+            {tx && (
+              <div className="vt-prog" role="status">
+                <div className={`ws-bar${tx.phase === 'fetch' || tx.phase === 'extract' ? ' vt-indet' : ''}`}>
+                  <i style={{ width: `${tx.pct}%` }} />
+                </div>
+                <span>{tx.label}</span>
               </div>
             )}
           </section>
 
-          <aside className="video-panel">
-            <form onSubmit={findVideo} className="video-form">
-              <label className="form-label">
-                Video link
-                <span className="video-input">
-                  <Link2 size={16} strokeWidth={1.7} />
-                  <input
-                    className="form-control"
-                    type="url"
-                    value={url}
-                    onChange={(event) => {
-                      setUrl(event.target.value);
-                      if (file) setFile(null);
-                    }}
-                    placeholder="https://..."
-                  />
-                </span>
-              </label>
-              <button className="btn btn-primary workspace-button" type="submit" disabled={loading}>
-                {loading ? 'Checking...' : 'Check video'}
-              </button>
-            </form>
-
-            {(file || url) && (
-              <button className="btn btn-outline-primary btn-sm mt-2" type="button" onClick={clearPreview}>
-                Clear
-              </button>
-            )}
-
-            {status && <p className="status-message" role="status">{status}</p>}
-
-            {file && (
-              <div className="video-meta">
-                <span className="video-meta-icon"><Film size={18} strokeWidth={1.7} /></span>
-                <div>
-                  <strong>{file.name}</strong>
-                  <small>{(file.size / (1024 * 1024)).toFixed(1)} MB · local preview</small>
+          {/* ---------- right: white transcript document ---------- */}
+          <section className="vt-right" aria-label="Transcript">
+            <div className="vt-doc-head">
+              <span><FileText size={15} /> Transcript</span>
+              {transcript && (
+                <div className="vt-doc-actions">
+                  <button type="button" onClick={copyText} title="Copy"><Copy size={15} /></button>
+                  <button type="button" onClick={downloadMd} title="Download .md"><FileDown size={15} /> md</button>
+                  <button type="button" onClick={downloadPdf} title="Download PDF"><FileDown size={15} /> pdf</button>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
 
-            {info && (
-              <div className="video-meta-block">
-                {info.thumbnail && <img className="video-thumb" src={info.thumbnail} alt="" />}
-                <h2>{info.title}</h2>
-                <p className="video-source">Source: {info.source}</p>
-                <label className="form-label">
-                  Quality
-                  <select className="form-select mt-2" value={quality} onChange={(event) => setQuality(event.target.value)}>
-                    {info.qualities.map((option) => (
-                      <option key={option.quality ?? option.itag} value={option.quality}>
-                        {option.quality ?? 'Default'}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <button className="btn btn-primary workspace-button" type="button" onClick={downloadVideo}>
-                  <Download size={16} strokeWidth={1.8} /> Download
-                </button>
-              </div>
-            )}
-          </aside>
+            <div className="vt-doc">
+              {transcript ? (
+                <article>
+                  <h3>{transcript.title}</h3>
+                  <p className="vt-doc-src">Source: {transcript.source}</p>
+                  {transcript.segments.map((s, idx) => (
+                    <div className="vt-seg" key={idx}>
+                      <span className="vt-time">{fmt(s.start)}</span>
+                      <p>{s.text}</p>
+                    </div>
+                  ))}
+                </article>
+              ) : tx ? (
+                <div className="vt-doc-empty"><span className="vt-spin" /> {tx.label}</div>
+              ) : (
+                <div className="vt-doc-empty">
+                  <AlignLeft size={26} strokeWidth={1.4} />
+                  <p>Press <b>Transcribe</b> to turn this video into text with timestamps.</p>
+                </div>
+              )}
+            </div>
+          </section>
         </div>
-      </div>
+      )}
     </main>
   );
 };
