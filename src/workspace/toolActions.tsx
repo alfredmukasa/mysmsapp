@@ -17,7 +17,7 @@ import { PDFDocument } from 'pdf-lib';
 import * as pdfjsLib from 'pdfjs-dist';
 import mammoth from 'mammoth';
 import { jsPDF } from 'jspdf';
-import { API_BASE_URL } from '../apiConfig';
+import { convertOnServer } from '../api/client';
 
 /* One worker, set once, reused by every pdfjs call. */
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
@@ -688,22 +688,9 @@ export const actions: ToolAction[] = [
       const { outputs, failures } = await perFile(
         files,
         async (f) => {
-          const body = new FormData();
-          body.append('file', f);
-          body.append('format', ext);
-          body.append('quality', String(Math.round(options.quality * 100)));
-          if (options.width) body.append('width', options.width);
-          let res: Response;
-          try {
-            res = await fetch(`${API_BASE_URL}/convert-to-image`, { method: 'POST', body });
-          } catch {
-            throw new Error(`${f.name}: the conversion server isn't reachable. Start the backend (npm start in backend/).`);
-          }
-          if (!res.ok) {
-            const msg = (await res.json().catch(() => null))?.message;
-            throw new Error(`${f.name}: ${msg || 'conversion failed.'}`);
-          }
-          return [out(`${stem(f.name)}.${ext}`, await res.blob())];
+          const settings = { format: ext, quality: String(Math.round(options.quality * 100)), width: String(options.width || '') };
+          const blob = await convertOnServer(f, settings).catch((e: Error) => { throw new Error(`${f.name}: ${e.message}`); });
+          return [out(`${stem(f.name)}.${ext}`, blob)];
         },
         onProgress,
       );

@@ -2,10 +2,15 @@
 node_modules
 bin
 tmp
-.cache
+test
 .env
 .env.*
+.dev.vars*
 *.log
 npm-debug.log*
 Dockerfile
 .dockerignore
+
+# The image downloads the pinned, checksum-verified Whisper model itself, so a build
+# does not depend on this machine's cache.
+.cache

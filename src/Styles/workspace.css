@@ -2010,3 +2010,8 @@ option { background: #18181b; color: #f4f4f5; }
 .sms-bubble .sms-preview-label { color: rgba(0,0,0,.55); }
 .sms-row-out .sms-bubble, .sms-row-out .sms-bubble * { color: #000; }
 .sms-row-out .sms-bubble .sms-preview-label { color: rgba(0,0,0,.55); }
+
+.ws-rail-session { margin-left: 0; }
+@media (min-width: 992px) { .ws-rail-session { margin-top: 0; } }
+/* The hero glow reaches past the edge of small screens; don't let it widen the page. */
+.app-content { overflow-x: clip; }

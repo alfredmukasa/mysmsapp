@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Untrusted uploads: allow only the image formats the app offers. The last matching rule wins. -->
+<policymap>
+  <policy domain="resource" name="memory" value="512MiB"/>
+  <policy domain="resource" name="map" value="1GiB"/>
+  <policy domain="resource" name="disk" value="2GiB"/>
+  <policy domain="resource" name="width" value="32KP"/>
+  <policy domain="resource" name="height" value="32KP"/>
+  <policy domain="resource" name="area" value="256MP"/>
+  <policy domain="resource" name="time" value="110"/>
+  <policy domain="resource" name="thread" value="2"/>
+  <policy domain="delegate" rights="none" pattern="*"/>
+  <policy domain="path" rights="none" pattern="@*"/>
+  <policy domain="coder" rights="none" pattern="*"/>
+  <policy domain="coder" rights="read|write" pattern="{JPEG,JPG,PNG,PNG8,PNG24,PNG32,WEBP}"/>
+  <policy domain="coder" rights="read" pattern="{GIF,BMP,BMP2,BMP3,ICO,TIFF,TIFF64,TIF,HEIC,HEIF,AVIF,PSD,PSB,XCF,TGA,PCX,PPM,PGM,PBM,PNM,PAM}"/>
+</policymap>

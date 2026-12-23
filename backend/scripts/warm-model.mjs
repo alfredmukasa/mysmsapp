@@ -1,25 +1,34 @@
 #!/usr/bin/env node
 /**
- * Downloads the Whisper model into backend/.cache/transformers at image-build
- * time so the container does not re-fetch ~150 MB on every cold start.
- * Must use the SAME cacheDir, model id and dtype as media.js getAsr().
+ * Downloads the Whisper model pinned in backend/model.json into backend/.cache/transformers
+ * and checks every file against its SHA-256. Runs at image-build time, so a cold start never
+ * fetches ~77 MB, and can be run locally with `npm run setup:model`.
  *
- * Usage: node scripts/warm-model.mjs
+ * Files that are already present and correct are kept.
  */
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const scriptsDir = dirname(fileURLToPath(import.meta.url));
-const cacheDir = join(scriptsDir, '..', '.cache', 'transformers');
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const model = JSON.parse(readFileSync(join(root, 'model.json'), 'utf8'));
+const target = join(root, '.cache', 'transformers', model.id);
+const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 
-const tf = await import('@huggingface/transformers');
-tf.env.cacheDir = cacheDir;
-tf.env.allowLocalModels = false;
+async function fetchFile({ path, sha256: expected }) {
+  const file = join(target, path);
+  try { if (sha256(readFileSync(file)) === expected) { console.log('[warm-model] present', path); return; } } catch { /* not there yet */ }
+  const url = `https://huggingface.co/${model.id}/resolve/${model.revision}/${path}`;
+  const res = await fetch(url, { signal: AbortSignal.timeout(300000) });
+  if (!res.ok) throw new Error(`GET ${path} → ${res.status}`);
+  const data = Buffer.from(await res.arrayBuffer());
+  if (sha256(data) !== expected) throw new Error(`checksum mismatch for ${path}`);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(`${file}.part`, data);
+  renameSync(`${file}.part`, file);
+  console.log('[warm-model] verified', path);
+}
 
-console.log('[warm-model] downloading Xenova/whisper-base (q8) into', cacheDir);
-const asr = await tf.pipeline('automatic-speech-recognition', 'Xenova/whisper-base', { dtype: 'q8' });
-
-// Run one tiny inference so every lazily-fetched file is present and valid.
-const silence = new Float32Array(16000); // 1s of silence at 16 kHz
-await asr(silence, { chunk_length_s: 30 });
-console.log('[warm-model] OK — model cached.');
+await Promise.all(model.files.map(fetchFile));
+console.log('[warm-model] OK —', model.id, model.revision);

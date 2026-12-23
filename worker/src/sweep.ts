@@ -1,0 +1,36 @@
+/** Runs every five minutes: recovers stuck work and deletes what has expired. Safe to repeat. */
+import { DAY_MS, log } from './http.ts';
+import { requeue, type Job } from './jobs.ts';
+import { deleteUpload, type Upload } from './uploads.ts';
+
+const QUEUE_LOST_MS = 2 * 60_000;
+
+export async function sweep(env: Env, now = Date.now()): Promise<void> {
+  const step = async (name: string, work: () => Promise<void>) => { try { await work(); } catch (e) { log('sweep.failed', { step: name, name: e instanceof Error ? e.name : 'unknown' }); } };
+
+  await step('leases', async () => {
+    const { results } = await env.DB.prepare(`SELECT * FROM jobs WHERE status = 'running' AND lease_until < ? LIMIT 50`).bind(now).all<Job>();
+    for (const job of results) if ((await requeue(env, job.id, job.attempts)) === 'queued') await env.JOBS.send({ jobId: job.id });
+  });
+  await step('queued', async () => {
+    await env.DB.prepare(`UPDATE jobs SET status = 'failed', source_url = NULL, error = 'This job waited too long and was stopped. Try again.', updated_at = ?1, expires_at = ?2 WHERE status = 'queued' AND expires_at < ?1`).bind(now, now + DAY_MS).run();
+    const { results } = await env.DB.prepare(`SELECT id FROM jobs WHERE status = 'queued' AND updated_at < ? ORDER BY created_at LIMIT 20`).bind(now - QUEUE_LOST_MS).all<{ id: string }>();
+    for (const { id } of results) await env.JOBS.send({ jobId: id });
+  });
+  await step('uploads', async () => {
+    const { results } = await env.DB.prepare(
+      `SELECT * FROM uploads u WHERE expires_at < ? AND status != 'deleted' AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.upload_id = u.id AND j.status IN ('queued','running')) LIMIT 100`,
+    ).bind(now).all<Upload>();
+    for (const upload of results) await deleteUpload(env, upload);
+    await env.DB.prepare(`DELETE FROM uploads WHERE status = 'deleted' AND expires_at < ?`).bind(now - DAY_MS).run();
+  });
+  await step('jobs', async () => {
+    const { results } = await env.DB.prepare(`SELECT * FROM jobs WHERE expires_at < ? AND status NOT IN ('queued','running') LIMIT 200`).bind(now).all<Job>();
+    const keys = results.map((j) => j.result_key).filter((k): k is string => Boolean(k));
+    if (keys.length) await env.FILES.delete(keys);
+    for (const job of results) await env.DB.prepare('DELETE FROM jobs WHERE id = ?').bind(job.id).run();
+  });
+  await step('retention', async () => {
+    await env.DB.prepare('DELETE FROM usage_daily WHERE day < ?').bind(new Date(now - 7 * DAY_MS).toISOString().slice(0, 10)).run();
+  });
+}
