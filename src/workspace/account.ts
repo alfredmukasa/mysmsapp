@@ -2,7 +2,7 @@
 import { ApiProblem } from '../api/client';
 
 /** Pages to return to after signing in. Anything else in the address is ignored, so a link can never lead away. */
-const RETURN_TO = ['/', '/video-downloader', '/messages', '/account'];
+const RETURN_TO = ['/', '/video-downloader', '/messages', '/account', '/pricing'];
 export const nextPage = (search: string) => { const next = new URLSearchParams(search).get('next') ?? '/'; return RETURN_TO.includes(next) ? next : '/'; };
 export const withNext = (to: string, next: string) => (next !== '/' && RETURN_TO.includes(next) ? `${to}?next=${encodeURIComponent(next)}` : to);
 

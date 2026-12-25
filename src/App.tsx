@@ -2,7 +2,7 @@ import React, { Suspense, lazy } from 'react';
 import { Link, Navigate, Route, BrowserRouter as Router, Routes } from 'react-router-dom';
 import HomePage from './Pages/HomePage';
 import AboutPage from './Pages/AboutPage';
-import { AppNav } from './workspace/Chrome';
+import { AppNav, Footer, TopBar } from './workspace/Chrome';
 import { AccountPrompt } from './workspace/AccountPrompt';
 import './Styles/workspace.css';
 
@@ -12,6 +12,7 @@ const VideoDownload = lazy(() => import('./Pages/VideoDownload'));
 const Messages = lazy(() => import('./Pages/Messages'));
 const AuthPage = lazy(() => import('./Pages/AuthPage'));
 const AccountPage = lazy(() => import('./Pages/AccountPage'));
+const PricingPage = lazy(() => import('./Pages/PricingPage'));
 
 const RouteFallback = () => (
   <main className="ws">
@@ -38,6 +39,7 @@ const App = () => (
   <Router>
     <div className="app-shell">
       <AppNav />
+      <TopBar />
       <div className="app-content" id="workspace-start" tabIndex={-1}>
         <Suspense fallback={<RouteFallback />}>
         <Routes>
@@ -57,6 +59,7 @@ const App = () => (
           <Route path="/messages" element={<Messages />} />
           <Route path="/messages/generate" element={<Messages />} />
           <Route path="/about" element={<AboutPage />} />
+          <Route path="/pricing" element={<PricingPage />} />
           <Route path="/signin" element={<AuthPage key="signin" view="signin" />} />
           <Route path="/signup" element={<AuthPage key="signup" view="signup" />} />
           <Route path="/confirm-email" element={<AuthPage key="confirm" view="confirm" />} />
@@ -66,6 +69,7 @@ const App = () => (
           <Route path="*" element={<NotFound />} />
         </Routes>
         </Suspense>
+        <Footer />
       </div>
       <AccountPrompt />
     </div>

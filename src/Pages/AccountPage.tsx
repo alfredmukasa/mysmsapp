@@ -3,12 +3,12 @@ import React, { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, priceOf, refreshConfig, useConfig } from '../api/client';
 import { say } from '../workspace/account';
+import { minutes, planPoints, size } from '../workspace/plan';
 import { Field, Submit } from './AuthPage';
 
 type Plan = { active: boolean; status: string; renews: number | null; ending: boolean; onSale: boolean };
 type Account = { email: string; name: string; password: boolean; paid: boolean; freeLeft: boolean; free: { bytes: number; seconds: number }; plan: Plan };
 const day = (ms: number) => new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
-const size = (bytes: number) => (bytes >= 1024 ** 3 ? `${Math.round(bytes / 1024 ** 3)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`);
 
 export default function AccountPage() {
   const config = useConfig();
@@ -96,11 +96,11 @@ export default function AccountPage() {
           ) : (
             <>
               <p className="acc-text"><Sparkles size={18} strokeWidth={1.7} aria-hidden="true" /><span>{account.freeLeft
-                ? `You have 1 free try: a file up to ${size(account.free.bytes)}, or a recording up to ${Math.round(account.free.seconds / 60)} minute${account.free.seconds >= 90 ? 's' : ''}.`
+                ? `You have 1 free try: a file up to ${size(account.free.bytes)}, or a recording up to ${minutes(account.free.seconds)}.`
                 : 'You have used your free try.'}</span></p>
               <p className="acc-price"><strong>{price}</strong> a month</p>
               <ul className="acc-list">
-                {['Video links, downloads and transcripts', 'Word, Excel, PowerPoint and photo formats', `Recordings up to ${size(config.uploads.maxTranscribeBytes)}, documents up to ${size(config.uploads.maxConvertBytes)}`, 'Cancel any time'].map((t) => <li key={t}><Check size={16} aria-hidden="true" /> {t}</li>)}
+                {planPoints(config).map((t) => <li key={t}><Check size={16} aria-hidden="true" /> {t}</li>)}
               </ul>
               {plan.onSale ? <Submit type="button" busy={busy === 'checkout'} onClick={() => open('checkout')}>Get the monthly plan</Submit> : <p className="acc-small">The monthly plan isn’t on sale yet.</p>}
               {plan.onSale && <p className="acc-small">Tax is added where the law asks for it. You pay on Stripe’s page, so your card details never reach this app.</p>}

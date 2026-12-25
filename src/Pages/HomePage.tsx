@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import JSZip from 'jszip';
 import {
@@ -859,11 +858,6 @@ const HomePage = () => {
           </aside>
         </div>
       )}
-
-      <footer className="ws-foot">
-        <span>Images and PDFs convert on your device.</span>
-        <Link to="/about">About</Link>
-      </footer>
     </main>
   );
 };

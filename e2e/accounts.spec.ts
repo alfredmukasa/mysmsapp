@@ -1,6 +1,6 @@
 import { PASSWORD, connection, expect, mailedLink, newEmail, signIn, test } from './helpers';
 
-const session = (page: import('@playwright/test').Page) => page.locator('.ws-rail-session');
+const session = (page: import('@playwright/test').Page) => page.getByRole('navigation', { name: 'Pricing and account' }).getByRole('link', { name: /^(Sign in|Account)$/ });
 const button = (page: import('@playwright/test').Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
 
 test.describe('accounts', () => {
@@ -133,3 +133,18 @@ for (const path of ['/signin', '/signup', '/forgot-password', '/account']) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   });
 }
+
+test('pricing leads to an account, and then to the plan', async ({ page }) => {
+  await page.goto('/pricing');
+  const plan = page.getByRole('region', { name: 'Monthly plan' });
+  await expect(plan).toContainText('$6 a month');
+  await plan.getByRole('link', { name: 'Get the monthly plan' }).click();
+  await expect(page).toHaveURL(/\/signup\?next=%2Faccount$/);
+  await signIn(page, { plan: false });
+  await page.goto('/pricing');
+  await expect(session(page)).toHaveText('Account');
+  await expect(page.getByRole('link', { name: 'Sign up' })).toHaveCount(0);
+  await plan.getByRole('link', { name: 'Get the monthly plan' }).click();
+  await expect(page).toHaveURL(/\/account$/);
+  await expect(page.getByRole('button', { name: 'Get the monthly plan' })).toBeVisible();
+});
