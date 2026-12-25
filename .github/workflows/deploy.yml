@@ -34,13 +34,22 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PUBLIC_ORIGIN: ${{ vars.PUBLIC_ORIGIN }}
-          ACCESS_TEAM_DOMAIN: ${{ vars.ACCESS_TEAM_DOMAIN }}
-          ACCESS_AUD: ${{ vars.ACCESS_AUD }}
+          MAIL_FROM: ${{ vars.MAIL_FROM }}
+          GOOGLE_SIGN_IN: ${{ vars.GOOGLE_SIGN_IN }}
+          FACEBOOK_SIGN_IN: ${{ vars.FACEBOOK_SIGN_IN }}
+          PAYMENTS: ${{ vars.PAYMENTS }}
+          # The whole `.secrets.<environment>` file, AUTH_SECRET included, as one secret.
+          APP_SECRETS: ${{ secrets.APP_SECRETS }}
           ADMIN_EMAILS: ${{ vars.ADMIN_EMAILS }}
           MEDIA_CONTAINER: ${{ vars.MEDIA_CONTAINER }}
           CONFIRM_PRODUCTION: 'yes'
           TARGET: ${{ inputs.environment }}
-        run: node scripts/deploy.mjs "$TARGET"
+        run: |
+          if [ -n "$MAIL_FROM" ]; then
+            case "$APP_SECRETS" in *AUTH_SECRET=*) ;; *) echo "APP_SECRETS needs AUTH_SECRET: a new one each time would sign everybody out."; exit 1;; esac
+            (umask 077; printf '%s\n' "$APP_SECRETS" > ".secrets.$TARGET")
+          fi
+          node scripts/deploy.mjs "$TARGET"
       - if: vars.PUBLIC_ORIGIN != ''
         run: npm run smoke -- "$PUBLIC_ORIGIN"
         env:

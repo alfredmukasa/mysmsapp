@@ -2361,3 +2361,77 @@ option { background: #18181b; color: #f4f4f5; }
   /* the sticky column stays clear of the top bar and the tab bar */
   .ws-side { top: 70px; max-height: calc(100vh - 152px); }
 }
+
+/* ===== Accounts: sign-in pages, account page, and the prompt that leads there ===== */
+.acc { display: grid; justify-items: center; align-content: start; padding-top: clamp(28px, 9vh, 96px); }
+.acc-card { min-width: 0; width: min(420px, 100%); padding: 28px; border-radius: 18px; background: rgba(255,255,255,.045); }
+.acc-card h1, .acc-head h1 { margin: 0; font-size: 1.7rem; font-weight: 600; letter-spacing: -0.03em; }
+.acc-card h2 { margin: 0 0 16px; font-size: 1.05rem; font-weight: 600; letter-spacing: -0.01em; }
+.acc-lead, .acc-head p { margin: 8px 0 0; color: var(--muted); font-size: 15px; overflow-wrap: anywhere; }
+.acc-card .ws-notice { margin: 18px 0 0; }
+.acc-form { display: grid; gap: 16px; margin-top: 24px; }
+.acc-card h2 + .acc-form { margin-top: 0; }
+.acc-field { display: grid; gap: 7px; font-size: 13.5px; }
+.acc-field > span:first-child { display: flex; justify-content: space-between; gap: 10px; }
+.acc-field em { color: var(--muted); font-style: normal; font-size: 12.5px; }
+.acc-input { position: relative; display: flex; }
+.acc-input input { width: 100%; min-width: 0; min-height: 46px; padding: 10px 14px; border: 0; border-radius: 12px; background: rgba(255,255,255,.08); color: var(--ink); font: inherit; font-size: 16px; transition: background .15s ease; }
+.acc-input input:hover { background: rgba(255,255,255,.1); }
+.acc-input input:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.acc-input input:-webkit-autofill { -webkit-text-fill-color: var(--ink); box-shadow: inset 0 0 0 99px #2c2c2f; caret-color: var(--ink); }
+.acc-input:has(button) input { padding-right: 50px; }
+.acc-input button { position: absolute; inset: 0 0 0 auto; display: grid; place-items: center; width: 46px; border: 0; border-radius: 12px; background: transparent; color: var(--muted); cursor: pointer; }
+.acc-input button:hover { color: var(--ink); }
+.acc-go { width: 100%; min-height: 46px; margin-top: 4px; text-decoration: none; }
+.acc-go.is-quiet { background: rgba(255,255,255,.1); color: var(--ink); }
+.acc-go.is-quiet:hover:not(:disabled) { background: rgba(255,255,255,.16); }
+.acc-social { display: grid; gap: 10px; margin-top: 24px; }
+.acc-social .ws-btn { min-height: 46px; border-color: transparent; background: rgba(255,255,255,.08); }
+.acc-or { display: flex; align-items: center; gap: 12px; margin-top: 8px; color: var(--muted); font-size: 13px; }
+.acc-or::before, .acc-or::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+.acc-or + *, .acc-social + .acc-form { margin-top: 12px; }
+.acc-text { display: flex; gap: 10px; margin: 18px 0 0; font-size: 14.5px; line-height: 1.55; overflow-wrap: anywhere; }
+.acc-text > span { min-width: 0; }
+.acc-text svg { flex: none; margin-top: 2px; color: var(--muted); }
+.acc-card h2 + .acc-text, .acc-form > .acc-text { margin: 0; }
+.acc-text + .acc-go { margin-top: 22px; }
+.acc-small { margin: 14px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.acc-link { padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.acc-more { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 18px; margin: 22px 0 0; color: var(--muted); font-size: 13.5px; }
+.acc-more:empty { display: none; }
+.acc-more a, .ws-notice a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+
+.acc.is-wide { justify-items: stretch; padding-top: 32px; }
+.acc-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
+.acc-head > div { min-width: 0; }
+.acc-head .ws-ghost { flex: none; }
+.acc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; transition: opacity .2s ease; }
+.acc-grid[aria-busy="true"] { opacity: .5; }
+.acc-grid .acc-card { width: 100%; }
+.acc-price { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin: 20px 0 0; color: var(--muted); font-size: 15px; }
+.acc-card h2 + .acc-price { margin-top: 0; }
+.acc-price strong { color: var(--ink); font-size: 2rem; font-weight: 600; letter-spacing: -0.03em; }
+.acc-badge { align-self: center; margin-left: 6px; padding: 3px 10px; border-radius: 999px; background: rgba(229,72,77,.18); color: #ffb4ae; font-size: 12.5px; }
+.acc-badge.is-on { background: rgba(48,164,108,.2); color: #7be0ad; }
+.acc-list { display: grid; gap: 9px; margin: 16px 0 20px; padding: 0; list-style: none; font-size: 14.5px; }
+.acc-list li { display: flex; gap: 10px; }
+.acc-list svg { flex: none; margin-top: 3px; color: #4cc38a; }
+.acc-rows { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+.acc-rows .ws-ghost, .acc-head .ws-ghost { border-color: transparent; background: rgba(255,255,255,.07); color: var(--ink); }
+.acc-rows .ws-ghost.is-danger { color: #ff9592; }
+.acc-danger .acc-go { background: #e5484d; color: #fff; }
+.acc-danger .acc-go:hover:not(:disabled) { background: #ec5d5e; }
+
+.acc-prompt { position: fixed; z-index: 55; right: 20px; bottom: 20px; left: auto; display: flex; align-items: center; gap: 14px; width: min(560px, calc(100vw - 40px)); padding: 14px 10px 14px 18px; border-radius: 16px; background: #2b2b2e; box-shadow: 0 18px 50px rgba(0,0,0,.5); }
+.acc-prompt > svg { flex: none; color: var(--muted); }
+.acc-prompt p { flex: 1; min-width: 0; margin: 0; font-size: 14px; line-height: 1.45; }
+.acc-prompt .ws-btn { flex: none; min-height: 40px; padding: 9px 16px; font-size: 14px; text-decoration: none; }
+@media (max-width: 1024px) { .acc-prompt { right: 12px; bottom: calc(80px + env(safe-area-inset-bottom, 0px)); left: 12px; width: auto; margin-inline: auto; max-width: 560px; } }
+@media (max-width: 820px) { .acc-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 480px) {
+  .acc { padding-top: 20px; }
+  .acc-card { padding: 22px 18px; }
+  .acc-prompt { flex-wrap: wrap; padding-right: 8px; }
+  .acc-prompt p { flex-basis: calc(100% - 100px); }
+  .acc-prompt .ws-btn { order: 3; flex: 1 1 100%; margin-right: 10px; }
+}

@@ -13,15 +13,18 @@ export async function sign(text, secret, at = now()) {
 
 export function pretendStripe({ payUrl = 'https://checkout.stripe.com/c/pay' } = {}) {
   let n = 0;
-  const id = (kind) => `${kind}_test_${(n += 1)}`;
+  // Never repeated, also not after a restart: the local database remembers the old ones.
+  const run = Math.random().toString(36).slice(2, 10);
+  const id = (kind) => `${kind}_test_${run}${(n += 1)}`;
   const s = { prices: [], customers: [], subscriptions: [], sessions: [], portals: [], calls: [], down: false, keys: new Map() };
   const list = (data) => ({ object: 'list', data, has_more: false });
   const get = (all, key) => all.find((x) => x.id === key);
 
   function answer(method, path, q) {
-    const [, kind, key, action] = /^\/v1\/(prices|customers|subscriptions|checkout\/sessions|billing_portal\/configurations|billing_portal\/sessions)(?:\/([\w]+))?(?:\/(\w+))?$/.exec(path) ?? [];
+    const [, kind, key, action] = /^\/v1\/(prices|products|customers|subscriptions|checkout\/sessions|billing_portal\/configurations|billing_portal\/sessions)(?:\/([\w]+))?(?:\/(\w+))?$/.exec(path) ?? [];
     const make = (all, o) => { all.push(o); return o; };
-    if (kind === 'prices') return method === 'GET' ? list(s.prices.filter((p) => p.lookup_key === q.get('lookup_keys[0]'))) : make(s.prices, { id: id('price'), object: 'price', lookup_key: q.get('lookup_key'), unit_amount: Number(q.get('unit_amount')), currency: q.get('currency'), interval: q.get('recurring[interval]') });
+    if (kind === 'prices') return method === 'GET' ? list(s.prices.filter((p) => p.lookup_key === q.get('lookup_keys[0]'))) : make(s.prices, { id: id('price'), object: 'price', lookup_key: q.get('lookup_key'), unit_amount: Number(q.get('unit_amount')), currency: q.get('currency'), interval: q.get('recurring[interval]'), product: { id: id('prod'), object: 'product', tax_code: q.get('product_data[tax_code]') } });
+    if (kind === 'products') return Object.assign(s.prices.find((p) => p.product.id === key).product, { tax_code: q.get('tax_code') });
     if (kind === 'customers') return make(s.customers, { id: id('cus'), object: 'customer', email: q.get('email') });
     if (kind === 'subscriptions' && method === 'GET') return list(s.subscriptions.filter((x) => x.customer === q.get('customer')));
     if (kind === 'subscriptions') return Object.assign(get(s.subscriptions, key), { status: 'canceled' });

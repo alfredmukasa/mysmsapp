@@ -51,14 +51,13 @@ async function config(request: Request, env: Env): Promise<Response> {
   const now = user ? await standing(env, user) : null;
   const max = limits(env);
   const free = freeLimits(env);
-  const cap = (bytes: number) => (now?.paid ? bytes : Math.min(bytes, free.bytes));
   const response = json({
     hosted: true,
     signIn,
     providers: signIn ? providers(env) : { google: false, facebook: false },
     user: user && now ? { email: user.email, name: user.name, admin: user.admin, ...now } : null,
     plan: { cents: PLAN.cents, onSale: paymentsReady(env), freeBytes: free.bytes, freeSeconds: free.seconds },
-    uploads: { sessions: true, directMaxBytes: DIRECT_MAX, maxTranscribeBytes: cap(max.transcribe), maxConvertBytes: cap(max.convert) },
+    uploads: { sessions: true, directMaxBytes: DIRECT_MAX, maxTranscribeBytes: max.transcribe, maxConvertBytes: max.convert },
   });
   // The page asks for this whenever it opens, which is when a session in use is extended.
   if (user) {

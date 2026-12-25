@@ -99,7 +99,8 @@ export default defineConfig(({ mode }) => {
         CONTAINER_SIZE: bindings.text(setting('CONTAINER_SIZE', 'standard-2')),
         // Local only: a fixture video host, and pretend mail and payment services, for tests.
         EGRESS_FIXTURE_ORIGIN: bindings.text(local ? setting('EGRESS_FIXTURE_ORIGIN') : ''),
-        LOCAL_SERVICES: bindings.text(local ? setting('LOCAL_SERVICES') : ''),
+        LOCAL_MAIL: bindings.text(local ? setting('LOCAL_MAIL') : ''),
+        LOCAL_PAYMENTS: bindings.text(local ? setting('LOCAL_PAYMENTS') : ''),
         // scripts/deploy.mjs looks the real id up by name and passes it in.
         DB: bindings.d1({ name: name('db'), ...(databaseId ? { id: databaseId } : {}) }),
         FILES: bindings.r2({ name: name('files') }),

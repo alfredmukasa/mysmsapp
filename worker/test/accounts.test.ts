@@ -148,7 +148,7 @@ describe('accounts', () => {
     const app = setup();
     for (const address of [() => '203.0.113.9', (n: number) => `2001:db8:1:1:${n.toString(16)}::1`, (n: number) => `2001:db8:2:${n.toString(16)}::1`]) {
       const tries = [];
-      for (let n = 1; n <= 12; n += 1) tries.push((await signIn(app, `p${n}@example.test`, 'some password', { 'cf-connecting-ip': address(n) })).status);
+      for (let n = 1; n <= 22; n += 1) tries.push((await signIn(app, `p${n}@example.test`, 'some password', { 'cf-connecting-ip': address(n) })).status);
       expect(tries.slice(-2)).toEqual([429, 429]);
     }
   });

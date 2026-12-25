@@ -3,12 +3,15 @@ import { Link, Navigate, Route, BrowserRouter as Router, Routes } from 'react-ro
 import HomePage from './Pages/HomePage';
 import AboutPage from './Pages/AboutPage';
 import { AppNav } from './workspace/Chrome';
+import { AccountPrompt } from './workspace/AccountPrompt';
 import './Styles/workspace.css';
 
 // Heavy routes are code-split so their deps (Lottie, jsPDF, react-player)
 // load only when the user opens them.
 const VideoDownload = lazy(() => import('./Pages/VideoDownload'));
 const Messages = lazy(() => import('./Pages/Messages'));
+const AuthPage = lazy(() => import('./Pages/AuthPage'));
+const AccountPage = lazy(() => import('./Pages/AccountPage'));
 
 const RouteFallback = () => (
   <main className="ws">
@@ -54,10 +57,17 @@ const App = () => (
           <Route path="/messages" element={<Messages />} />
           <Route path="/messages/generate" element={<Messages />} />
           <Route path="/about" element={<AboutPage />} />
+          <Route path="/signin" element={<AuthPage key="signin" view="signin" />} />
+          <Route path="/signup" element={<AuthPage key="signup" view="signup" />} />
+          <Route path="/confirm-email" element={<AuthPage key="confirm" view="confirm" />} />
+          <Route path="/forgot-password" element={<AuthPage key="forgot" view="forgot" />} />
+          <Route path="/reset-password" element={<AuthPage key="reset" view="reset" />} />
+          <Route path="/account" element={<AccountPage />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
         </Suspense>
       </div>
+      <AccountPrompt />
     </div>
   </Router>
 );

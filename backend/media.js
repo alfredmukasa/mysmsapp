@@ -255,7 +255,7 @@ async function extractPcm(input, output, signal, maxSeconds = MAX_SECONDS) {
   const samples = Math.floor(fs.statSync(output).size / 2);
   if (samples / SR > maxSeconds) {
     throw new Error(maxSeconds < MAX_SECONDS
-      ? `The free try is for recordings up to ${Math.round(maxSeconds / 60)} minutes. Longer ones need the monthly plan.`
+      ? `The free try is for recordings up to ${Math.round(maxSeconds / 60)} minute${maxSeconds >= 90 ? 's' : ''}. Longer ones need the monthly plan.`
       : `Recordings can be up to ${Math.round(MAX_SECONDS / 3600)} hours long.`);
   }
   return samples;

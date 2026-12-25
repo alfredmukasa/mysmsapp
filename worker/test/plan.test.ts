@@ -55,7 +55,7 @@ describe('the free try', () => {
     const up = (size: number) => app.post('/api/uploads', { purpose: 'transcribe', name: 'a.mp4', size }, free);
     expect([(await up(25 * MB)).status, (await up(25 * MB + 1)).status]).toEqual([201, 402]);
     expect((await convertDirect(app, 26 * MB)).status).toBe(402);
-    expect((await body(app.call('/api/config', free))).uploads).toMatchObject({ maxTranscribeBytes: 25 * MB, maxConvertBytes: 25 * MB });
+    expect((await body(app.call('/api/config', free))).plan).toMatchObject({ freeBytes: 25 * MB, freeSeconds: 300, cents: 600 });
     expect(await freeLeft(app)).toBe(true);
     expect((await app.post('/api/uploads', { purpose: 'transcribe', name: 'a.mp4', size: 200 * MB })).status).toBe(201); // on the plan
   });
@@ -147,7 +147,7 @@ describe('the monthly plan', () => {
   it('is bought on Stripe’s page and switched on by Stripe', async () => {
     const app = await freeApp(keys);
     expect((await buy(app)).url).toMatch(/^https:\/\/checkout\.stripe\.com\//);
-    expect(stripe.state.prices).toMatchObject([{ unit_amount: 600, currency: 'usd', interval: 'month' }]);
+    expect(stripe.state.prices).toMatchObject([{ unit_amount: 600, currency: 'usd', interval: 'month', product: { tax_code: 'txcd_10103000' } }]);
     expect(stripe.state.sessions[0]).toMatchObject({ success_url: `${ORIGIN}/account?paid=1` });
     expect((await plan(app)).paid).toBe(false); // opening the page buys nothing
     const sub = stripe.pay(last());

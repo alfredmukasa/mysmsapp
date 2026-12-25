@@ -10,6 +10,8 @@ import { PLAN } from './plan.ts';
 
 const APP = 'mysmsapp';
 const LOOKUP = `mysms_monthly_${PLAN.currency}_${PLAN.cents}`;
+/** Software used online, for personal use. Stripe needs it to work out sales tax, which it does by default on newer accounts. */
+const TAX_CODE = 'txcd_10103000';
 /** Room for a renewal to be charged and reported, and for a failed card to be fixed. */
 const GRACE_MS = 3 * DAY_MS;
 
@@ -22,7 +24,7 @@ export const paymentsReady = (env: Env) => Boolean(env.STRIPE_SECRET_KEY && env.
 
 function stripeFor(env: Env): Stripe {
   if (!paymentsReady(env)) throw new ApiError(503, 'The monthly plan is not on sale yet.', 'payments_unavailable');
-  const local = env.ENVIRONMENT === 'local' && env.LOCAL_SERVICES ? new URL(env.LOCAL_SERVICES) : null;
+  const local = env.ENVIRONMENT === 'local' && env.LOCAL_PAYMENTS ? new URL(env.LOCAL_PAYMENTS) : null;
   return new Stripe(env.STRIPE_SECRET_KEY, {
     httpClient: Stripe.createFetchHttpClient((...a: Parameters<typeof fetch>) => fetch(...a)), maxNetworkRetries: 2, timeout: 20_000, telemetry: false,
     ...(local ? { protocol: 'http' as const, host: local.hostname, port: local.port } : {}),
@@ -31,9 +33,11 @@ function stripeFor(env: Env): Stripe {
 
 /** Created the first time it is needed, so there is nothing to set up by hand. */
 async function price(stripe: Stripe): Promise<string> {
-  const { data } = await stripe.prices.list({ lookup_keys: [LOOKUP], active: true, limit: 1 });
-  if (data[0]) return data[0].id;
-  return (await stripe.prices.create({ currency: PLAN.currency, unit_amount: PLAN.cents, recurring: { interval: 'month' }, lookup_key: LOOKUP, product_data: { name: 'My SMS App monthly plan' } }, { idempotencyKey: LOOKUP })).id;
+  const { data: [known] } = await stripe.prices.list({ lookup_keys: [LOOKUP], active: true, limit: 1, expand: ['data.product'] });
+  if (!known) return (await stripe.prices.create({ currency: PLAN.currency, unit_amount: PLAN.cents, recurring: { interval: 'month' }, lookup_key: LOOKUP, product_data: { name: 'My SMS App monthly plan', tax_code: TAX_CODE } }, { idempotencyKey: `${LOOKUP}-${TAX_CODE}` })).id;
+  const product = known.product as Stripe.Product;
+  if (!product.tax_code) await stripe.products.update(product.id, { tax_code: TAX_CODE });
+  return known.id;
 }
 
 async function customer(env: Env, stripe: Stripe, user: User): Promise<string> {
@@ -68,7 +72,7 @@ async function sync(env: Env, stripe: Stripe, customerId: string): Promise<void>
 async function withStripe<T>(work: () => Promise<T>): Promise<T> {
   try { return await work(); } catch (e) {
     if (e instanceof ApiError) throw e;
-    log('billing.failed', { type: (e as { type?: string }).type ?? (e as Error).name, code: (e as { code?: string }).code });
+    log('billing.failed', { type: (e as { type?: string }).type ?? (e as Error).name, code: (e as { code?: string }).code, reason: String((e as Error).message).replace(/\S+@\S+/g, '…').slice(0, 200) });
     throw new ApiError(502, 'The payment service did not answer. Nothing was charged. Try again in a moment.', 'payments_failed');
   }
 }

@@ -5,9 +5,13 @@ import { expect, test as base, type Page } from '@playwright/test';
 export const fixture = (name: string) => path.join(import.meta.dirname, '../backend/test/fixtures', name);
 export const VIDEO = 'http://fixtures.mysms.test/speech.mp4';
 
+/** A connection of its own, so tests do not use up each other's limits. Only a copy on this machine believes it. */
+export const connection = (): Record<string, string> => (process.env.E2E_BASE_URL ? {} : { 'cf-connecting-ip': `2001:db8:${randomUUID().slice(0, 4)}:${randomUUID().slice(0, 4)}::1` });
+
 /** Every test fails on an unexpected console error, page error or call to another host. */
 export const test = base.extend<{ problems: string[]; allow: RegExp[] }>({
   allow: [[], { option: true }],
+  extraHTTPHeaders: async ({ extraHTTPHeaders }, use) => { await use({ ...extraHTTPHeaders, ...connection() }); }, // eslint-disable-line react-hooks/rules-of-hooks
   problems: [async ({ page, baseURL, allow }, use) => {
     const problems: string[] = [];
     const answers: string[] = []; // what the server said, to explain a failed request
@@ -23,7 +27,40 @@ export const test = base.extend<{ problems: string[]; allow: RegExp[] }>({
 });
 export { expect };
 
-export async function signIn(page: Page, email = `u${randomUUID().slice(0, 8)}@example.test`) {
-  await page.goto(`/api/auth/login?user=${encodeURIComponent(email)}`);
+/** The stand-in inbox and payment service, next door to the app (see stack.mjs). */
+export const outside = (page: Page) => { const u = new URL(page.url() === 'about:blank' ? 'http://localhost:5188' : page.url()); return `http://localhost:${Number(u.port) + 1}`; };
+export const PASSWORD = 'correct horse battery';
+export const newEmail = () => `u${randomUUID().slice(0, 8)}@example.test`;
+
+/** The link in the newest email with this subject. */
+export async function mailedLink(page: Page, to: string, subject: RegExp): Promise<string> {
+  let link = '';
+  await expect.poll(async () => {
+    const mails = (await (await page.request.get(`${outside(page)}/mail?to=${encodeURIComponent(to)}`)).json()) as Array<{ subject: string; text: string }>;
+    link = /https?:\S+/.exec(mails.filter((m) => subject.test(m.subject)).at(-1)?.text ?? '')?.[0] ?? '';
+    return link;
+  }).not.toBe('');
+  return link;
+}
+
+/** Make an account and sign in with it, on the monthly plan unless told otherwise. */
+export async function signIn(page: Page, { plan = true, email = newEmail() } = {}) {
+  if (page.url() === 'about:blank') await page.goto('/about');
+  const { origin } = new URL(page.url());
+  const headers = { origin, ...connection() };
+  const post = async (path: string, data: object = {}) => {
+    const r = await page.request.post(`/api/${path}`, { data, headers });
+    expect(r.ok(), `${path}: ${r.status()} ${await r.text()}`).toBe(true);
+    return r.json();
+  };
+  await post('auth/sign-up/email', { name: 'Test Person', email, password: PASSWORD });
+  const token = new URL(await mailedLink(page, email, /Confirm/)).hash.slice('#token='.length);
+  expect((await page.request.get(`/api/auth/verify-email?token=${token}`, { headers })).ok()).toBe(true);
+  await post('auth/sign-in/email', { email, password: PASSWORD });
+  if (plan) {
+    const { url } = await post('billing/checkout');
+    await page.request.post(url, { maxRedirects: 0 });
+    expect(await post('billing/refresh')).toMatchObject({ active: true });
+  }
   return email;
 }

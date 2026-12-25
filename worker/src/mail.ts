@@ -32,7 +32,7 @@ export async function sendMail(env: Env, to: string, mail: Mail): Promise<void> 
     await countUse(env, 'everyone', 'mail', int(env.MAIL_SITE_DAILY, 1000));
     const message = { to, from: { email: env.MAIL_FROM || 'app@example.test', name: 'My SMS App' }, subject: mail.subject, text: plain(mail), html: html(mail) };
     // Browser tests read the messages from their own pretend mail server.
-    if (env.ENVIRONMENT === 'local' && env.LOCAL_SERVICES) await fetch(`${env.LOCAL_SERVICES}/mail`, { method: 'POST', body: JSON.stringify(message) });
+    if (env.ENVIRONMENT === 'local' && env.LOCAL_MAIL) await fetch(`${env.LOCAL_MAIL}/mail`, { method: 'POST', body: JSON.stringify(message) });
     else await env.EMAIL!.send(message);
     log('mail.sent', { subject: mail.subject });
   } catch (e) { log('mail.failed', { subject: mail.subject, code: String((e as { code?: string }).code ?? (e as Error).name) }); }

@@ -83,7 +83,7 @@ function build(env: Env, origin: string) {
     rateLimit: {
       enabled: true, storage: 'database', window: 60, max: 60,
       customRules: {
-        '/sign-in/email': { window: 60, max: 10 }, '/sign-in/social': { window: 60, max: 20 }, '/sign-up/email': { window: 3600, max: 20 },
+        '/sign-in/email': { window: 60, max: 20 }, '/sign-in/social': { window: 60, max: 20 }, '/sign-up/email': { window: 3600, max: 20 },
         '/request-password-reset': { window: 3600, max: 10 }, '/send-verification-email': { window: 3600, max: 10 },
         '/reset-password': { window: 600, max: 10 }, '/change-password': { window: 600, max: 10 }, '/delete-user': { window: 600, max: 10 }, '/verify-email': { window: 600, max: 20 },
       },

@@ -1,13 +1,33 @@
 /** Talks to the API: who is signed in, what is available, large uploads and background jobs. */
-import { useEffect, useState } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { API_BASE_URL } from '../apiConfig';
 
 export type AppConfig = {
   hosted: boolean;
   signIn?: boolean;
-  user: { email: string; admin: boolean } | null;
+  providers?: { google: boolean; facebook: boolean };
+  user: { email: string; name?: string; admin: boolean; paid?: boolean; freeLeft?: boolean } | null;
+  plan?: { cents: number; onSale: boolean; freeBytes: number; freeSeconds: number };
   uploads: { sessions: boolean; directMaxBytes?: number; maxTranscribeBytes: number; maxConvertBytes: number };
 };
+
+/** A value that components can follow. */
+function store<T>(value: T) {
+  const listeners = new Set<() => void>();
+  return {
+    get: () => value,
+    set: (next: T) => { value = next; listeners.forEach((l) => l()); },
+    subscribe: (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; },
+  };
+}
+
+/** Set when a tool was refused because it needs an account or the plan. Shown by AccountPrompt. */
+const need = store<{ code: string; message: string } | null>(null);
+const NEEDS_ACCOUNT = new Set(['signin', 'plan_needed', 'plan_size']);
+export const useNeed = () => useSyncExternalStore(need.subscribe, need.get);
+export const clearNeed = () => need.set(null);
+/** The prompt already says it, so a page need not repeat it. */
+export const needsAccount = (e: unknown) => e instanceof ApiProblem && NEEDS_ACCOUNT.has(e.code);
 
 export class ApiProblem extends Error {
   constructor(message: string, readonly status: number, readonly code = '', readonly data: Record<string, unknown> = {}) { super(message); }
@@ -16,6 +36,7 @@ export class ApiProblem extends Error {
 /** Turn a failed reply into an error carrying the server's own explanation. */
 export async function problem(res: Response, fallback: string): Promise<ApiProblem> {
   const data = (await res.json().catch(() => ({}))) as { message?: string; code?: string };
+  if (data.code && NEEDS_ACCOUNT.has(data.code)) { need.set({ code: data.code, message: data.message || fallback }); void refreshConfig(); }
   return new ApiProblem(data.message || fallback, res.status, data.code, data);
 }
 
@@ -26,8 +47,8 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
   return (await res.json()) as T;
 }
 
-export const signInUrl = () => `${API_BASE_URL}/auth/login?return=${encodeURIComponent(window.location.pathname)}`;
-export const signOutUrl = () => `${API_BASE_URL}/auth/logout`;
+const money = (cents: number) => `$${cents % 100 ? (cents / 100).toFixed(2) : cents / 100}`;
+export const priceOf = (config: AppConfig | null | undefined) => money(config?.plan?.cents ?? 600);
 
 /** True when the API is served same-origin by the Cloudflare Worker — shared links work then.
  *  In the plain `npm run dev` web build the API base is an absolute URL to the old backend. */
@@ -41,21 +62,23 @@ export async function createShare(form: FormData): Promise<{ id: string; url: st
 /* ---- configuration ---- */
 
 let pending: Promise<AppConfig | null> | null = null;
+const known = store<AppConfig | null | undefined>(undefined);
 /** What this deployment offers. Null when there is no API to ask. */
 export const getConfig = (): Promise<AppConfig | null> => {
-  pending ??= api<AppConfig>('/config').then((c) => (c?.uploads ? c : null)).catch(() => { pending = null; return null; });
+  if (!pending) {
+    const asked = api<AppConfig>('/config').then((c) => (c?.uploads ? c : null)).catch(() => { if (pending === asked) pending = null; return null; })
+      .then((c) => { if (pending === asked || !pending) known.set(c); return c; }); // a newer question gives the newer answer
+    pending = asked;
+  }
   return pending;
 };
+/** Ask again after signing in or out, paying, or using the free try. */
+export const refreshConfig = () => { pending = null; return getConfig(); };
 
 /** `undefined` while loading. */
 export function useConfig(): AppConfig | null | undefined {
-  const [config, setConfig] = useState<AppConfig | null>();
-  useEffect(() => {
-    let live = true;
-    void getConfig().then((c) => { if (live) setConfig(c); });
-    return () => { live = false; };
-  }, []);
-  return config;
+  useEffect(() => { void getConfig(); }, []);
+  return useSyncExternalStore(known.subscribe, known.get);
 }
 
 /* ---- waiting and retrying ---- */
@@ -210,9 +233,20 @@ export const cancelJob = (id: string) => api(`/jobs/${id}`, { method: 'DELETE' }
 
 /* ---- server conversion ---- */
 
+/** Say what is missing before sending a whole file that would be refused. The server checks again. */
+function refuseEarly(config: AppConfig | null, size: number) {
+  if (!config?.signIn) return;
+  const { user, plan } = config;
+  const stop = (code: string, message: string) => { need.set({ code, message }); throw new ApiProblem(message, code === 'signin' ? 401 : 402, code); };
+  if (!user) stop('signin', 'Sign in to convert this kind of file. Your first one is free.');
+  else if (!user.paid && !user.freeLeft) stop('plan_needed', `You have used your free try. The monthly plan is ${priceOf(config)}.`);
+  else if (!user.paid && plan && size > plan.freeBytes) stop('plan_size', `The free try is for files up to ${Math.round(plan.freeBytes / 1024 / 1024)} MB. Larger files need the monthly plan (${priceOf(config)}).`);
+}
+
 export async function convertOnServer(file: File, options: { format: string; quality: string; width?: string }): Promise<Blob> {
   const config = await getConfig();
   const max = config?.uploads.maxConvertBytes;
+  refuseEarly(config, file.size);
   if (max && file.size > max) throw new Error(`files can be up to ${Math.round(max / 1024 / 1024)} MB.`);
   let init: RequestInit;
   try {
