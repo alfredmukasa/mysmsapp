@@ -1,75 +1,14 @@
 import React, { useMemo, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Lottie } from 'lottie-react';
-import { Check, Copy, Share2 } from 'lucide-react';
+import { Check, Copy, PenLine, Share2 } from 'lucide-react';
 import { useSound } from '../workspace/useSound';
-import allAnim from '../assets/lottie/all.json';
-import loveAnim from '../assets/lottie/love.json';
-import wishesAnim from '../assets/lottie/wishes.json';
-import greetingsAnim from '../assets/lottie/greetings.json';
-import blessingsAnim from '../assets/lottie/blessings.json';
-import gratitudeAnim from '../assets/lottie/gratitude.json';
-import celebrationsAnim from '../assets/lottie/celebrations.json';
+import { CatIcon } from '../messages/CatIcon';
+import { PreviewModal, type PreviewTarget } from '../messages/PreviewModal';
+import { CATS, MESSAGES, type Msg, catById } from '../messages/data';
 
-/* The app provides ready-to-use messages; the user browses, copies and shares.
-   Category icons are animated Lottie emoji (Google Noto, Apache-2.0), bundled
-   locally so they animate offline. */
-
-type Cat = { id: string; name: string; color: string; anim: object };
-const CATS: Cat[] = [
-  { id: 'all', name: 'All', color: '#a1a1aa', anim: allAnim },
-  { id: 'love', name: 'Love', color: '#ff5c8a', anim: loveAnim },
-  { id: 'wishes', name: 'Wishes', color: '#ffcf5c', anim: wishesAnim },
-  { id: 'greetings', name: 'Greetings', color: '#5ca8ff', anim: greetingsAnim },
-  { id: 'blessings', name: 'Blessings', color: '#b48cf2', anim: blessingsAnim },
-  { id: 'gratitude', name: 'Gratitude', color: '#3ebd7a', anim: gratitudeAnim },
-  { id: 'celebrations', name: 'Celebrations', color: '#f0883e', anim: celebrationsAnim },
-];
-const catById = (id: string) => CATS.find((c) => c.id === id) ?? CATS[0];
-
-type Msg = { id: string; cat: string; text: string };
-const MESSAGES: Msg[] = [
-  // Love
-  { id: 'lo1', cat: 'love', text: 'You mean the world to me, today and always.' },
-  { id: 'lo2', cat: 'love', text: 'Every moment with you feels like a blessing.' },
-  { id: 'lo3', cat: 'love', text: 'Just a reminder that you are deeply loved.' },
-  { id: 'lo4', cat: 'love', text: 'My heart smiles every time I think of you.' },
-  // Wishes
-  { id: 'wi1', cat: 'wishes', text: 'Wishing you a day as wonderful as you are.' },
-  { id: 'wi2', cat: 'wishes', text: 'May all your dreams find their way to you.' },
-  { id: 'wi3', cat: 'wishes', text: "Here's to good news, bright days and big smiles." },
-  { id: 'wi4', cat: 'wishes', text: 'Sending you a little wish for a beautiful week.' },
-  // Greetings
-  { id: 'gr1', cat: 'greetings', text: 'Hello! Hope your day is off to a lovely start.' },
-  { id: 'gr2', cat: 'greetings', text: 'Good morning — may today be kind to you.' },
-  { id: 'gr3', cat: 'greetings', text: 'Hi there, just thinking of you today.' },
-  { id: 'gr4', cat: 'greetings', text: 'Hey! Sending a little sunshine your way.' },
-  // Blessings
-  { id: 'bl1', cat: 'blessings', text: 'Praying for peace and joy to fill your day.' },
-  { id: 'bl2', cat: 'blessings', text: 'May you be blessed with strength and calm.' },
-  { id: 'bl3', cat: 'blessings', text: 'Sending you light, love and good thoughts.' },
-  { id: 'bl4', cat: 'blessings', text: 'May grace follow you wherever you go.' },
-  // Gratitude
-  { id: 'ga1', cat: 'gratitude', text: 'Thank you — it truly means so much.' },
-  { id: 'ga2', cat: 'gratitude', text: 'I appreciate you more than words can say.' },
-  { id: 'ga3', cat: 'gratitude', text: 'Grateful for you today and every day.' },
-  { id: 'ga4', cat: 'gratitude', text: 'You make the world a little better. Thank you.' },
-  // Celebrations
-  { id: 'ce1', cat: 'celebrations', text: 'Congratulations! You absolutely earned this.' },
-  { id: 'ce2', cat: 'celebrations', text: 'Happy birthday — may it be your best one yet!' },
-  { id: 'ce3', cat: 'celebrations', text: 'So proud of you. Enjoy every moment!' },
-  { id: 'ce4', cat: 'celebrations', text: 'Cheers to you and this wonderful news!' },
-];
-
-/* Animated 3D emoji (Lottie) on a soft coloured halo. */
-const CatIcon = ({ cat, active }: { cat: Cat; active: boolean }) => {
-  const reduce = useReducedMotion();
-  return (
-    <span className={`msg-cat-ico${active ? ' is-active' : ''}`} style={{ ['--c' as string]: cat.color }}>
-      <Lottie src={cat.anim} loop={!reduce} autoplay={!reduce} className="msg-cat-lottie" />
-    </span>
-  );
-};
+/* The app provides ready-to-use messages; the user browses, previews/personalizes,
+   then copies or shares. Clicking a bubble opens the preview & personalize screen. */
 
 const Messages = () => {
   const playSound = useSound();
@@ -77,6 +16,7 @@ const Messages = () => {
   const [copiedId, setCopiedId] = useState('');
   const [stampId, setStampId] = useState('');
   const [toast, setToast] = useState('');
+  const [preview, setPreview] = useState<PreviewTarget>(null);
 
   const list = useMemo(
     () => (activeCat === 'all' ? MESSAGES : MESSAGES.filter((m) => m.cat === activeCat)),
@@ -86,33 +26,26 @@ const Messages = () => {
 
   const flashToast = (msg: string) => { setToast(msg); window.setTimeout(() => setToast(''), 1800); };
 
-  const copy = async (m: Msg) => {
+  const copyText = async (text: string, id?: string) => {
     try {
-      await navigator.clipboard.writeText(m.text);
+      await navigator.clipboard.writeText(text);
       playSound('receive');
-      setCopiedId(m.id);
-      window.setTimeout(() => setCopiedId((c) => (c === m.id ? '' : c)), 1400);
+      if (id) { setCopiedId(id); window.setTimeout(() => setCopiedId((c) => (c === id ? '' : c)), 1400); }
     } catch {
       flashToast('Could not copy — select the text and copy it.');
     }
   };
 
-  const share = async (m: Msg) => {
+  const shareText = async (text: string, id?: string) => {
     playSound('send');
-    // stamp the card with its category icon while sharing
-    setStampId(m.id);
-    window.setTimeout(() => setStampId((s) => (s === m.id ? '' : s)), 1600);
+    if (id) { setStampId(id); window.setTimeout(() => setStampId((s) => (s === id ? '' : s)), 1600); }
     try {
-      if (typeof navigator.share === 'function') {
-        await navigator.share({ text: m.text });
-      } else {
-        await navigator.clipboard.writeText(m.text);
-        flashToast('Copied — paste it anywhere to share.');
-      }
-    } catch {
-      /* user dismissed the share sheet — nothing to do */
-    }
+      if (typeof navigator.share === 'function') await navigator.share({ text });
+      else { await navigator.clipboard.writeText(text); flashToast('Copied — paste it anywhere to share.'); }
+    } catch { /* user dismissed the share sheet — nothing to do */ }
   };
+
+  const openPreview = (m: { text: string; cat: string }) => setPreview({ text: m.text, cat: catById(m.cat) });
 
   return (
     <main className="ws msg">
@@ -126,8 +59,15 @@ const Messages = () => {
       <div className="msg-grid">
         {/* ---- message cards ---- */}
         <section className="msg-cards" aria-label="Messages">
+          {/* Create your own */}
+          <button type="button" className="msg-create" onClick={() => openPreview({ text: '', cat: 'all' })}>
+            <span className="msg-create-ico"><PenLine size={22} /></span>
+            <span className="msg-create-title">Create your own</span>
+            <span className="msg-create-sub">Write a message and personalize it</span>
+          </button>
+
           <AnimatePresence mode="popLayout">
-            {list.map((m) => {
+            {list.map((m: Msg) => {
               const c = catById(m.cat);
               return (
                 <motion.article
@@ -138,14 +78,18 @@ const Messages = () => {
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, scale: 0.96 }}
                   transition={{ duration: 0.25 }}
+                  onClick={() => openPreview(m)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPreview(m); } }}
                 >
                   <p className="msg-text">{m.text}</p>
                   <div className="msg-actions">
-                    <button type="button" className="msg-btn" onClick={() => copy(m)}>
-                      {copiedId === m.id ? <><Check size={15} /> Copied</> : <><Copy size={15} /> Copy</>}
+                    <button type="button" className="msg-btn" onClick={(e) => { e.stopPropagation(); copyText(m.text, m.id); }}>
+                      {copiedId === m.id ? <><Check size={13} /> Copied</> : <><Copy size={13} /> Copy</>}
                     </button>
-                    <button type="button" className="msg-btn msg-btn-share" onClick={() => share(m)}>
-                      <Share2 size={15} /> Share
+                    <button type="button" className="msg-btn msg-btn-share" onClick={(e) => { e.stopPropagation(); shareText(m.text, m.id); }}>
+                      <Share2 size={13} /> Share
                     </button>
                   </div>
 
@@ -190,6 +134,14 @@ const Messages = () => {
           </div>
         </aside>
       </div>
+
+      <PreviewModal
+        target={preview}
+        onClose={() => setPreview(null)}
+        onToast={flashToast}
+        onCopy={(text) => copyText(text)}
+        onShare={(text) => shareText(text)}
+      />
 
       <AnimatePresence>
         {toast && (

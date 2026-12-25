@@ -30,6 +30,12 @@ export async function sweep(env: Env, now = Date.now()): Promise<void> {
     if (keys.length) await env.FILES.delete(keys);
     for (const job of results) await env.DB.prepare('DELETE FROM jobs WHERE id = ?').bind(job.id).run();
   });
+  await step('shares', async () => {
+    const { results } = await env.DB.prepare('SELECT id, card_key FROM shares WHERE expires_at < ? LIMIT 200').bind(now).all<{ id: string; card_key: string }>();
+    const keys = results.map((s) => s.card_key).filter((k): k is string => Boolean(k));
+    if (keys.length) await env.FILES.delete(keys);
+    for (const s of results) await env.DB.prepare('DELETE FROM shares WHERE id = ?').bind(s.id).run();
+  });
   await step('retention', async () => {
     await env.DB.prepare('DELETE FROM usage_daily WHERE day < ?').bind(new Date(now - 7 * DAY_MS).toISOString().slice(0, 10)).run();
   });

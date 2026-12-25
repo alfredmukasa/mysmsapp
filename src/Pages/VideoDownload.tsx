@@ -403,6 +403,9 @@ const VideoDownload = () => {
         </div>
       </header>
 
+      {config?.hosted && config.signIn === false && (
+        <p className="ws-notice is-info" role="note">Links, downloads and transcripts aren’t switched on yet. You can still open a video from your device and play it here.</p>
+      )}
       {notice && <p className="ws-notice" role="status">{notice}</p>}
 
       {!hasSource && showPicker && (

@@ -32,6 +32,12 @@ export default defineConfig(({ mode }) => {
 
   const databaseId = 'd1' in target ? target.d1 : setting('D1_DATABASE_ID');
 
+  // Containers need the Workers Paid plan. MEDIA_CONTAINER=off deploys everything else without one:
+  // video, transcription and server conversion then answer 503 instead of blocking the whole app.
+  const mediaSetting = setting('MEDIA_CONTAINER') || 'on';
+  if (!['on', 'off'].includes(mediaSetting)) throw new Error(`MEDIA_CONTAINER must be "on" or "off", not "${mediaSetting}".`);
+  const withContainer = mediaSetting === 'on';
+
   const media = defineContainer({
     name: name('media'),
     schedulingPolicy: 'durable-object',
@@ -45,7 +51,9 @@ export default defineConfig(({ mode }) => {
       entrypoint,
       compatibilityDate: '2026-12-01',
       compatibilityFlags: ['nodejs_compat'],
-      assets: { notFoundHandling: 'single-page-application', runWorkerFirst: ['/api/*'] },
+      // `/s/*` is the public shared-message link: the Worker serves it with its own
+      // Open Graph HTML so WhatsApp/Facebook/etc. can build a rich preview.
+      assets: { notFoundHandling: 'single-page-application', runWorkerFirst: ['/api/*', '/s/*'] },
       workersDev: true,
       previewUrls: false,
       // Query strings can carry links people paste, so they are kept out of logs.
@@ -77,8 +85,8 @@ export default defineConfig(({ mode }) => {
         triggers.queue({ name: name('jobs'), maxBatchSize: 1, maxBatchTimeout: 0, maxRetries: 10, retryDelay: 15 }),
         triggers.scheduled({ schedule: '*/5 * * * *' }),
       ],
-      exports: { MediaContainer: exports.durableObject({ storage: 'sqlite', container: media }) },
+      exports: { MediaContainer: exports.durableObject({ storage: 'sqlite', ...(withContainer ? { container: media } : {}) }) },
     },
-    containers: [media],
+    containers: withContainer ? [media] : [],
   };
 });

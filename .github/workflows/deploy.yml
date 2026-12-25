@@ -37,6 +37,7 @@ jobs:
           ACCESS_TEAM_DOMAIN: ${{ vars.ACCESS_TEAM_DOMAIN }}
           ACCESS_AUD: ${{ vars.ACCESS_AUD }}
           ADMIN_EMAILS: ${{ vars.ADMIN_EMAILS }}
+          MEDIA_CONTAINER: ${{ vars.MEDIA_CONTAINER }}
           CONFIRM_PRODUCTION: 'yes'
           TARGET: ${{ inputs.environment }}
         run: node scripts/deploy.mjs "$TARGET"

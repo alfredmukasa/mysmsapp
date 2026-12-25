@@ -3,6 +3,7 @@ import { ApiError, countUse, errorResponse, int, json, log, readJson, returnUse,
 import { checkRemoteUrl } from './egress.ts';
 import { cancelJob, claim, createJob, dispatchNext, jobEvents, jobResult, jobView, latestJob, loadJob, ownedJob, requeue, finish } from './jobs.ts';
 import { cancelUpload, completeUpload, createUpload, deleteUpload, getUpload, limits, ownedUpload, putPart, type Upload } from './uploads.ts';
+import { createShare, shareCard, sharePage } from './share.ts';
 import { sweep } from './sweep.ts';
 
 export { MediaContainer } from './container.ts';
@@ -128,6 +129,14 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (at === 'GET /api/config') return config(request, env);
   if (at === 'GET /api/auth/login') return login(request, env);
   if (at === 'GET /api/auth/logout') return logout(request, env);
+
+  // Public shared messages. Creating one is same-origin only; the links are public.
+  if (at === 'POST /api/share') return createShare(request, env);
+  const sharePath = /^\/s\/([0-9a-f]{40})(\/card)?$/.exec(pathname);
+  if (sharePath) {
+    if (request.method !== 'GET') return json({ ok: false, message: 'Method not allowed.', code: 'method' }, 405, { Allow: 'GET' });
+    return sharePath[2] ? shareCard(request, env, sharePath[1]) : sharePage(request, env, sharePath[1]);
+  }
 
   const matches = routes.map(([method, pattern, handler]) => ({ method, handler, m: pattern.exec(pathname) })).filter((r) => r.m);
   if (!matches.length) throw new ApiError(404, 'Not found.', 'not_found');

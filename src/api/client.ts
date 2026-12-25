@@ -29,6 +29,15 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
 export const signInUrl = () => `${API_BASE_URL}/auth/login?return=${encodeURIComponent(window.location.pathname)}`;
 export const signOutUrl = () => `${API_BASE_URL}/auth/logout`;
 
+/** True when the API is served same-origin by the Cloudflare Worker — shared links work then.
+ *  In the plain `npm run dev` web build the API base is an absolute URL to the old backend. */
+export const canShareLink = API_BASE_URL.startsWith('/');
+
+/** Store a personalized card image + message and get back its public shareable link. */
+export async function createShare(form: FormData): Promise<{ id: string; url: string }> {
+  return api<{ id: string; url: string }>('/share', { method: 'POST', body: form }, 'Could not create a share link.');
+}
+
 /* ---- configuration ---- */
 
 let pending: Promise<AppConfig | null> | null = null;

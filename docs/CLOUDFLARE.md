@@ -23,6 +23,9 @@ privately; a Queue feeds long jobs to a container that runs the existing Node ba
 ## First deployment
 
 1. **Plan.** Containers need the Workers Paid plan. Someone with billing access must turn it on.
+   To go live without it, export `MEDIA_CONTAINER=off`: the app, Messages, share links and in-browser
+   conversion work on the free plan, and video, transcription and server conversion stay switched off.
+   Later, set up sign-in (step 3) and deploy with it `on` **together**.
 2. **Address.** Staging can use its `workers.dev` address. For production, add a custom domain to
    the `mysmsapp-production` Worker in the dashboard. Moving live DNS is the cutover step below.
 3. **Sign-in (Cloudflare Access).** In Zero Trust, add a self-hosted application:
@@ -42,6 +45,7 @@ privately; a Queue feeds long jobs to a container that runs the existing Node ba
    | `PUBLIC_ORIGIN` | `https://your.host`, no trailing slash. The app's own address |
    | `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` | From step 3 |
    | `ADMIN_EMAILS` | Comma separated. Admins can see container diagnostics |
+   | `MEDIA_CONTAINER` | `on` (default) or `off`, see step 1 |
 
 5. **Secrets.** The app needs none.
 6. **Deploy** (*not run*): `npm run deploy:staging`. It creates anything missing, prints a database
