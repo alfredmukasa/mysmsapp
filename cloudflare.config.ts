@@ -72,6 +72,8 @@ export default defineConfig(({ mode }) => {
         CONVERT_USER_DAILY: bindings.text(setting('CONVERT_USER_DAILY', '100')),
         MAX_TRANSCRIBE_MB: bindings.text(setting('MAX_TRANSCRIBE_MB', '1024')),
         MAX_CONVERT_MB: bindings.text(setting('MAX_CONVERT_MB', '100')),
+        // Shared messages a day, everyone together. Each can hold a 1 MB picture for a day.
+        SHARE_SITE_DAILY: bindings.text(setting('SHARE_SITE_DAILY', '2000')),
         CONTAINER_SLOTS: bindings.text(setting('CONTAINER_SLOTS', local ? '1' : '2')),
         CONTAINER_SIZE: bindings.text(setting('CONTAINER_SIZE', 'standard-2')),
         // Local only: a fixture video host for tests.

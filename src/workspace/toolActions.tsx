@@ -18,6 +18,13 @@ import * as pdfjsLib from 'pdfjs-dist';
 import mammoth from 'mammoth';
 import { jsPDF } from 'jspdf';
 import { convertOnServer } from '../api/client';
+// Text recognition runs from this site's own files, never from another server.
+import ocrWorker from 'tesseract.js/dist/worker.min.js?url';
+import ocrCore from 'tesseract.js-core/tesseract-core-simd-lstm.wasm.js?url';
+import ocrCorePlain from 'tesseract.js-core/tesseract-core-lstm.wasm.js?url';
+
+/** A tiny program that only browsers with the faster (SIMD) instructions accept. */
+const hasSimd = () => WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]));
 
 /* One worker, set once, reused by every pdfjs call. */
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
@@ -151,7 +158,7 @@ const renderPageCanvas = async (
 /* Shared preview: render the first PDF page to a data URL + page count.
    getDocument detaches the buffer it is given, so each call reads a fresh one. */
 export const pdfPreview = async (file: File): Promise<{ src: string; pages: number }> => {
-  const doc = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+  const doc = await pdfjsLib.getDocument({ isEvalSupported: false, data: await file.arrayBuffer() }).promise;
   const page = await doc.getPage(1);
   const canvas = await renderPageCanvas(page, 1.3);
   return { src: canvas.toDataURL('image/png'), pages: doc.numPages };
@@ -506,7 +513,7 @@ export const actions: ToolAction[] = [
     Icon: FileText,
     run: async (files, { onProgress }) => {
       const buffer = await files[0].arrayBuffer();
-      const doc = await pdfjsLib.getDocument({ data: buffer.slice(0) }).promise;
+      const doc = await pdfjsLib.getDocument({ isEvalSupported: false, data: buffer.slice(0) }).promise;
       const sections: string[] = [];
       for (let n = 1; n <= doc.numPages; n += 1) {
         const page = await doc.getPage(n);
@@ -531,7 +538,7 @@ export const actions: ToolAction[] = [
     Icon: FileType,
     run: async (files) => {
       const buffer = await files[0].arrayBuffer();
-      const doc = await pdfjsLib.getDocument({ data: buffer.slice(0) }).promise;
+      const doc = await pdfjsLib.getDocument({ isEvalSupported: false, data: buffer.slice(0) }).promise;
       const sections: string[] = [];
       for (let n = 1; n <= doc.numPages; n += 1) {
         const page = await doc.getPage(n);
@@ -745,6 +752,10 @@ export const actions: ToolAction[] = [
     run: async (files, { onProgress }) => {
       const { createWorker } = await import('tesseract.js');
       const worker = await createWorker('eng', 1, {
+        workerPath: ocrWorker,
+        workerBlobURL: false,
+        corePath: hasSimd() ? ocrCore : ocrCorePlain,
+        langPath: `${import.meta.env.BASE_URL}ocr`, // see vite.config.ts
         logger: (m) => {
           if (m.status === 'recognizing text') onProgress?.(Math.round(m.progress * 100));
         },
@@ -777,7 +788,7 @@ export const detectKind = (file: File): FileKind | null => {
 /* ---- file info for the preview side ---- */
 
 export const pdfPageCount = async (file: File): Promise<number> => {
-  const doc = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+  const doc = await pdfjsLib.getDocument({ isEvalSupported: false, data: await file.arrayBuffer() }).promise;
   const n = doc.numPages;
   void doc.destroy();
   return n;
@@ -790,7 +801,7 @@ export const pdfThumbs = async (
   onThumb: (src: string, page: number) => void,
   isCancelled: () => boolean,
 ): Promise<void> => {
-  const doc = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+  const doc = await pdfjsLib.getDocument({ isEvalSupported: false, data: await file.arrayBuffer() }).promise;
   const last = Math.min(doc.numPages, max);
   for (let n = 1; n <= last; n += 1) {
     if (isCancelled()) break;

@@ -1,6 +1,7 @@
 import { accessConfigured, currentUser, login, logout, requireUser, type User } from './auth.ts';
 import { ApiError, countUse, errorResponse, int, json, log, readJson, returnUse, str } from './http.ts';
 import { checkRemoteUrl } from './egress.ts';
+import { secure } from './headers.ts';
 import { cancelJob, claim, createJob, dispatchNext, jobEvents, jobResult, jobView, latestJob, loadJob, ownedJob, requeue, finish } from './jobs.ts';
 import { cancelUpload, completeUpload, createUpload, deleteUpload, getUpload, limits, ownedUpload, putPart, type Upload } from './uploads.ts';
 import { createShare, shareCard, sharePage } from './share.ts';
@@ -176,13 +177,13 @@ export async function dispatch(jobId: string, env: Env, ctx: ExecutionContext): 
 export default {
   async fetch(request, env, ctx) {
     try {
-      return await route(request, env, ctx);
+      return secure(await route(request, env, ctx));
     } catch (e) {
-      if (e instanceof ApiError) return errorResponse(e);
+      if (e instanceof ApiError) return secure(errorResponse(e));
       log('error', { path: new URL(request.url).pathname, name: e instanceof Error ? e.name : 'unknown',
         // Messages can quote links, so they are only shown on this machine.
         detail: env.ENVIRONMENT === 'local' ? String(e) : undefined });
-      return errorResponse(new ApiError(500, 'Something went wrong. Try again.', 'internal'));
+      return secure(errorResponse(new ApiError(500, 'Something went wrong. Try again.', 'internal')));
     }
   },
   async queue(batch, env, ctx) {
