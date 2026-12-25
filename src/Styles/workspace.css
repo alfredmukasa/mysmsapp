@@ -2482,3 +2482,16 @@ option { background: #18181b; color: #f4f4f5; }
 .price-grid .acc-list { flex: 1; align-content: start; }
 .price-grid .is-plan { background: rgba(255,255,255,.09); }
 .price-note { width: min(820px, 100%); margin: 18px auto 0; text-align: center; }
+
+/* ===== Sign-in pages: centered, Google + Apple + email (pill buttons) ===== */
+.acc:not(.is-wide) .acc-card { background: none; padding: 0; }
+.acc:not(.is-wide) #acc-title, .acc:not(.is-wide) .acc-lead { text-align: center; }
+.acc:not(.is-wide) .acc-card h1 { font-size: clamp(1.9rem, 5vw, 2.4rem); }
+.acc-social { display: grid; gap: 12px; margin-top: 26px; }
+.acc-social .acc-oauth { width: 100%; justify-content: center; gap: 10px; min-height: 52px; padding: 10px 18px; border: 1px solid var(--line-strong); border-radius: 999px; background: transparent; color: var(--ink); font-size: 15px; font-weight: 500; transition: background-color .15s ease, border-color .15s ease; }
+.acc-social .acc-oauth:hover:not(:disabled) { background: rgba(255,255,255,.06); border-color: var(--ink); }
+.acc-social .acc-oauth:disabled { opacity: .6; }
+.acc-social .acc-oauth svg { flex: none; }
+.acc:not(.is-wide) .acc-input input { border-radius: 999px; padding-left: 20px; }
+.acc:not(.is-wide) .acc-input:has(button) input { padding-right: 52px; }
+.acc:not(.is-wide) .acc-go { border-radius: 999px; min-height: 50px; }

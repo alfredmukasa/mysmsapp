@@ -1,6 +1,6 @@
 import { Eye, EyeOff, LoaderCircle, MailCheck } from 'lucide-react';
 import React, { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { FaFacebook } from 'react-icons/fa';
+import { FaApple } from 'react-icons/fa';
 import { FcGoogle } from 'react-icons/fc';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { api, refreshConfig, useConfig } from '../api/client';
@@ -79,13 +79,16 @@ export default function AuthPage({ view }: { view: View }) {
       if (view === 'confirm') { await api(`/auth/verify-email?token=${encodeURIComponent(token)}`); setDone(true); }
     });
   };
-  const social = (provider: 'google' | 'facebook') => run(async () => {
-    const { url } = await post('sign-in/social', { provider, callbackURL: next, errorCallbackURL: '/signin' });
-    if (url) window.location.assign(url);
-  });
+  const social = (provider: 'google' | 'apple') => {
+    if (!(provider === 'google' ? google : apple)) { setError(''); setInfo(`${provider === 'google' ? 'Google' : 'Apple'} sign-in isn’t set up yet — use your email below.`); return; }
+    void run(async () => {
+      const { url } = await post('sign-in/social', { provider, callbackURL: next, errorCallbackURL: '/signin' });
+      if (url) window.location.assign(url);
+    });
+  };
 
   const [title, lead] = TITLES[view];
-  const { google, facebook } = config?.providers ?? { google: false, facebook: false };
+  const { google, apple } = config?.providers ?? { google: false, apple: false };
   const off = config !== undefined && !config?.signIn;
   const linkBroken = (view === 'confirm' || view === 'reset') && !token;
 
@@ -111,12 +114,14 @@ export default function AuthPage({ view }: { view: View }) {
   );
   else body = (
     <>
-      {(view === 'signin' || view === 'signup') && (google || facebook) && (
-        <div className="acc-social">
-          {google && <button type="button" className="ws-btn ws-btn-line" disabled={busy} onClick={() => social('google')}><FcGoogle size={18} aria-hidden="true" /> Continue with Google</button>}
-          {facebook && <button type="button" className="ws-btn ws-btn-line" disabled={busy} onClick={() => social('facebook')}><FaFacebook size={18} color="#1877F2" aria-hidden="true" /> Continue with Facebook</button>}
-          <span className="acc-or">or</span>
-        </div>
+      {(view === 'signin' || view === 'signup') && (
+        <>
+          <div className="acc-social">
+            <button type="button" className="ws-btn acc-oauth" disabled={busy} onClick={() => social('google')}><FcGoogle size={20} aria-hidden="true" /> Continue with Google</button>
+            <button type="button" className="ws-btn acc-oauth" disabled={busy} onClick={() => social('apple')}><FaApple size={20} aria-hidden="true" /> Continue with Apple</button>
+          </div>
+          <span className="acc-or">OR</span>
+        </>
       )}
       <form className="acc-form" onSubmit={submit}>
         {view === 'signup' && <Field label="Your name" name="name" autoComplete="name" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />}

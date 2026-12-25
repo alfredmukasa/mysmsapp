@@ -54,7 +54,7 @@ async function config(request: Request, env: Env): Promise<Response> {
   const response = json({
     hosted: true,
     signIn,
-    providers: signIn ? providers(env) : { google: false, facebook: false },
+    providers: signIn ? providers(env) : { google: false, apple: false, facebook: false },
     user: user && now ? { email: user.email, name: user.name, admin: user.admin, ...now } : null,
     plan: { cents: PLAN.cents, onSale: paymentsReady(env), freeBytes: free.bytes, freeSeconds: free.seconds },
     uploads: { sessions: true, directMaxBytes: DIRECT_MAX, maxTranscribeBytes: max.transcribe, maxConvertBytes: max.convert },

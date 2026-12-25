@@ -5,7 +5,7 @@ import { API_BASE_URL } from '../apiConfig';
 export type AppConfig = {
   hosted: boolean;
   signIn?: boolean;
-  providers?: { google: boolean; facebook: boolean };
+  providers?: { google: boolean; apple: boolean; facebook: boolean };
   user: { email: string; name?: string; admin: boolean; paid?: boolean; freeLeft?: boolean } | null;
   plan?: { cents: number; onSale: boolean; freeBytes: number; freeSeconds: number };
   uploads: { sessions: boolean; directMaxBytes?: number; maxTranscribeBytes: number; maxConvertBytes: number };

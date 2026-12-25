@@ -78,6 +78,8 @@ export default defineConfig(({ mode }) => {
         GOOGLE_CLIENT_SECRET: secret('GOOGLE_CLIENT_SECRET', on('GOOGLE_SIGN_IN')),
         FACEBOOK_CLIENT_ID: secret('FACEBOOK_CLIENT_ID', on('FACEBOOK_SIGN_IN')),
         FACEBOOK_CLIENT_SECRET: secret('FACEBOOK_CLIENT_SECRET', on('FACEBOOK_SIGN_IN')),
+        APPLE_CLIENT_ID: secret('APPLE_CLIENT_ID', on('APPLE_SIGN_IN')),
+        APPLE_CLIENT_SECRET: secret('APPLE_CLIENT_SECRET', on('APPLE_SIGN_IN')),
         // Payments. Until this is on, the free try works and the plan cannot be bought.
         STRIPE_SECRET_KEY: secret('STRIPE_SECRET_KEY', on('PAYMENTS')),
         STRIPE_WEBHOOK_SECRET: secret('STRIPE_WEBHOOK_SECRET', on('PAYMENTS')),

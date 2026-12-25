@@ -28,7 +28,7 @@ const home = (request: Request, env: Env) => {
 };
 export const accountsReady = (request: Request, env: Env) =>
   Boolean(home(request, env)) && (isLocal(request, env) || (env.AUTH_SECRET.length >= 32 && Boolean(env.MAIL_FROM && env.EMAIL)));
-export const providers = (env: Env) => ({ google: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET), facebook: Boolean(env.FACEBOOK_CLIENT_ID && env.FACEBOOK_CLIENT_SECRET) });
+export const providers = (env: Env) => ({ google: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET), apple: Boolean(env.APPLE_CLIENT_ID && env.APPLE_CLIENT_SECRET), facebook: Boolean(env.FACEBOOK_CLIENT_ID && env.FACEBOOK_CLIENT_SECRET) });
 
 const isAdmin = (env: Env, email: string) => env.ADMIN_EMAILS.toLowerCase().split(',').map((s) => s.trim()).filter(Boolean).includes(email.toLowerCase());
 
@@ -74,6 +74,10 @@ function build(env: Env, origin: string) {
     socialProviders: {
       ...(has.google ? { google: { ...social(env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET), prompt: 'select_account' as const } } : {}),
       ...(has.facebook ? { facebook: social(env.FACEBOOK_CLIENT_ID, env.FACEBOOK_CLIENT_SECRET) } : {}),
+      // Apple is recognised once its keys are set and the flow starts, but its web sign-in returns via a
+      // cross-site form_post POST that these same-site/JSON checks (correctly) refuse, so completing it needs
+      // more work before it can sign anyone in. Google is the provider that works end to end today.
+      ...(has.apple ? { apple: social(env.APPLE_CLIENT_ID, env.APPLE_CLIENT_SECRET) } : {}),
     },
     account: { encryptOAuthTokens: true, accountLinking: { enabled: true, trustedProviders: [] } },
     session: { expiresIn: 30 * DAY_S, updateAge: DAY_S, freshAge: 15 * 60 },
@@ -158,7 +162,7 @@ export async function requireUser(request: Request, env: Env): Promise<User> {
 const ALLOWED = new Set([
   'POST /sign-up/email', 'POST /sign-in/email', 'POST /sign-in/social', 'POST /sign-out', 'POST /request-password-reset', 'POST /reset-password',
   'POST /send-verification-email', 'POST /change-password', 'POST /revoke-other-sessions', 'POST /delete-user', 'GET /get-session',
-  'GET /verify-email', 'GET /callback/google', 'GET /callback/facebook',
+  'GET /verify-email', 'GET /callback/google', 'GET /callback/facebook', 'GET /callback/apple',
 ]);
 export async function authRoutes(request: Request, env: Env, path: string): Promise<Response> {
   if (!ALLOWED.has(`${request.method} ${path}`)) throw new ApiError(404, 'Not found.', 'not_found');

@@ -259,6 +259,20 @@ describe('Google sign-in', () => {
   });
 });
 
+describe('Apple sign-in', () => {
+  const read = async (app: App) => (await body(await app.call('/api/config', anyone))).providers;
+  it('is offered only when its keys are set', async () => {
+    expect((await read(setup())).apple).toBe(false);
+    expect((await read(setup({ APPLE_CLIENT_ID: 'id', APPLE_CLIENT_SECRET: 'secret' }))).apple).toBe(true);
+  });
+  it('sends the person to Apple when it is on, and is refused when it is off', async () => {
+    const app = setup({ APPLE_CLIENT_ID: 'id', APPLE_CLIENT_SECRET: 'secret' });
+    const out = await app.post('/api/auth/sign-in/social', { provider: 'apple', callbackURL: '/', errorCallbackURL: '/signin' }, anyone);
+    expect(new URL((await body(out)).url).origin).toBe('https://appleid.apple.com');
+    expect((await setup().post('/api/auth/sign-in/social', { provider: 'apple', callbackURL: '/' }, anyone)).status).toBe(404);
+  });
+});
+
 describe('deleting an account', () => {
   it('asks for the password, then removes everything', async () => {
     const app = setup();

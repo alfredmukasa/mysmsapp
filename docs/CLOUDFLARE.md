@@ -34,9 +34,18 @@ privately; a Queue feeds long jobs to a container that runs the existing Node ba
    the `mysmsapp-production` Worker in the dashboard. Moving live DNS is the cutover step below.
 3. **Email.** Accounts need to send confirmation and reset links. In Cloudflare, add a domain to
    *Email Service → Email Sending*, and choose a sender such as `hello@mail.example.com`.
-4. **Google sign-in (optional).** In Google Cloud, make an OAuth client of type *Web application* with
-   the redirect address `https://<your host>/api/auth/callback/google`. Facebook works the same way
-   (`/api/auth/callback/facebook`), but Meta must approve the app before the public can use it.
+4. **Google and Apple sign-in (optional).** The sign-in pages show *Continue with Google* and
+   *Continue with Apple*; until a provider's keys are set, its button asks the person to use email instead.
+   - **Google.** In Google Cloud, make an OAuth client of type *Web application* with the redirect
+     address `https://<your host>/api/auth/callback/google`.
+   - **Apple — not finished yet.** The *Continue with Apple* button appears, and with keys set the flow
+     starts, but Apple's web sign-in returns by a cross-site form POST that the app still refuses, so it
+     cannot complete a sign-in until that callback is finished and tested. Google works today; use it until
+     then. (When Apple is finished: a *Services ID* with *Sign in with Apple*, return URL
+     `https://<your host>/api/auth/callback/apple`; `APPLE_CLIENT_SECRET` is the short-lived JWT Apple
+     has you generate, regenerated before it expires.)
+   - Facebook works like Google (`/api/auth/callback/facebook`), but Meta must approve the app first; it
+     is not shown on the sign-in pages.
 5. **Payments (optional).** In Stripe:
    - Use test keys for staging. The Worker refuses live keys anywhere but production.
    - Add a webhook to `https://<your host>/api/billing/webhook` for `checkout.session.completed`,
@@ -51,14 +60,14 @@ privately; a Queue feeds long jobs to a container that runs the existing Node ba
    | --- | --- |
    | `PUBLIC_ORIGIN` | `https://your.host`, no trailing slash. The app's own address |
    | `MAIL_FROM` | The sender from step 3. Accounts stay off without it |
-   | `GOOGLE_SIGN_IN`, `FACEBOOK_SIGN_IN`, `PAYMENTS` | `on` once their keys are in the secrets file |
+   | `GOOGLE_SIGN_IN`, `APPLE_SIGN_IN`, `FACEBOOK_SIGN_IN`, `PAYMENTS` | `on` once their keys are in the secrets file |
    | `ADMIN_EMAILS` | Comma separated. These accounts need no plan and can see container diagnostics |
    | `MEDIA_CONTAINER` | `on` (default) or `off`, see step 1 |
 
    **Secret keys.** Put them in `.secrets.staging` or `.secrets.production`, one `NAME=value` per line.
    Git ignores these files. The deploy adds `AUTH_SECRET` itself the first time; keep the file, because a
-   new value signs everybody out. Names: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
-   `FACEBOOK_CLIENT_ID`, `FACEBOOK_CLIENT_SECRET`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`.
+   new value signs everybody out. Names: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `APPLE_CLIENT_ID`,
+   `APPLE_CLIENT_SECRET`, `FACEBOOK_CLIENT_ID`, `FACEBOOK_CLIENT_SECRET`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`.
    For GitHub Actions, store the whole file as the secret `APP_SECRETS`.
 6. **Deploy:** `npm run deploy:staging`. It creates anything missing, prints a database
    restore point, applies migrations, then uploads the Worker, app and container.

@@ -36,6 +36,7 @@ jobs:
           PUBLIC_ORIGIN: ${{ vars.PUBLIC_ORIGIN }}
           MAIL_FROM: ${{ vars.MAIL_FROM }}
           GOOGLE_SIGN_IN: ${{ vars.GOOGLE_SIGN_IN }}
+          APPLE_SIGN_IN: ${{ vars.APPLE_SIGN_IN }}
           FACEBOOK_SIGN_IN: ${{ vars.FACEBOOK_SIGN_IN }}
           PAYMENTS: ${{ vars.PAYMENTS }}
           # The whole `.secrets.<environment>` file, AUTH_SECRET included, as one secret.

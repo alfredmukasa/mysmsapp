@@ -7,6 +7,19 @@ test.describe('accounts', () => {
   // A refused sign-in is an error to the browser's console, and a normal answer to us.
   test.use({ allow: [[/Failed to load resource: the server responded with a status of 40[0-3]/], { scope: 'test' }] });
 
+  test('the sign-in page offers Google, Apple and email, and nothing else', async ({ page }) => {
+    await page.goto('/signin');
+    await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Continue with Apple' })).toBeVisible();
+    await expect(page.getByText('Facebook')).toHaveCount(0);
+    await expect(page.getByText(/Continue with phone/i)).toHaveCount(0);
+    await expect(page.getByLabel('Email')).toBeVisible();
+    // Neither provider has keys on this copy, so a click points the person to email instead.
+    await page.getByRole('button', { name: 'Continue with Apple' }).click();
+    await expect(page.getByRole('status')).toContainText('Apple sign-in isn’t set up yet');
+    await expect(page).toHaveURL(/\/signin$/);
+  });
+
   test('sign up, confirm, sign in, sign out', async ({ page }) => {
     const email = newEmail();
     await page.goto('/video-downloader');

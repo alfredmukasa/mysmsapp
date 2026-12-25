@@ -55,6 +55,7 @@ const on = (key) => env[key] === 'on';
 const needed = [
   ...(env.MAIL_FROM ? ['AUTH_SECRET'] : []),
   ...(on('GOOGLE_SIGN_IN') ? ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'] : []),
+  ...(on('APPLE_SIGN_IN') ? ['APPLE_CLIENT_ID', 'APPLE_CLIENT_SECRET'] : []),
   ...(on('FACEBOOK_SIGN_IN') ? ['FACEBOOK_CLIENT_ID', 'FACEBOOK_CLIENT_SECRET'] : []),
   ...(on('PAYMENTS') ? ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET'] : []),
 ];
