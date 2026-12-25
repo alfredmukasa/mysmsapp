@@ -1,5 +1,21 @@
 # Test evidence
 
+## Live on Cloudflare, 25 December 2026
+
+Staging and production, free plan, `MEDIA_CONTAINER=off`, version `ccc32f6`.
+
+| Check | Staging | Production |
+| --- | --- | --- |
+| `npm run smoke` | 16 of 16 | 16 of 16 |
+| `e2e/pages.spec.ts`, desktop and phone | 18 of 18 | 18 of 18 |
+| Messages walkthrough at 375, 768 and 1280: filter, copy, share, personalise, save image, create a link, open it as someone else | Passed | Passed |
+| Every page at 375, 768, 1024 and 1280: no sideways scrolling, controls at least 40px up to 1024px | Not run | Passed |
+
+A 990 KB card used up to 7 ms of CPU; the free plan allows 10 ms. Not tested: the container, Cloudflare
+Access, and a shared message expiring after a real 24 hours (covered by a Worker test).
+
+## On one Mac, 22 December 2026
+
 Recorded 22 December 2026 on an Apple Silicon Mac (8 GB), from work on top of `6e1a62b`,
 after text messaging was removed. **Everything here ran on that machine. Nothing was deployed.** Sign-in was the local stand-in, except for the Access token
 checks, which used tokens signed by a test key.

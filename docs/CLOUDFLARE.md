@@ -3,8 +3,10 @@
 One Worker serves the app and `/api/*`. D1 stores jobs and usage; R2 stores files
 privately; a Queue feeds long jobs to a container that runs the existing Node backend.
 
-> **Status:** nothing has been deployed yet. Commands marked *not run* have only been checked with
-> a dry run or against local simulations. See [the test evidence](CLOUDFLARE-EVIDENCE.md).
+> **Status (25 December 2026):** staging and production are live on their `workers.dev` addresses,
+> deployed with `MEDIA_CONTAINER=off`. Sign-in and the container are not set up, so video links,
+> downloads, transcription and server conversion are switched off. See
+> [the test evidence](CLOUDFLARE-EVIDENCE.md).
 
 ## Everyday commands
 
@@ -48,7 +50,7 @@ privately; a Queue feeds long jobs to a container that runs the existing Node ba
    | `MEDIA_CONTAINER` | `on` (default) or `off`, see step 1 |
 
 5. **Secrets.** The app needs none.
-6. **Deploy** (*not run*): `npm run deploy:staging`. It creates anything missing, prints a database
+6. **Deploy:** `npm run deploy:staging`. It creates anything missing, prints a database
    restore point, applies migrations, then uploads the Worker, app and container.
 7. **Check:** `npm run smoke -- https://<address>`, then
    `E2E_BASE_URL=https://<address> npx playwright test e2e/pages.spec.ts`, then the live checks below.
@@ -64,11 +66,15 @@ privately; a Queue feeds long jobs to a container that runs the existing Node ba
 
 ## Production
 
-*Not run.* Needs committed work and a reason to believe staging is healthy.
+Needs committed work, `PUBLIC_ORIGIN`, and a reason to believe staging is healthy.
 
 ```bash
 CONFIRM_PRODUCTION=yes npm run deploy:production
 ```
+
+Until the account has the paid plan, add `MEDIA_CONTAINER=off` to every deploy, staging included.
+Adding the container to the existing Worker later is expected to work but has not been tried: do it
+on staging first.
 
 Deploy to the `workers.dev` address first and repeat the checks. Only then point the domain at it.
 **Keep the current host running** until the new one has been healthy for a while: moving the domain
@@ -99,6 +105,7 @@ the old GitHub Pages site; that is now `npm run deploy:github-pages`.
 | --- | --- |
 | Uploaded files | Deleted after processing; unfinished uploads after 24 hours |
 | Transcripts and job records | 24 hours |
+| Shared messages and their card images | 24 hours |
 | Daily usage counts | 7 days |
 | Anything left in the bucket | 3 days (bucket rule set by the deploy script) |
 
