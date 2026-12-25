@@ -153,11 +153,12 @@ app.post('/api/media/transcribe', guardBins, uploader(MAX_UPLOAD), async (req, r
     }
     send('progress', p);
   };
+  const onPart = (part, segments) => send('part', { part, segments });
   const beat = setInterval(() => { if (!signal.aborted) res.write(': keep-alive\n\n'); }, 15000);
   try {
     send('done', req.file
-      ? await media.transcribeFromFile(req.file.path, onProgress, signal)
-      : await media.transcribeFromUrl(url, onProgress, signal));
+      ? await media.transcribeFromFile(req.file.path, onProgress, signal, onPart)
+      : await media.transcribeFromUrl(url, onProgress, signal, onPart));
   } catch (e) {
     send('failed', { message: (e && e.message) || 'Transcription failed.' });
   } finally {
@@ -217,7 +218,7 @@ internal.post('/jobs/:id', guardBins, async (req, res) => {
   } catch (e) { return sendError(res, e, 500, 'Could not start the job.'); }
 });
 internal.get('/jobs/:id', (req, res) => {
-  const state = jobs.get(req.params.id);
+  const state = jobs.get(req.params.id, Math.max(0, Math.floor(Number(req.query.from)) || 0));
   return state ? res.json(state) : res.status(404).json({ message: 'Unknown job.' });
 });
 internal.delete('/jobs/:id', (req, res) => { jobs.cancel(req.params.id); jobs.drop(req.params.id); res.json({ ok: true }); });

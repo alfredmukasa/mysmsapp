@@ -60,10 +60,15 @@ export const claim = (env: Env, id: string, runner: string) => env.DB.prepare(
    WHERE id = ?1 AND status = 'queued' AND NOT EXISTS (SELECT 1 FROM jobs WHERE runner = ?2 AND status = 'running') RETURNING *`,
 ).bind(id, runner, Date.now() + LEASE_MS, Date.now()).first<Job>();
 
-/** Record progress and extend the lease. False means the job is no longer this runner's. */
-export async function heartbeat(env: Env, id: string, runner: string, attempt: number, progress: unknown): Promise<boolean> {
-  const r = await env.DB.prepare(`UPDATE jobs SET progress = ?4, lease_until = ?5, updated_at = ?6 WHERE id = ?1 AND runner = ?2 AND attempts = ?3 AND status = 'running'`)
-    .bind(id, runner, attempt, JSON.stringify(progress), Date.now() + LEASE_MS, Date.now()).run();
+/**
+ * Record progress, any newly finished parts, and extend the lease. False means the job is no
+ * longer this runner's, and then nothing is stored. `from` is the number of the first part.
+ */
+export async function heartbeat(env: Env, id: string, runner: string, attempt: number, progress: unknown, parts: unknown[] = [], from = 0): Promise<boolean> {
+  const beat = env.DB.prepare(`UPDATE jobs SET progress = ?4, lease_until = ?5, updated_at = ?6 WHERE id = ?1 AND runner = ?2 AND attempts = ?3 AND status = 'running'`)
+    .bind(id, runner, attempt, JSON.stringify(progress), Date.now() + LEASE_MS, Date.now());
+  const save = env.DB.prepare(`INSERT OR REPLACE INTO job_parts (job_id, part, segments) SELECT ?1, ?4, ?5 WHERE EXISTS (SELECT 1 FROM jobs WHERE id = ?1 AND runner = ?2 AND attempts = ?3 AND status = 'running')`);
+  const [r] = await env.DB.batch([beat, ...parts.map((segments, i) => save.bind(id, runner, attempt, from + i, JSON.stringify(segments ?? [])))]);
   return r.meta.changes > 0;
 }
 
@@ -73,6 +78,7 @@ export async function finish(env: Env, id: string, attempt: number, status: 'don
     .bind(id, attempt, status, fields.resultKey ?? null, fields.error ?? null, now, now + KEEP_MS).run();
   if (!r.meta.changes) return false;
   log('job.finished', { id, status, attempt });
+  if (status === 'done') await dropParts(env, id); // the stored result has everything; a failed job keeps what it managed
   await dropSource(env, id);
   return true;
 }
@@ -85,6 +91,8 @@ export async function requeue(env: Env, id: string, attempt: number, { charge = 
   if (r.meta.changes) log('job.requeued', { id, attempt, charge });
   return r.meta.changes ? 'queued' : 'gone';
 }
+
+export const dropParts = (env: Env, jobId: string) => env.DB.prepare('DELETE FROM job_parts WHERE job_id = ?').bind(jobId).run();
 
 async function dropSource(env: Env, jobId: string) {
   const upload = await env.DB.prepare(`SELECT u.* FROM uploads u JOIN jobs j ON j.upload_id = u.id WHERE j.id = ? AND u.status != 'deleted'`).bind(jobId).first<Upload>();
@@ -104,6 +112,7 @@ export async function cancelJob(env: Env, user: User, id: string, stop: (runner:
     log('job.cancelled', { id });
     if (job.runner) { try { await stop(job.runner, id); } catch { /* its next heartbeat sees the cancellation */ } }
     await dropSource(env, id);
+    await dropParts(env, id);
   }
   return json(jobView((await loadJob(env, id))!));
 }
@@ -121,7 +130,8 @@ export async function latestJob(env: Env, user: User): Promise<Response> {
 }
 
 /**
- * Progress as server-sent events: `job`, `progress`, then `done` or `failed`. Closing the
+ * Progress as server-sent events: `job`, `progress`, a `part` for each finished piece of the
+ * transcript (all of them again on every new stream), then `done` or `failed`. Closing the
  * stream never cancels the job. After STREAM_MS it ends with `reconnect`, and the browser
  * opens GET /api/jobs/:id/events to carry on.
  */
@@ -139,9 +149,17 @@ export function jobEvents(env: Env, jobId: string, signal: AbortSignal): Respons
       const end = Date.now() + STREAM_MS;
       let last = '';
       let quiet = 0;
+      let sent = 0; // parts already on this stream
+      const sendParts = async () => {
+        const { results } = await env.DB.prepare('SELECT part, segments FROM job_parts WHERE job_id = ? AND part >= ? ORDER BY part').bind(jobId, sent).all<{ part: number; segments: string }>();
+        for (const p of results) { send('part', `{"part":${p.part},"segments":${p.segments}}`); sent = p.part + 1; }
+      };
       while (!closed) {
         const job = await loadJob(env, jobId);
         if (!job) { send('failed', JSON.stringify({ message: 'This job no longer exists.' })); break; }
+        const first = !last;
+        // A failed job shows what it managed before it says so.
+        if (job.status !== 'done' && (first || job.status === 'failed' || ((JSON.parse(job.progress) as { done?: number }).done ?? 0) > sent)) await sendParts();
         if (job.progress !== last) { last = job.progress; quiet = 0; send('progress', last); } else if ((quiet += 1) % 10 === 0) push(': keep-alive\n\n');
         if (job.status === 'done') {
           const object = job.result_key ? await env.FILES.get(job.result_key) : null;

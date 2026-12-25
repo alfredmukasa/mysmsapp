@@ -66,8 +66,25 @@ test('image conversion stays in the browser', async ({ page }) => {
   await page.locator('.ws-go').first().click();
   const saved = page.waitForEvent('download');
   await page.locator('a[download="square.jpg"]').first().click();
+  await expect(page.locator('.ws-file .ws-mark')).toHaveAttribute('data-status', 'done');
   const file = await saved;
   expect(file.suggestedFilename()).toBe('square.jpg');
   expect([...fs.readFileSync(await file.path()).subarray(0, 3)]).toEqual([0xff, 0xd8, 0xff]);
   expect(sent).toEqual([]);
+});
+
+test('a long file name keeps every control on the screen, and a bad file shows a cross', async ({ page }) => {
+  await page.goto('/');
+  const name = `${'a very long file name that keeps going '.repeat(4)}.png`;
+  await page.locator('input[type=file]').first().setInputFiles({ name, mimeType: 'image/png', buffer: Buffer.from('not an image') });
+  const width = page.viewportSize()!.width;
+  for (const part of ['.ws-file', '.ws-file .ws-pick', '.ws-file .ws-x', '.ws-file .ws-mark', '.ws-go', '.ws-side .ws-panel', '.ws-settings']) {
+    const box = (await page.locator(part).first().boundingBox())!;
+    expect(box.x, part).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width, part).toBeLessThanOrEqual(width);
+  }
+  await page.locator('.ws-go').first().click();
+  await expect(page.locator('.ws-file .ws-mark')).toHaveAttribute('data-status', 'error');
+  await expect(page.locator('.ws-file .ws-err')).toBeVisible();
+  await expect(page.locator('.ws-go').first()).toBeEnabled(); // it can be tried again
 });

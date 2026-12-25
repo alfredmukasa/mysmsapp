@@ -12,13 +12,15 @@ export const test = base.extend<{ problems: string[]; allow: RegExp[] }>({
   allow: [[], { option: true }],
   problems: [async ({ page, baseURL, allow }, use) => {
     const problems: string[] = [];
+    const answers: string[] = []; // what the server said, to explain a failed request
     const home = new URL(baseURL!).host;
     const note = (text: string) => { if (!allow.some((a) => a.test(text))) problems.push(text); };
     page.on('console', (m) => { if (m.type() === 'error') note(`console: ${m.text()} ${m.location().url}`); });
     page.on('pageerror', (e) => note(`page error: ${e.message}`));
     page.on('request', (r) => { const u = new URL(r.url()); if (/^(https?|wss?):$/.test(u.protocol) && u.host !== home && r.url() !== ICON) note(`other host: ${r.url()}`); });
+    page.on('response', (r) => { if (r.status() >= 400 && r.url().includes('/api/')) r.text().then((t) => answers.push(`${r.status()} ${r.url()} ${t.slice(0, 300)}`), () => {}); });
     await use(problems);
-    expect(problems).toEqual([]);
+    expect(problems, answers.join('\n')).toEqual([]);
   }, { auto: true }],
 });
 export { expect };

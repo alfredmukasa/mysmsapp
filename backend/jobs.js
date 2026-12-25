@@ -15,11 +15,12 @@ function start(id, source) {
   if (existing) { if (source.dir) media.rmrf(source.dir); return existing.state; } // same job delivered twice
   const release = transcriptions.enter();
   const abort = new AbortController();
-  const state = { id, status: 'running', progress: { phase: 'fetch' }, result: null, error: '' };
+  const state = { id, status: 'running', progress: { phase: 'fetch' }, parts: [], result: null, error: '' };
   const job = { state, abort };
   jobs.set(id, job);
   const onProgress = (p) => { state.progress = p; };
-  (source.file ? media.transcribeFromFile(source.file, onProgress, abort.signal) : media.transcribeFromUrl(source.url, onProgress, abort.signal))
+  const onPart = (n, segments) => { state.parts[n] = segments; };
+  (source.file ? media.transcribeFromFile(source.file, onProgress, abort.signal, onPart) : media.transcribeFromUrl(source.url, onProgress, abort.signal, onPart))
     .then((result) => { state.result = result; state.status = 'done'; })
     .catch((e) => {
       state.status = abort.signal.aborted ? 'cancelled' : 'failed';
@@ -33,7 +34,9 @@ function start(id, source) {
   return state;
 }
 
-const get = (id) => { const j = jobs.get(id); return j ? j.state : null; };
+const MAX_PARTS = 40; // per read; the Worker asks again for the rest
+/** `from` is how many finished parts the caller already has. */
+const get = (id, from = 0) => { const j = jobs.get(id); return j ? { ...j.state, parts: j.state.parts.slice(from, from + MAX_PARTS) } : null; };
 const cancel = (id) => { const j = jobs.get(id); if (j) j.abort.abort(); return Boolean(j); };
 const drop = (id) => { const j = jobs.get(id); if (j && j.state.status !== 'running') jobs.delete(id); };
 

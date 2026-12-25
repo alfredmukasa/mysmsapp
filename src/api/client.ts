@@ -68,7 +68,7 @@ const pause = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, 
 });
 export const isAbort = (e: unknown) => e instanceof DOMException && e.name === 'AbortError';
 /** Dropped connections and server hiccups are worth another try; a clear "no" is not. */
-const temporary = (e: unknown) => !isAbort(e) && (!(e instanceof ApiProblem) || e.status >= 500);
+export const temporary = (e: unknown) => !isAbort(e) && (!(e instanceof ApiProblem) || e.status >= 500);
 
 async function retry<T>(work: () => Promise<T>, signal?: AbortSignal, tries = 5): Promise<T> {
   for (let n = 1; ; n += 1) {
@@ -148,8 +148,10 @@ export async function uploadFile(file: File, purpose: 'transcribe' | 'convert', 
 
 /* ---- transcription events ---- */
 
-export type Progress = { phase: string; pct?: number };
-type Handlers<T> = { onJob?: (id: string) => void; onProgress: (p: Progress) => void; result?: T };
+/** `done` of `total` counts the parts, up to 30 seconds each, that a recording is transcribed in. */
+export type Progress = { phase: string; pct?: number; done?: number; total?: number };
+/** `onPart` gets each finished part. After a reconnect the earlier ones are sent again. */
+type Handlers<T> = { onJob?: (id: string) => void; onProgress: (p: Progress) => void; onPart?: (part: number, segments: unknown[]) => void; result?: T };
 
 /** Read one event stream. Returns the result, or null if it ended without one. */
 async function readEvents<T>(res: Response, on: Handlers<T>): Promise<T | null> {
@@ -169,6 +171,7 @@ async function readEvents<T>(res: Response, on: Handlers<T>): Promise<T | null> 
       try { data = JSON.parse(line); } catch { continue; }
       if (event === 'job') on.onJob?.((data as { id: string }).id);
       else if (event === 'progress') on.onProgress(data as Progress);
+      else if (event === 'part') { const p = data as { part: number; segments: unknown[] }; on.onPart?.(p.part, p.segments); }
       else if (event === 'done') return data as T;
       else if (event === 'failed') throw new ApiProblem((data as { message?: string }).message || 'Transcription failed.', 422, 'failed');
     }
@@ -185,8 +188,8 @@ export async function transcribe<T>(start: { init: RequestInit } | { jobId: stri
     try {
       const result = await readEvents(res, handlers);
       if (result) return result;
-    } catch (e) { if (!jobId || !temporary(e)) throw e; }
-    if (!jobId) throw new Error('The connection was lost before the transcript was ready.');
+    } catch (e) { if (!jobId || !temporary(e)) throw e; on.onProgress({ phase: 'reconnect' }); }
+    if (!jobId) throw new Error('The connection was lost.');
   }
   for (let failures = 0; ;) {
     try {
@@ -195,8 +198,10 @@ export async function transcribe<T>(start: { init: RequestInit } | { jobId: stri
       const result = await readEvents(res, { ...handlers, onProgress: (p) => { failures = 0; on.onProgress(p); } });
       if (result) return result;
     } catch (e) {
+      if (signal.aborted) throw e;
       failures += 1;
       if (!temporary(e) || failures > 8) throw e;
+      on.onProgress({ phase: 'reconnect' });
     }
     await pause(Math.min(10_000, 1000 * 2 ** failures), signal);
   }

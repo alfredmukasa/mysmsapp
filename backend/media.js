@@ -96,7 +96,17 @@ async function ytdlp(args, url, options = {}) {
     { ...options, env: net.env },
   ];
 }
-const runYtdlp = async (args, url, options) => run(...(await ytdlp(args, url, options)));
+
+/* The site, or the way to it, was slow or dropped the line: worth one more try. */
+const HICCUP = /timed out|connection (reset|refused|aborted|broken)|remote end closed|incomplete ?read|HTTP Error 50[234]/i;
+async function runYtdlp(args, url, options) {
+  for (let first = true; ; first = false) {
+    try { return await run(...(await ytdlp(args, url, options))); } catch (e) {
+      if (e.aborted || e.timedOut || !HICCUP.test(e.stderr || '')) throw e;
+      if (!first) throw Object.assign(new Error('The video site did not answer. Try again in a moment.'), { status: 502 });
+    }
+  }
+}
 
 /* ---- public API ---- */
 
@@ -159,22 +169,28 @@ async function downloadToTemp(url, qualityId, { signal } = {}) {
 const resolved = new Map();
 const RESOLVE_TTL = 5 * 60 * 1000;
 
-async function resolveDirect(url, qualityId) {
+/** Players ask for several ranges at once: they all share one lookup. */
+function resolveDirect(url, qualityId) {
   const key = `${qualityId}\n${url}`;
   const hit = resolved.get(key);
   if (hit && hit.at > Date.now() - RESOLVE_TTL) return hit.value;
+  if (resolved.size > 200) resolved.clear();
+  const entry = { at: Date.now(), value: findDirect(url, qualityId) };
+  resolved.set(key, entry);
+  entry.value.catch(() => { if (resolved.get(key) === entry) resolved.delete(key); });
+  return entry.value;
+}
+
+async function findDirect(url, qualityId) {
   const selector = qualityId === 'audio' ? 'bestaudio[ext=m4a]/bestaudio/best' : 'best[ext=mp4][protocol^=http]/best[ext=mp4]/best';
   const info = JSON.parse(await runYtdlp(['-J', '-f', selector], url, { timeoutMs: 60000 }));
   const picked = info.url ? info : (info.requested_downloads || [])[0] || {};
-  const value = {
+  return {
     selector,
     direct: /^https?$/.test(picked.protocol || '') ? picked.url : null,
     headers: picked.http_headers || info.http_headers || {},
     ext: picked.ext || info.ext || '',
   };
-  if (resolved.size > 200) resolved.clear();
-  resolved.set(key, { at: Date.now(), value });
-  return value;
 }
 
 const MIME = { mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mkv: 'video/x-matroska', m4a: 'audio/mp4', mp3: 'audio/mpeg', ogg: 'audio/ogg', wav: 'audio/wav' };
@@ -284,32 +300,68 @@ function getAsr(onProgress) {
 }
 
 const SR = 16000;
-const WINDOW = 30 * SR; // 30-second windows → true per-window progress
+const WINDOW = 30 * SR; // the most the model hears at once, and so the longest part
+const LOOK = 10 * SR; // how far back from there to look for a pause
+const FRAME = SR / 50; // 20 ms
+const PAUSE = 15; // frames: a breath of 0.3 s
 
-async function transcribePcm(file, samples, onProgress, signal) {
+/** Where each part starts and ends. Cuts fall in the quietest moment of the last ten seconds
+    of a window, so a word is not split between two parts. */
+async function planParts(fd, samples) {
+  const cuts = [0];
+  const raw = Buffer.alloc(LOOK * 2);
+  for (let start = 0; samples - start > WINDOW;) {
+    const from = start + WINDOW - LOOK;
+    await fd.read(raw, 0, raw.length, from * 2);
+    const loudness = [];
+    for (let i = 0; i < LOOK; i += FRAME) {
+      let sum = 0;
+      for (let n = i; n < i + FRAME; n++) sum += Math.abs(raw.readInt16LE(n * 2));
+      loudness.push(sum);
+    }
+    let around = 0;
+    let best = Infinity;
+    let end = loudness.length;
+    loudness.forEach((v, f) => {
+      around += v - (f >= PAUSE ? loudness[f - PAUSE] : 0);
+      if (f >= PAUSE - 1 && around <= best) { best = around; end = f + 1; }
+    });
+    start = from + Math.round((end - PAUSE / 2) * FRAME); // the middle of that pause
+    cuts.push(start);
+  }
+  return [...cuts, samples];
+}
+
+/** `onPart(n, segments)` hands over each piece, up to 30 seconds long, as soon as it is ready. */
+async function transcribePcm(file, samples, onProgress, signal, onPart) {
   const asr = await getAsr(onProgress);
-  const total = Math.max(1, Math.ceil(samples / WINDOW));
   const segments = [];
   let full = '';
   const fd = await fs.promises.open(file, 'r');
   try {
+    const cuts = await planParts(fd, samples);
+    const total = cuts.length - 1;
+    if (onProgress) onProgress({ phase: 'transcribe', done: 0, total, pct: 0 });
     for (let i = 0; i < total; i++) {
       if (signal && signal.aborted) throw new Error('aborted');
-      const count = Math.min(WINDOW, samples - i * WINDOW);
-      if (count < SR * 0.1) break; // skip < 0.1s tail
+      const count = cuts[i + 1] - cuts[i];
+      if (count < SR * 0.1) break; // nothing to hear
       const raw = Buffer.alloc(count * 2);
-      await fd.read(raw, 0, raw.length, i * WINDOW * 2);
+      await fd.read(raw, 0, raw.length, cuts[i] * 2);
       const slice = new Float32Array(count);
       for (let n = 0; n < count; n++) slice[n] = raw.readInt16LE(n * 2) / 32768;
       const out = await asr(slice, { return_timestamps: true, chunk_length_s: 30, stride_length_s: 5 });
-      const base = i * 30;
+      const base = cuts[i] / SR;
+      const part = [];
       for (const c of out.chunks || []) {
         const text = (c.text || '').trim();
         if (!text) continue;
         const from = c.timestamp && c.timestamp[0] != null ? c.timestamp[0] : 0;
         const to = c.timestamp && c.timestamp[1] != null ? c.timestamp[1] : count / SR;
-        segments.push({ start: from + base, end: to + base, text });
+        part.push({ start: from + base, end: to + base, text, part: i });
       }
+      segments.push(...part);
+      if (onPart) onPart(i, part);
       full += `${out.text || ''} `;
       if (onProgress) onProgress({ phase: 'transcribe', done: i + 1, total, pct: Math.round(((i + 1) / total) * 100) });
     }
@@ -320,7 +372,7 @@ async function transcribePcm(file, samples, onProgress, signal) {
 }
 
 /** Transcribe a remote URL: download audio → PCM → whisper. */
-async function transcribeFromUrl(url, onProgress, signal) {
+async function transcribeFromUrl(url, onProgress, signal, onPart) {
   const dir = newTempDir();
   try {
     if (onProgress) onProgress({ phase: 'fetch' });
@@ -331,20 +383,20 @@ async function transcribeFromUrl(url, onProgress, signal) {
     const pcm = path.join(dir, 'audio.pcm');
     const samples = await extractPcm(path.join(dir, name), pcm, signal);
     rmrf(path.join(dir, name));
-    return await transcribePcm(pcm, samples, onProgress, signal);
+    return await transcribePcm(pcm, samples, onProgress, signal, onPart);
   } finally {
     rmrf(dir);
   }
 }
 
 /** Transcribe an already-saved local file (uploaded). Caller removes the file afterward. */
-async function transcribeFromFile(filePath, onProgress, signal) {
+async function transcribeFromFile(filePath, onProgress, signal, onPart) {
   const dir = newTempDir();
   try {
     if (onProgress) onProgress({ phase: 'extract' });
     const pcm = path.join(dir, 'audio.pcm');
     const samples = await extractPcm(filePath, pcm, signal);
-    return await transcribePcm(pcm, samples, onProgress, signal);
+    return await transcribePcm(pcm, samples, onProgress, signal, onPart);
   } finally {
     rmrf(dir);
   }

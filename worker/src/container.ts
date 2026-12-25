@@ -13,8 +13,9 @@ const IDLE_MS = 5 * 60_000;
 const START_TIMEOUT_MS = 90_000;
 const TICK_MS = 2000;
 
-type Running = { jobId: string; attempt: number; runner: string; misses: number };
-type InnerState = { status: 'running' | 'done' | 'failed' | 'cancelled'; progress: unknown; result: unknown; error: string };
+/** `parts` counts the pieces of the transcript already copied to D1. */
+type Running = { jobId: string; attempt: number; runner: string; misses: number; parts?: number };
+type InnerState = { status: 'running' | 'done' | 'failed' | 'cancelled'; progress: unknown; parts?: unknown[]; result: unknown; error: string };
 
 export class MediaContainer extends DurableObject<Env> {
   private starting: Promise<void> | null = null;
@@ -65,13 +66,14 @@ export class MediaContainer extends DurableObject<Env> {
     // A new job may have been handed over while this alarm was awaiting; leave its record alone.
     const current = async () => { const now = await this.ctx.storage.get<Running>('job'); return now?.jobId === run.jobId && now.attempt === run.attempt; };
     const next = async () => { if (await current()) await this.ctx.storage.delete('job'); await dispatchNext(this.env); };
-    const misses = async (n: number) => { if (await current()) await this.ctx.storage.put<Running>('job', { ...run, misses: n }); };
+    const update = async (fields: Partial<Running>) => { if (await current()) await this.ctx.storage.put<Running>('job', { ...run, ...fields }); };
+    const from = run.parts ?? 0;
 
     let state: InnerState | null = null;
     let forgotten = !this.ctx.container?.running;
     if (!forgotten) {
       try {
-        const r = await this.inner(new Request(`http://container/internal/jobs/${run.jobId}`));
+        const r = await this.inner(new Request(`http://container/internal/jobs/${run.jobId}?from=${from}`));
         if (r.ok) state = await r.json(); else { forgotten = r.status === 404; await r.body?.cancel(); }
       } catch { /* counted below */ }
     }
@@ -80,18 +82,21 @@ export class MediaContainer extends DurableObject<Env> {
       if ((await requeue(this.env, run.jobId, run.attempt)) === 'queued' && !forgotten) await this.ctx.container?.destroy();
       return next();
     }
-    if (!state) await misses(run.misses + 1);
+    const parts = state?.parts ?? [];
+    if (!state) await update({ misses: run.misses + 1 });
     else if (state.status === 'running') {
-      if (!(await heartbeat(this.env, run.jobId, run.runner, run.attempt, state.progress))) { await this.cancelJob(run.jobId); return next(); }
-      if (run.misses) await misses(0);
+      if (!(await heartbeat(this.env, run.jobId, run.runner, run.attempt, state.progress, parts, from))) { await this.cancelJob(run.jobId); return next(); }
+      if (run.misses || parts.length) await update({ misses: 0, parts: from + parts.length });
     } else {
       if (state.status === 'done') {
         const key = `results/${run.jobId}.json`;
         await this.env.FILES.put(key, JSON.stringify(state.result), { httpMetadata: { contentType: 'application/json' } });
         // Cancelled or superseded while finishing: leave nothing behind.
         if (!(await finish(this.env, run.jobId, run.attempt, 'done', { resultKey: key }))) await this.env.FILES.delete(key);
-      } else if (state.status === 'failed') await finish(this.env, run.jobId, run.attempt, 'failed', { error: state.error });
-      else await requeue(this.env, run.jobId, run.attempt); // stopped inside the container; no effect if the user cancelled
+      } else if (state.status === 'failed') {
+        if (parts.length) await heartbeat(this.env, run.jobId, run.runner, run.attempt, state.progress, parts, from); // keep the last pieces too
+        await finish(this.env, run.jobId, run.attempt, 'failed', { error: state.error });
+      } else await requeue(this.env, run.jobId, run.attempt); // stopped inside the container; no effect if the user cancelled
       await this.cancelJob(run.jobId); // forget it inside the container too
       return next();
     }

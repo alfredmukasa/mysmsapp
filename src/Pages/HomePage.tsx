@@ -1,20 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import JSZip from 'jszip';
 import {
-  FaFileAlt,
-  FaFileExcel,
-  FaFileImage,
-  FaFilePdf,
-  FaFilePowerpoint,
-  FaFileWord,
-} from 'react-icons/fa';
-import {
   Archive,
-  ArrowRight,
   Check,
   ChevronDown,
+  Combine,
   Copy,
   Download,
   FileUp,
@@ -25,7 +17,6 @@ import {
   RefreshCw,
   Trash2,
   UploadCloud,
-  X,
 } from 'lucide-react';
 import {
   detectKind,
@@ -48,18 +39,18 @@ import {
   targets,
   type Target,
 } from '../workspace/services';
+import { FileIcon, ServiceIcon, StatusMark, type MarkStatus } from '../workspace/fileVisuals';
 import { saveSession, loadSession, clearSession, onSessionReset } from '../workspace/session';
 
 /* ---------- types & helpers ---------- */
 
-type Status = 'idle' | 'running' | 'done' | 'error';
 type Item = {
   id: string;
   file: File;
   kind: FileKind;
   serviceId: string;
   options: ToolOptions;
-  status: Status;
+  status: MarkStatus;
   progress: number;
   result?: ToolResult;
   error?: string;
@@ -82,42 +73,18 @@ const formatSize = (bytes: number) => {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 };
 
-const FileIcon = ({ file, size = 22 }: { file: File; size?: number }) => {
-  const name = file.name.toLowerCase();
-  if (name.endsWith('.pdf')) return <FaFilePdf size={size} color="#f25c54" />;
-  if (/\.(docx?|docm|dotx?|odt|rtf|pages)$/.test(name)) return <FaFileWord size={size} color="#4a8bf5" />;
-  if (/\.(xlsx?|xlsm|ods|csv|numbers)$/.test(name)) return <FaFileExcel size={size} color="#3ebd7a" />;
-  if (/\.(pptx?|pptm|pps|ppsx|odp|key)$/.test(name)) return <FaFilePowerpoint size={size} color="#f0883e" />;
-  if (file.type.startsWith('image/') || detectKind(file) === 'image' || detectKind(file) === 'server')
-    return <FaFileImage size={size} color="#b48cf2" />;
-  return <FaFileAlt size={size} color="#a1a1aa" />;
+/* Rows and their details open and close by height, so nothing below them jumps. */
+const reveal = {
+  initial: { height: 0, opacity: 0 },
+  animate: { height: 'auto', opacity: 1 },
+  exit: { height: 0, opacity: 0 },
+  transition: { duration: 0.28, ease: [0.22, 1, 0.36, 1] },
 };
+/* The result slides in once the ring has filled up. */
+const revealAfterRing = { ...reveal, animate: { ...reveal.animate, transition: { ...reveal.transition, delay: 0.5 } } };
 
-/* Icon for a conversion target, chosen by the service id. */
-const ServiceIcon = ({ serviceId, size = 30 }: { serviceId: string; size?: number }) => {
-  if (serviceId === 'word') return <FaFileWord size={size} color="#4a8bf5" />;
-  if (serviceId === 'pdf') return <FaFilePdf size={size} color="#f25c54" />;
-  if (serviceId === 'txt') return <FaFileAlt size={size} color="#a1a1aa" />;
-  return <FaFileImage size={size} color="#b48cf2" />; // jpg / png / webp / compress / resize / rotate
-};
-
-/* The “source → (spinning) → target” transition shown while a file converts. */
-const ConvertFlow = ({ file, serviceId, label, size = 30 }: { file: File; serviceId: string; label: string; size?: number }) => (
-  <div className="ws-flow" aria-label={`Converting to ${label}`}>
-    <motion.span className="ws-flow-ico" animate={{ y: [0, -4, 0] }} transition={{ duration: 1.5, repeat: Infinity, ease: 'easeInOut' }}>
-      <FileIcon file={file} size={size} />
-    </motion.span>
-    <span className="ws-flow-arrow"><RefreshCw size={Math.round(size * 0.6)} className="tw-spin" /></span>
-    <motion.span
-      className="ws-flow-ico is-target"
-      animate={{ scale: [0.88, 1.06, 0.88], opacity: [0.5, 1, 0.5] }}
-      transition={{ duration: 1.5, repeat: Infinity, ease: 'easeInOut' }}
-    >
-      <ServiceIcon serviceId={serviceId} size={size} />
-    </motion.span>
-    <em className="ws-flow-label">{label}</em>
-  </div>
-);
+/* What a tool that keeps the file type is doing; everything else is “Converting to …”. */
+const DOING: Record<string, string> = { compress: 'Compressing…', split: 'Splitting…', resize: 'Resizing…', rotate: 'Rotating…', txt: 'Reading the text…' };
 
 const QUICK: { label: string; target: Target }[] = [
   { label: 'PDF to Word', target: 'word' },
@@ -145,7 +112,10 @@ const SHOWCASE: { srcId: string; src: string; target: Target }[] = [
 const HomePage = () => {
   const inputRef = useRef<HTMLInputElement>(null);
   const itemsRef = useRef<Item[]>([]);
-  const [items, setItems] = useState<Item[]>(() => loadSession<Item[]>('convert.items') ?? []);
+  const [items, setItems] = useState<Item[]>(() =>
+    // A conversion stops when you leave the page, so a file left half-way comes back ready to convert.
+    (loadSession<Item[]>('convert.items') ?? []).map((i) => (i.status === 'running' ? { ...i, status: 'idle' as const, progress: 0 } : i)),
+  );
   const [selectedId, setSelectedId] = useState(() => loadSession<string>('convert.selected') ?? '');
   const [target, setTarget] = useState<Target>(() => loadSession<Target>('convert.target') ?? 'jpg');
   const [targetMenu, setTargetMenu] = useState(false);
@@ -407,9 +377,8 @@ const HomePage = () => {
 
   const runAll = async () => {
     setBatchRunning(true);
-    for (const item of itemsRef.current) {
-      if (item.status !== 'done') await runItem(item.id, 300);
-    }
+    const todo = itemsRef.current.filter((i) => i.status !== 'done');
+    for (const item of todo) await runItem(item.id, todo.length > 5 ? 350 : 900);
     setBatchRunning(false);
   };
 
@@ -547,10 +516,13 @@ const HomePage = () => {
   );
 
   const hasItems = items.length > 0;
+  const groupNow = group && group.key === groupSpec?.key ? group : null;
+  const groupStatus: MarkStatus = !groupNow ? 'idle' : groupNow.running ? 'running' : groupNow.error ? 'error' : 'done';
   const showcase = !hasItems && rotating ? SHOWCASE[showcaseIdx] : null;
   const doneCount = items.filter((i) => i.status === 'done').length;
   const selAction = selected ? actionOf(serviceFor(selected.kind, selected.serviceId)) : null;
-  const Controls = selAction?.Controls;
+  // A document that becomes a PDF has nothing to adjust, so it gets no Settings panel.
+  const Controls = selAction?.id === 'server-convert' && selected?.options.format === 'application/pdf' ? undefined : selAction?.Controls;
 
   return (
     <main className="ws">
@@ -660,6 +632,7 @@ const HomePage = () => {
       {hasItems && (
         <div className="ws-grid">
           {/* ---- files ---- */}
+          <MotionConfig reducedMotion="user">
           <section className="ws-list" aria-label="Files">
             <div className="ws-list-head">
               <strong>Files <span>{items.length}</span></strong>
@@ -685,101 +658,94 @@ const HomePage = () => {
               <AnimatePresence initial={false}>
                 {items.map((item) => {
                   const options = servicesForFile(item.file, item.kind);
+                  const service = serviceFor(item.kind, item.serviceId);
                   const isSel = item.id === selected?.id;
+                  const running = item.status === 'running';
                   const outputs = item.result?.outputs ?? [];
+                  const problems = [...(item.status === 'error' && item.error ? [item.error] : []), ...((item.status === 'done' && item.result?.failures) || [])]
+                    .map((f) => f.replace(`${item.file.name}: `, '')); // the row already shows the name
                   // Before → after size for the Compress tool.
                   const outBytes = outputs.reduce((n, o) => n + o.blob.size, 0);
-                  const compress =
+                  const saved =
                     item.serviceId === 'compress' && item.status === 'done' && outBytes
-                      ? { before: item.file.size, after: outBytes, pct: Math.round((1 - outBytes / item.file.size) * 100) }
+                      ? Math.round((1 - outBytes / item.file.size) * 100)
                       : null;
+                  const detail = running
+                    ? (DOING[service.id] ?? `Converting to ${service.label}…`)
+                    : batchRunning && item.status === 'idle'
+                      ? 'Waiting…'
+                      : item.pages
+                        ? `${item.pages} page${item.pages === 1 ? '' : 's'}`
+                        : item.dims
+                          ? `${item.dims.width}×${item.dims.height}`
+                          : '';
                   return (
-                    <motion.li
-                      key={item.id}
-                      layout
-                      initial={{ opacity: 0, y: 12, scale: 0.98 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={{ opacity: 0, x: -24 }}
-                      transition={{ duration: 0.22 }}
-                      className={`ws-file${isSel ? ' is-selected' : ''} is-${item.status}`}
-                      onClick={() => setSelectedId(item.id)}
-                    >
-                      <div className="ws-file-top">
-                        <span className="ws-file-icon"><FileIcon file={item.file} /></span>
+                    <motion.li key={item.id} {...reveal}>
+                      <div className={`ws-file${isSel ? ' is-selected' : ''} is-${item.status}`} onClick={() => setSelectedId(item.id)}>
+                        <span className="ws-file-icon">
+                          <FileIcon name={item.file.name} size={26} />
+                          <AnimatePresence>
+                            {running && (
+                              <motion.span
+                                className="ws-file-badge"
+                                initial={{ opacity: 0, scale: 0.3 }}
+                                animate={{ opacity: 1, scale: 1 }}
+                                exit={{ opacity: 0, scale: 0.3 }}
+                                transition={{ type: 'spring', stiffness: 420, damping: 26 }}
+                              >
+                                <ServiceIcon serviceId={item.serviceId} kind={item.kind} size={13} />
+                              </motion.span>
+                            )}
+                          </AnimatePresence>
+                        </span>
+
                         <div className="ws-file-info">
                           <span className="ws-file-name" title={item.file.name}>{item.file.name}</span>
                           <span className="ws-file-meta">
                             {formatSize(item.file.size)}
-                            {item.pages ? ` · ${item.pages} page${item.pages === 1 ? '' : 's'}` : ''}
-                            {item.dims ? ` · ${item.dims.width}×${item.dims.height}` : ''}
+                            {detail && <span key={detail} className="ws-file-detail"> · {detail}</span>}
                           </span>
                         </div>
-                        <button type="button" className="ws-x" onClick={(e) => { e.stopPropagation(); removeItem(item.id); }} aria-label={`Remove ${item.file.name}`}>
-                          <X size={16} />
-                        </button>
+
+                        <div className="ws-file-tools" onClick={(e) => e.stopPropagation()}>
+                          <span className={`ws-pick${running ? ' is-busy' : ''}`}>
+                            <ServiceIcon serviceId={item.serviceId} kind={item.kind} size={14} />
+                            <select value={item.serviceId} onChange={(e) => setService(item.id, e.target.value)} disabled={running} aria-label={`Convert ${item.file.name} to`}>
+                              {options.map((s) => (
+                                <option key={s.id} value={s.id}>{s.label}</option>
+                              ))}
+                            </select>
+                            <ChevronDown size={13} aria-hidden="true" />
+                          </span>
+                          <button type="button" className="ws-x" onClick={() => removeItem(item.id)} aria-label={`Remove ${item.file.name}`} title="Remove">
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+
+                        <StatusMark status={item.status} progress={item.progress} />
+
+                        <AnimatePresence initial={false}>
+                          {(outputs.length > 0 || problems.length > 0) && !running && (
+                            <motion.div key="more" className="ws-file-more" {...revealAfterRing} onClick={(e) => e.stopPropagation()}>
+                              {problems.map((f) => <p key={f} className="ws-err">{f}</p>)}
+                              {outputs.slice(0, 4).map((o) => (
+                                <a key={o.url} className="ws-result" href={o.url} download={o.name} title={`Download ${o.name}`}>
+                                  <FileIcon name={o.name} size={16} />
+                                  <span>{o.name}</span>
+                                  <small>{formatSize(o.blob.size)}</small>
+                                  {saved !== null && (
+                                    <small className={saved > 0 ? 'is-down' : 'is-up'}>
+                                      {saved > 0 ? `${saved}% smaller` : saved === 0 ? 'same size' : `${-saved}% larger`}
+                                    </small>
+                                  )}
+                                  <Download size={14} aria-hidden="true" />
+                                </a>
+                              ))}
+                              {outputs.length > 4 && <span className="ws-more">+{outputs.length - 4} more in ZIP</span>}
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
                       </div>
-
-                      <div className="ws-file-row" onClick={(e) => e.stopPropagation()}>
-                        <span className="ws-to">to</span>
-                        {items.length === 1 ? (
-                          <div className="ws-chips" role="radiogroup" aria-label="Convert to">
-                            {options.map((s) => (
-                              <button key={s.id} type="button" role="radio" aria-checked={s.id === item.serviceId} className={s.id === item.serviceId ? 'is-on' : ''} onClick={() => setService(item.id, s.id)} disabled={item.status === 'running'}>
-                                {s.label}
-                              </button>
-                            ))}
-                          </div>
-                        ) : (
-                          <select className="ws-select" value={item.serviceId} onChange={(e) => setService(item.id, e.target.value)} disabled={item.status === 'running'} aria-label={`Convert ${item.file.name} to`}>
-                            {options.map((s) => (
-                              <option key={s.id} value={s.id}>{s.label}</option>
-                            ))}
-                          </select>
-                        )}
-                        <button type="button" className="ws-go" onClick={() => runItem(item.id)} disabled={item.status === 'running'}>
-                          {item.status === 'running' ? <Loader2 size={15} className="tw-spin" /> : item.status === 'done' ? 'Again' : 'Convert'}
-                        </button>
-                      </div>
-
-                      <AnimatePresence>
-                        {item.status === 'running' && (
-                          <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}>
-                            <ConvertFlow file={item.file} serviceId={item.serviceId} label={serviceFor(item.kind, item.serviceId).label} />
-                          </motion.div>
-                        )}
-                      </AnimatePresence>
-
-                      {item.status !== 'idle' && (
-                        <div className="ws-bar" role="progressbar" aria-valuenow={Math.round(item.progress)} aria-valuemin={0} aria-valuemax={100}>
-                          <motion.i
-                            className={item.status === 'running' ? 'is-live' : ''}
-                            animate={{ width: `${item.status === 'error' ? 100 : item.progress}%` }}
-                            transition={{ ease: 'easeOut', duration: 0.3 }}
-                            style={item.status === 'error' ? { background: '#f25c54' } : undefined}
-                          />
-                          <b>{item.status === 'error' ? 'Failed' : item.status === 'done' ? 'Done' : `${Math.round(item.progress)}%`}</b>
-                        </div>
-                      )}
-                      {item.error && <p className="ws-err">{item.error}</p>}
-                      {item.status === 'done' && item.result?.failures?.map((f) => <p key={f} className="ws-err">{f}</p>)}
-                      {compress && (
-                        <div className="ws-save" onClick={(e) => e.stopPropagation()}>
-                          <span>{formatSize(compress.before)} <ArrowRight size={13} /> {formatSize(compress.after)}</span>
-                          <b className={compress.pct > 0 ? 'is-down' : 'is-up'}>
-                            {compress.pct > 0 ? `saved ${compress.pct}%` : compress.pct === 0 ? 'same size' : `+${-compress.pct}% larger`}
-                          </b>
-                        </div>
-                      )}
-                      {outputs.length > 0 && (
-                        <div className="ws-outs" onClick={(e) => e.stopPropagation()}>
-                          {outputs.slice(0, 4).map((o) => (
-                            <a key={o.url} href={o.url} download={o.name} title={o.name}>
-                              <Download size={14} /> <span>{o.name}</span> <small>{formatSize(o.blob.size)}</small>
-                            </a>
-                          ))}
-                          {outputs.length > 4 && <span className="ws-more">+{outputs.length - 4} more in ZIP</span>}
-                        </div>
-                      )}
                     </motion.li>
                   );
                 })}
@@ -788,38 +754,43 @@ const HomePage = () => {
 
             {groupSpec && (
               <div className="ws-group">
-                <div>
-                  <strong>{groupSpec.label}</strong>
-                  {group?.key === groupSpec.key && (group.running || group.result || group.error) && (
-                    <div className="ws-bar">
-                      <motion.i className={group.running ? 'is-live' : ''} animate={{ width: `${group.error ? 100 : group.progress}%` }} style={group.error ? { background: '#f25c54' } : undefined} />
-                      <b>{group.error ? 'Failed' : group.running ? `${Math.round(group.progress)}%` : 'Done'}</b>
-                    </div>
-                  )}
-                  {group?.error && <p className="ws-err">{group.error}</p>}
-                  {group?.result?.outputs.map((o) => (
-                    <a key={o.url} className="ws-outlink" href={o.url} download={o.name}><Download size={14} /> {o.name}</a>
-                  ))}
-                </div>
-                <button type="button" className="ws-go" onClick={runGroup} disabled={group?.running}>
-                  {group?.running ? <Loader2 size={15} className="tw-spin" /> : 'Run'}
+                <button type="button" className="ws-group-run" onClick={runGroup} disabled={group?.running}>
+                  <Combine size={16} aria-hidden="true" />
+                  <span>{groupSpec.label}</span>
+                  <StatusMark status={groupStatus} progress={groupNow?.progress ?? 0} />
                 </button>
+                <AnimatePresence initial={false}>
+                  {groupNow && !groupNow.running && (groupNow.error || groupNow.result) && (
+                    <motion.div key="more" {...revealAfterRing} className="ws-file-more">
+                      {groupNow.error && <p className="ws-err">{groupNow.error}</p>}
+                      {groupNow.result?.outputs.map((o) => (
+                        <a key={o.url} className="ws-result" href={o.url} download={o.name} title={`Download ${o.name}`}>
+                          <FileIcon name={o.name} size={16} />
+                          <span>{o.name}</span>
+                          <small>{formatSize(o.blob.size)}</small>
+                          <Download size={14} aria-hidden="true" />
+                        </a>
+                      ))}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
             )}
 
             <div className="ws-actions">
-              <button type="button" className="ws-btn ws-btn-solid" onClick={runAll} disabled={batchRunning || items.every((i) => i.status === 'done')}>
-                {batchRunning ? <><Loader2 size={16} className="tw-spin" /> Converting…</> : `Convert ${items.length > 1 ? 'all' : ''}`.trim()}
-              </button>
+              <button type="button" className="ws-ghost" onClick={clearAll}><Trash2 size={14} /> Clear</button>
               {allOutputs.length > 1 && (
-                <button type="button" className="ws-btn ws-btn-line" onClick={downloadZip} disabled={zipping}>
-                  <Archive size={16} /> {zipping ? 'Zipping…' : `ZIP (${allOutputs.length})`}
+                <button type="button" className="ws-ghost" onClick={downloadZip} disabled={zipping}>
+                  <Archive size={14} /> {zipping ? 'Zipping…' : `ZIP (${allOutputs.length})`}
                 </button>
               )}
-              <button type="button" className="ws-ghost" onClick={clearAll}><Trash2 size={15} /> Clear</button>
               {doneCount > 0 && <span className="ws-count">{doneCount}/{items.length} done</span>}
+              <button type="button" className="ws-go" onClick={runAll} disabled={batchRunning || items.every((i) => i.status === 'done')}>
+                {batchRunning ? 'Converting…' : 'Convert'}
+              </button>
             </div>
           </section>
+          </MotionConfig>
 
           {/* ---- preview & settings ---- */}
           <aside className="ws-side">
@@ -831,14 +802,14 @@ const HomePage = () => {
                     {preview.kind === 'pdf' && preview.pages > 0 && <em>{preview.pages} page{preview.pages === 1 ? '' : 's'}</em>}
                     {selected.dims && preview.kind === 'image' && <em>{selected.dims.width}×{selected.dims.height}</em>}
                   </div>
-                  <div className="ws-preview">
-                    {preview.kind === 'image' && <img src={preview.src} alt={selected.file.name} />}
+                  <div className="ws-preview" key={selected.id}>
+                    {preview.kind === 'image' && <img src={preview.src} alt={selected.file.name} onError={() => setPreview({ kind: 'none' })} />}
                     {preview.kind === 'pdf' && (
                       preview.thumbs.length ? (
                         <>
-                          <img className="ws-page-main" src={preview.thumbs[0]} alt="Page 1" />
+                          <img src={preview.thumbs[0]} alt="Page 1" />
                           {preview.thumbs.length > 1 && (
-                            <div className="ws-pages">
+                            <div className="ws-pages" role="group" aria-label="More pages" tabIndex={0}>
                               {preview.thumbs.slice(1).map((src, i) => (
                                 <figure key={src.slice(-24) + i}><img src={src} alt={`Page ${i + 2}`} /><figcaption>{i + 2}</figcaption></figure>
                               ))}
@@ -853,7 +824,7 @@ const HomePage = () => {
                     {preview.kind === 'docx' && <pre>{preview.text || 'No text.'}</pre>}
                     {preview.kind === 'none' && (
                       <div className="ws-empty">
-                        <FileIcon file={selected.file} size={44} />
+                        <FileIcon name={selected.file.name} size={40} />
                         <span>{selected.file.name.split('.').pop()?.toUpperCase()} · {formatSize(selected.file.size)}</span>
                       </div>
                     )}
@@ -872,23 +843,15 @@ const HomePage = () => {
                   </div>
                 )}
 
-                {selected.status === 'running' && (
-                  <motion.div className="ws-panel ws-working" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-                    <div className="ws-panel-head"><span>Converting</span><em>{Math.round(selected.progress)}%</em></div>
-                    <ConvertFlow file={selected.file} serviceId={selected.serviceId} label={serviceFor(selected.kind, selected.serviceId).label} size={40} />
-                    <div className="ws-bar ws-bar-lg"><motion.i className="is-live" animate={{ width: `${selected.progress}%` }} /></div>
-                  </motion.div>
-                )}
-
                 {selected.result?.text && (
-                  <div className="ws-panel">
+                  <div className="ws-panel is-text">
                     <div className="ws-panel-head">
                       <span>Text</span>
                       <button type="button" className="ws-ghost" onClick={() => copyText(selected.result!.text!)}>
                         {copied ? <Check size={14} /> : <Copy size={14} />} {copied ? 'Copied' : 'Copy'}
                       </button>
                     </div>
-                    <textarea className="ws-text" readOnly value={selected.result.text} />
+                    <textarea className="ws-text" aria-label="Text from the file" readOnly value={selected.result.text} />
                   </div>
                 )}
               </>

@@ -28,7 +28,7 @@ export async function sweep(env: Env, now = Date.now()): Promise<void> {
     const { results } = await env.DB.prepare(`SELECT * FROM jobs WHERE expires_at < ? AND status NOT IN ('queued','running') LIMIT 200`).bind(now).all<Job>();
     const keys = results.map((j) => j.result_key).filter((k): k is string => Boolean(k));
     if (keys.length) await env.FILES.delete(keys);
-    for (const job of results) await env.DB.prepare('DELETE FROM jobs WHERE id = ?').bind(job.id).run();
+    for (const job of results) await env.DB.batch([env.DB.prepare('DELETE FROM job_parts WHERE job_id = ?').bind(job.id), env.DB.prepare('DELETE FROM jobs WHERE id = ?').bind(job.id)]);
   });
   await step('shares', async () => {
     const { results } = await env.DB.prepare('SELECT id, card_key FROM shares WHERE expires_at < ? LIMIT 200').bind(now).all<{ id: string; card_key: string }>();
