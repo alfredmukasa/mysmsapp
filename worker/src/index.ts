@@ -137,6 +137,8 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     if (request.method !== 'GET') return json({ ok: false, message: 'Method not allowed.', code: 'method' }, 405, { Allow: 'GET' });
     return sharePath[2] ? shareCard(request, env, sharePath[1]) : sharePage(request, env, sharePath[1]);
   }
+  // A link that lost characters when it was pasted: people get the "no longer available" page, not JSON.
+  if (request.method === 'GET' && pathname.startsWith('/s/')) return sharePage(request, env, '');
 
   const matches = routes.map(([method, pattern, handler]) => ({ method, handler, m: pattern.exec(pathname) })).filter((r) => r.m);
   if (!matches.length) throw new ApiError(404, 'Not found.', 'not_found');

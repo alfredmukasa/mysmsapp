@@ -285,7 +285,7 @@ export const PreviewModal = ({
 
             <footer className="mp-foot">
               <span className="mp-foot-note">
-                {link ? '✓ Link ready — copy or share it below' : `${occasionById(personal.occasion).emoji} Ready to send`}
+                {link ? '✓ Link ready — copy or share it above' : `${occasionById(personal.occasion).emoji} Ready to send`}
               </span>
               <div className="mp-foot-actions">
                 <button type="button" className="mp-btn" onClick={copy} disabled={sharing}>

@@ -64,6 +64,13 @@ describe('shares', () => {
     expect(res.status).toBe(403);
   });
 
+  it('shows a page, not JSON, for a link that was cut short', async () => {
+    const { call } = setup();
+    const res = await call('/s/abc123', { user: null });
+    expect(res.status).toBe(410);
+    expect(res.headers.get('content-type')).toContain('text/html');
+  });
+
   it('sweeps expired shares: the page is gone (410) and the R2 object is deleted', async () => {
     const { call, env } = setup();
     const res = await call('/api/share', { method: 'POST', body: shareForm(), user: null });

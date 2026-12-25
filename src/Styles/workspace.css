@@ -2221,7 +2221,13 @@ option { background: #18181b; color: #f4f4f5; }
   .workspace-shell .btn {
     min-height: 40px;
   }
-  .ws-x {
+  .mp-chip,
+  .mp-seg-btn {
+    min-height: 40px;
+  }
+  .ws-x,
+  .mp-close,
+  .mp-swatch {
     width: 40px;
     height: 40px;
   }
