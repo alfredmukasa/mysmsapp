@@ -85,6 +85,12 @@ create the `staging` and `production` environments, add required reviewers, limi
 store the secrets there. Pull requests never receive secrets. `npm run deploy` no longer publishes
 the old GitHub Pages site; that is now `npm run deploy:github-pages`.
 
+## The old Vercel address
+
+`vercel.json` forwards every page of `mysmsapp.vercel.app` to the production Worker's
+`workers.dev` address. Change it there when production gets its own domain. The redirect is temporary (307), so
+browsers do not remember it. To bring the Vercel site back, remove `redirects`.
+
 ## Rolling back
 
 *Commands checked with a dry run only.*

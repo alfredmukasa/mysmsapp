@@ -1,4 +1,12 @@
 {
+  "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
-  "outputDirectory": "build"
+  "outputDirectory": "build",
+  "redirects": [
+    {
+      "source": "/(.*)",
+      "destination": "https://mysmsapp-production.alra-pro.workers.dev/$1",
+      "permanent": false
+    }
+  ]
 }
