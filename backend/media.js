@@ -2,13 +2,17 @@
  * Media helpers for the Video tool: probe / download / stream via yt-dlp,
  * audio extraction via ffmpeg, and offline transcription via Transformers.js (Whisper).
  *
- * Binaries are provisioned by npm packages (no Homebrew / system install):
- *   yt-dlp  → youtube-dl-exec,  ffmpeg → ffmpeg-static,  ffprobe → ffprobe-static.
+ * Binaries (no Homebrew / system install): yt-dlp is a pinned, checksum-verified release
+ * fetched by scripts/setup-media.mjs; ffmpeg comes from the ffmpeg-static npm package.
+ *
+ * Remote traffic goes through lib/egress.js, which keeps private networks out of reach.
  */
-const { spawn } = require('child_process');
+const os = require('os');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const egress = require('./lib/egress');
+const { run, start, killTree, cleanErr } = require('./lib/proc');
 
 /* ---- binary paths ---- */
 
@@ -39,7 +43,7 @@ function missingBinsMessage() {
 
 /* ---- temp storage (saved briefly, then deleted) ---- */
 
-const TMP_ROOT = path.join(__dirname, 'tmp');
+const TMP_ROOT = process.env.MEDIA_TMP_DIR || path.join(__dirname, 'tmp');
 fs.mkdirSync(TMP_ROOT, { recursive: true });
 
 function newTempDir() {
@@ -49,9 +53,9 @@ function newTempDir() {
 }
 function rmrf(dir) { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ } }
 
-/** Delete abandoned temp dirs older than ~30 min (each request also cleans its own). */
+/** Delete temp dirs abandoned by a crash (each request also cleans its own). */
 function sweepTemp() {
-  const cutoff = Date.now() - 30 * 60 * 1000;
+  const cutoff = Date.now() - 6 * 60 * 60 * 1000; // longer than any permitted job
   let entries = [];
   try { entries = fs.readdirSync(TMP_ROOT); } catch { return; }
   for (const name of entries) {
@@ -60,26 +64,6 @@ function sweepTemp() {
       if (fs.statSync(dir).mtimeMs < cutoff) rmrf(dir);
     } catch { /* ignore */ }
   }
-}
-
-/* ---- process helpers ---- */
-
-function run(bin, args, { onStderr } = {}) {
-  return new Promise((resolve, reject) => {
-    const p = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
-    let out = '';
-    let err = '';
-    p.stdout.on('data', (d) => { out += d.toString(); });
-    p.stderr.on('data', (d) => { const s = d.toString(); err += s; onStderr && onStderr(s); });
-    p.on('error', reject);
-    p.on('close', (code) => (code === 0 ? resolve(out) : reject(new Error(cleanErr(err) || `exited ${code}`))));
-  });
-}
-
-function cleanErr(err) {
-  const line = (err || '').split('\n').reverse().find((l) => /error/i.test(l));
-  if (!line) return '';
-  return line.replace(/^ERROR:\s*/i, '').replace(/^\[[^\]]+\]\s*/, '').trim();
 }
 
 /* ---- quality selectors ---- */
@@ -98,11 +82,27 @@ const TIERS = [
   { id: '480', label: '480p', h: 480 },
 ];
 
+const MAX_DOWNLOAD = `${Number(process.env.MAX_DOWNLOAD_MB) || 1024}M`;
+const MAX_SECONDS = Number(process.env.MAX_MEDIA_SECONDS) || 4 * 60 * 60;
+
+/** Every yt-dlp call: ignore local config, no plugins, bounded network, guarded egress. */
+async function ytdlp(args, url, options = {}) {
+  const link = egress.parsePublicUrl(url).href;
+  const net = await egress.ytdlpNetwork();
+  return [
+    ytdlpPath,
+    ['--ignore-config', '--no-plugin-dirs', '--no-cache-dir', '--no-playlist', '--no-warnings', '--no-progress',
+      '--socket-timeout', '20', '--retries', '2', '--hls-prefer-native', '--ffmpeg-location', ffmpegDir, ...net.args, ...args, '--', link],
+    { ...options, env: net.env },
+  ];
+}
+const runYtdlp = async (args, url, options) => run(...(await ytdlp(args, url, options)));
+
 /* ---- public API ---- */
 
 /** Read video metadata and a short list of available quality options. */
-async function probe(url) {
-  const json = await run(ytdlpPath, ['-J', '--no-warnings', '--no-playlist', url]);
+async function probe(url, { signal } = {}) {
+  const json = await runYtdlp(['-J'], url, { signal, timeoutMs: 60000 });
   let info;
   try { info = JSON.parse(json); } catch { throw new Error('Could not read that link.'); }
 
@@ -121,87 +121,156 @@ async function probe(url) {
     title: info.title || info.id || 'Video',
     uploader: info.uploader || info.channel || info.extractor_key || '',
     durationSec: Number(info.duration) || 0,
-    thumbnail: thumb || '',
+    thumbnail: /^https?:\/\//i.test(thumb || '') ? thumb : '',
     source: info.extractor_key || info.extractor || 'web',
     qualities,
   };
 }
 
 /** Download to a temp dir and return { dir, file }. Caller streams the file then deletes dir. */
-async function downloadToTemp(url, qualityId) {
+async function downloadToTemp(url, qualityId, { signal } = {}) {
   const dir = newTempDir();
   const audioOnly = qualityId === 'audio';
   const args = [
-    url,
     '-f', SELECTORS[qualityId] || SELECTORS.best,
     '-o', path.join(dir, 'media.%(ext)s'),
-    '--no-playlist', '--no-warnings', '--restrict-filenames',
-    '--ffmpeg-location', ffmpegDir,
+    '--restrict-filenames', '--max-filesize', MAX_DOWNLOAD,
   ];
   if (audioOnly) args.push('-x', '--audio-format', 'mp3');
-  else args.push('--merge-output-format', 'mp4');
+  else args.push('--merge-output-format', 'mp4', '--remux-video', 'mp4');
 
   try {
-    await run(ytdlpPath, args);
+    await runYtdlp(args, url, { signal, timeoutMs: 15 * 60 * 1000 });
+    const want = audioOnly ? 'media.mp3' : 'media.mp4';
+    const files = fs.readdirSync(dir).filter((f) => /^media\.[a-z0-9]+$/i.test(f));
+    const name = files.includes(want) ? want : files[0];
+    if (!name) throw new Error('Nothing was downloaded. The file may be over the size limit.');
+    return { dir, file: path.join(dir, name), ext: path.extname(name).slice(1).toLowerCase() };
   } catch (e) {
     rmrf(dir);
     throw e;
   }
-  const files = fs.readdirSync(dir).filter((f) => !f.startsWith('.'));
-  if (!files.length) { rmrf(dir); throw new Error('Nothing was downloaded.'); }
-  return { dir, file: path.join(dir, files[0]), ext: audioOnly ? 'mp3' : 'mp4' };
 }
 
-/** Pipe a progressive (single-file) stream to `res` for in-app playback. Nothing is persisted. */
-function streamFormat(url, qualityId, res) {
-  const selector = qualityId === 'audio'
-    ? 'bestaudio[ext=m4a]/bestaudio/best'
-    : 'best[ext=mp4][protocol^=http]/best[ext=mp4]/best';
-  res.setHeader('Content-Type', qualityId === 'audio' ? 'audio/mp4' : 'video/mp4');
-  const p = spawn(ytdlpPath, [
-    url, '-f', selector, '-o', '-', '--no-playlist', '--no-warnings', '--ffmpeg-location', ffmpegDir,
-  ], { stdio: ['ignore', 'pipe', 'pipe'] });
+/* ---- in-app playback ----
+   The player asks for byte ranges (Safari refuses to play without them), so resolve the
+   direct media address once and relay range requests to it. Sources that only offer a
+   segmented stream fall back to piping yt-dlp, which cannot seek. */
+const resolved = new Map();
+const RESOLVE_TTL = 5 * 60 * 1000;
+
+async function resolveDirect(url, qualityId) {
+  const key = `${qualityId}\n${url}`;
+  const hit = resolved.get(key);
+  if (hit && hit.at > Date.now() - RESOLVE_TTL) return hit.value;
+  const selector = qualityId === 'audio' ? 'bestaudio[ext=m4a]/bestaudio/best' : 'best[ext=mp4][protocol^=http]/best[ext=mp4]/best';
+  const info = JSON.parse(await runYtdlp(['-J', '-f', selector], url, { timeoutMs: 60000 }));
+  const picked = info.url ? info : (info.requested_downloads || [])[0] || {};
+  const value = {
+    selector,
+    direct: /^https?$/.test(picked.protocol || '') ? picked.url : null,
+    headers: picked.http_headers || info.http_headers || {},
+    ext: picked.ext || info.ext || '',
+  };
+  if (resolved.size > 200) resolved.clear();
+  resolved.set(key, { at: Date.now(), value });
+  return value;
+}
+
+const MIME = { mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mkv: 'video/x-matroska', m4a: 'audio/mp4', mp3: 'audio/mpeg', ogg: 'audio/ogg', wav: 'audio/wav' };
+
+/** Relay a single-file stream to `res` for in-app playback. Nothing is persisted. */
+async function streamFormat(url, qualityId, req, res) {
+  const abort = new AbortController();
+  res.on('close', () => abort.abort());
+  const target = await resolveDirect(url, qualityId);
+  const type = MIME[target.ext] || (qualityId === 'audio' ? 'audio/mp4' : 'video/mp4');
+  res.setHeader('Content-Type', type);
+  res.setHeader('Cache-Control', 'private, no-store');
+
+  if (target.direct) {
+    const headers = { ...target.headers, 'accept-encoding': 'identity' };
+    const range = /^bytes=\d*-\d*$/.test(req.headers.range || '') ? req.headers.range : '';
+    if (range) headers.range = range;
+    const up = await egress.guardedGet(target.direct, headers, { signal: abort.signal });
+    if (![200, 206, 416].includes(up.statusCode)) { up.resume(); throw new Error('The video source refused playback.'); }
+    res.status(up.statusCode);
+    for (const h of ['content-length', 'content-range', 'last-modified', 'etag']) if (up.headers[h]) res.setHeader(h, up.headers[h]);
+    if (up.statusCode === 206 || up.headers['accept-ranges'] === 'bytes') res.setHeader('Accept-Ranges', 'bytes');
+    up.on('error', () => { if (res.headersSent) return res.destroy(); res.removeHeader('Content-Length'); return res.status(502).json({ message: 'The video source stopped responding.' }); });
+    up.pipe(res);
+    return;
+  }
+
+  const [bin, args, options] = await ytdlp(['-f', target.selector, '-o', '-'], url);
+  if (abort.signal.aborted) return;
+  const p = start(bin, args, options);
   let err = '';
-  p.stderr.on('data', (d) => { err += d.toString(); });
-  p.stdout.pipe(res);
-  p.on('error', () => { if (!res.headersSent) res.status(500).end(); });
-  p.on('close', (code) => { if (code !== 0 && !res.headersSent) res.status(400).end(cleanErr(err) || 'stream failed'); });
-  res.on('close', () => { try { p.kill('SIGKILL'); } catch { /* ignore */ } });
-}
-
-/** ffmpeg → 16 kHz mono f32le PCM as a Float32Array. */
-function extractPcm(input) {
-  return new Promise((resolve, reject) => {
-    const p = spawn(ffmpegPath, [
-      '-i', input, '-vn', '-ac', '1', '-ar', '16000', '-f', 'f32le',
-      '-hide_banner', '-loglevel', 'error', 'pipe:1',
-    ], { stdio: ['ignore', 'pipe', 'pipe'] });
-    const chunks = [];
-    let err = '';
-    p.stdout.on('data', (d) => chunks.push(d));
-    p.stderr.on('data', (d) => { err += d.toString(); });
-    p.on('error', reject);
-    p.on('close', (code) => {
-      if (code !== 0) return reject(new Error(cleanErr(err) || 'audio extraction failed'));
-      let buf = Buffer.concat(chunks);
-      const usable = buf.length - (buf.length % 4);
-      const f32 = new Float32Array(buf.buffer, buf.byteOffset, usable / 4);
-      resolve(Float32Array.from(f32)); // copy off the pooled buffer
-    });
+  res.setHeader('Accept-Ranges', 'none');
+  p.stderr.on('data', (d) => { err = (err + d.toString()).slice(-8192); });
+  p.stdout.pipe(res, { end: false });
+  p.on('error', () => { if (!res.headersSent) res.status(500).end(); else res.destroy(); });
+  p.on('close', (code) => {
+    if (code === 0) return res.end();
+    if (!res.headersSent) return res.status(400).json({ message: cleanErr(err) || 'stream failed' });
+    return res.destroy(); // truncated: never let it look complete
   });
+  abort.signal.addEventListener('abort', () => killTree(p), { once: true });
 }
 
-/* ---- transcription (Transformers.js Whisper, offline after first model fetch) ---- */
+/* Containers that hold media. Playlist formats are left out on purpose: they can point
+   ffmpeg at other files or addresses. */
+const DEMUXERS = 'mov,matroska,webm,avi,mp3,wav,flac,ogg,aac,asf,flv,mpeg,mpegts,mpegvideo,m4v,amr,aiff,caf,3gp,mp4,w64,ac3,eac3,opus,ape,wv';
+
+/** ffmpeg → 16 kHz mono PCM on disk, so long files do not have to fit in memory. */
+async function extractPcm(input, output, signal) {
+  try {
+    await run(ffmpegPath, [
+      '-nostdin', '-hide_banner', '-loglevel', 'error',
+      '-protocol_whitelist', 'file,pipe', '-format_whitelist', DEMUXERS,
+      '-i', input, '-map', '0:a:0', '-vn', '-ac', '1', '-ar', '16000', '-t', String(MAX_SECONDS + 1),
+      '-f', 's16le', '-y', output,
+    ], { signal, timeoutMs: 20 * 60 * 1000 });
+  } catch (e) {
+    if (e.aborted || e.timedOut) throw e;
+    if (/matches no streams/i.test(e.stderr || '')) throw new Error('This file has no audio track.');
+    throw new Error('Could not read audio from this file.');
+  }
+  const samples = Math.floor(fs.statSync(output).size / 2);
+  if (samples / SR > MAX_SECONDS) throw new Error(`Recordings can be up to ${Math.round(MAX_SECONDS / 3600)} hours long.`);
+  return samples;
+}
+
+/* ---- transcription (Transformers.js Whisper) ---- */
+
+const MODEL_DIR = path.join(__dirname, '.cache', 'transformers');
+const MODEL = require('./model.json');
+const modelInstalled = () => MODEL.files.every((f) => fs.existsSync(path.join(MODEL_DIR, MODEL.id, f.path)));
+
+/** CPUs this process may really use. A container's quota does not show up in the core count,
+    and extra inference threads only fight over it (measured: 57 s instead of 23 s). */
+function cpuCount() {
+  const cores = os.availableParallelism();
+  try {
+    const [quota, period] = fs.readFileSync('/sys/fs/cgroup/cpu.max', 'utf8').trim().split(' ').map(Number);
+    if (quota > 0 && period > 0) return Math.max(1, Math.min(cores, Math.ceil(quota / period)));
+  } catch { /* not in a container */ }
+  return cores;
+}
 
 let asrPromise = null;
 function getAsr(onProgress) {
   if (!asrPromise) {
     asrPromise = (async () => {
       const tf = await import('@huggingface/transformers');
-      tf.env.cacheDir = path.join(__dirname, '.cache', 'transformers');
-      tf.env.allowLocalModels = false;
-      return tf.pipeline('automatic-speech-recognition', 'Xenova/whisper-base', {
+      const local = modelInstalled();
+      tf.env.cacheDir = MODEL_DIR;
+      tf.env.localModelPath = MODEL_DIR;
+      tf.env.allowLocalModels = local;
+      tf.env.allowRemoteModels = !local; // the image ships the pinned model and never downloads
+      return tf.pipeline('automatic-speech-recognition', MODEL.id, {
         dtype: 'q8',
+        session_options: { intraOpNumThreads: cpuCount(), interOpNumThreads: 1 },
         progress_callback: (p) => {
           if (onProgress && p.status === 'progress' && p.file && /\.onnx$/.test(p.file)) {
             onProgress({ phase: 'model', pct: Math.round(p.progress || 0) });
@@ -209,6 +278,7 @@ function getAsr(onProgress) {
         },
       });
     })();
+    asrPromise.catch(() => { asrPromise = null; }); // allow a retry after a failed load
   }
   return asrPromise;
 }
@@ -216,60 +286,76 @@ function getAsr(onProgress) {
 const SR = 16000;
 const WINDOW = 30 * SR; // 30-second windows → true per-window progress
 
-async function transcribePcm(float32, onProgress, shouldAbort) {
+async function transcribePcm(file, samples, onProgress, signal) {
   const asr = await getAsr(onProgress);
-  const total = Math.max(1, Math.ceil(float32.length / WINDOW));
+  const total = Math.max(1, Math.ceil(samples / WINDOW));
   const segments = [];
   let full = '';
-  for (let i = 0; i < total; i++) {
-    if (shouldAbort && shouldAbort()) throw new Error('aborted');
-    const slice = float32.subarray(i * WINDOW, Math.min((i + 1) * WINDOW, float32.length));
-    if (slice.length < SR * 0.1) break; // skip < 0.1s tail
-    const out = await asr(slice, { return_timestamps: true, chunk_length_s: 30, stride_length_s: 5 });
-    const base = i * 30;
-    for (const c of out.chunks || []) {
-      const text = (c.text || '').trim();
-      if (!text) continue;
-      segments.push({
-        start: (c.timestamp && c.timestamp[0] != null ? c.timestamp[0] : 0) + base,
-        end: (c.timestamp && c.timestamp[1] != null ? c.timestamp[1] : 0) + base,
-        text,
-      });
+  const fd = await fs.promises.open(file, 'r');
+  try {
+    for (let i = 0; i < total; i++) {
+      if (signal && signal.aborted) throw new Error('aborted');
+      const count = Math.min(WINDOW, samples - i * WINDOW);
+      if (count < SR * 0.1) break; // skip < 0.1s tail
+      const raw = Buffer.alloc(count * 2);
+      await fd.read(raw, 0, raw.length, i * WINDOW * 2);
+      const slice = new Float32Array(count);
+      for (let n = 0; n < count; n++) slice[n] = raw.readInt16LE(n * 2) / 32768;
+      const out = await asr(slice, { return_timestamps: true, chunk_length_s: 30, stride_length_s: 5 });
+      const base = i * 30;
+      for (const c of out.chunks || []) {
+        const text = (c.text || '').trim();
+        if (!text) continue;
+        const from = c.timestamp && c.timestamp[0] != null ? c.timestamp[0] : 0;
+        const to = c.timestamp && c.timestamp[1] != null ? c.timestamp[1] : count / SR;
+        segments.push({ start: from + base, end: to + base, text });
+      }
+      full += `${out.text || ''} `;
+      if (onProgress) onProgress({ phase: 'transcribe', done: i + 1, total, pct: Math.round(((i + 1) / total) * 100) });
     }
-    full += `${out.text || ''} `;
-    onProgress && onProgress({ phase: 'transcribe', done: i + 1, total, pct: Math.round(((i + 1) / total) * 100) });
+  } finally {
+    await fd.close();
   }
   return { text: full.trim(), segments };
 }
 
 /** Transcribe a remote URL: download audio → PCM → whisper. */
-async function transcribeFromUrl(url, onProgress, shouldAbort) {
+async function transcribeFromUrl(url, onProgress, signal) {
   const dir = newTempDir();
-  const audio = path.join(dir, 'audio.m4a');
   try {
-    onProgress && onProgress({ phase: 'fetch' });
-    await run(ytdlpPath, [
-      url, '-f', 'bestaudio/best', '-o', audio, '--no-playlist', '--no-warnings', '--ffmpeg-location', ffmpegDir,
-    ]);
-    if (shouldAbort && shouldAbort()) throw new Error('aborted');
-    onProgress && onProgress({ phase: 'extract' });
-    const pcm = await extractPcm(audio);
-    return await transcribePcm(pcm, onProgress, shouldAbort);
+    if (onProgress) onProgress({ phase: 'fetch' });
+    await runYtdlp(['-f', 'bestaudio/best', '-o', path.join(dir, 'audio.%(ext)s'), '--max-filesize', MAX_DOWNLOAD], url, { signal, timeoutMs: 15 * 60 * 1000 });
+    const name = fs.readdirSync(dir).find((f) => /^audio\.[a-z0-9]+$/i.test(f));
+    if (!name) throw new Error('Nothing was downloaded. The file may be over the size limit.');
+    if (onProgress) onProgress({ phase: 'extract' });
+    const pcm = path.join(dir, 'audio.pcm');
+    const samples = await extractPcm(path.join(dir, name), pcm, signal);
+    rmrf(path.join(dir, name));
+    return await transcribePcm(pcm, samples, onProgress, signal);
   } finally {
     rmrf(dir);
   }
 }
 
 /** Transcribe an already-saved local file (uploaded). Caller removes the file afterward. */
-async function transcribeFromFile(filePath, onProgress, shouldAbort) {
-  onProgress && onProgress({ phase: 'extract' });
-  const pcm = await extractPcm(filePath);
-  return transcribePcm(pcm, onProgress, shouldAbort);
+async function transcribeFromFile(filePath, onProgress, signal) {
+  const dir = newTempDir();
+  try {
+    if (onProgress) onProgress({ phase: 'extract' });
+    const pcm = path.join(dir, 'audio.pcm');
+    const samples = await extractPcm(filePath, pcm, signal);
+    return await transcribePcm(pcm, samples, onProgress, signal);
+  } finally {
+    rmrf(dir);
+  }
 }
 
 module.exports = {
+  TMP_ROOT,
   binsReady,
   missingBinsMessage,
+  modelInstalled,
+  newTempDir,
   sweepTemp,
   rmrf,
   probe,

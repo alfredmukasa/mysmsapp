@@ -1,9 +1,12 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
+import { signInUrl, signOutUrl, useConfig } from '../api/client';
 import {
   CirclePlay,
   Info,
   LayoutGrid,
+  LogIn,
+  LogOut,
   type LucideIcon,
   MessageSquareText,
   PenLine,
@@ -23,6 +26,9 @@ const links: NavItem[] = [
 ];
 
 export function AppNav() {
+  const config = useConfig();
+  // Only a hosted copy with sign-in set up has anything to show here. Reads the page at click time.
+  const session = config?.hosted && config.signIn ? (config.user ? 'out' : 'in') : null;
   return (
     <header className="ws-shell-header">
       <a className="ws-skip" href="#workspace-start">
@@ -49,6 +55,16 @@ export function AppNav() {
       <NavLink className="ws-rail-about" to="/about">
         <Info size={17} strokeWidth={1.7} /> About
       </NavLink>
+      {session === 'in' && (
+        <a className="ws-rail-about ws-rail-session" href={signInUrl()} onClick={(e) => { e.currentTarget.href = signInUrl(); }}>
+          <LogIn size={17} strokeWidth={1.7} /> Sign in
+        </a>
+      )}
+      {session === 'out' && (
+        <a className="ws-rail-about ws-rail-session" href={signOutUrl()} title={config?.user?.email}>
+          <LogOut size={17} strokeWidth={1.7} /> Sign out
+        </a>
+      )}
     </header>
   );
 }

@@ -11,6 +11,7 @@ import {
 } from 'react-icons/si';
 import { jsPDF } from 'jspdf';
 import { API_BASE_URL } from '../apiConfig';
+import { cancelJob, getConfig, postWhenFree, transcribe, uploadFile, useConfig, type Progress } from '../api/client';
 import { saveSession, loadSession, clearSession, saveLocal, loadLocal, clearLocal, onSessionReset } from '../workspace/session';
 
 // Sites with a recognisable brand icon; anything else falls back to a globe.
@@ -39,10 +40,15 @@ const saveBlob = (blob: Blob, name: string) => {
   setTimeout(() => URL.revokeObjectURL(href), 1000);
 };
 
+const MB = 1024 * 1024;
+// Largest file accepted for transcription when the server does not say.
+const FALLBACK_MAX_BYTES = 100 * MB;
+
 // A failed fetch() throws a TypeError ("Failed to fetch") when the server is
 // unreachable — turn that into a clear, actionable message.
+
 const netMsg = (e: unknown, fallback: string) => {
-  if (e instanceof TypeError) return 'Couldn’t reach the video server. Start the backend (npm start in backend/) and try again.';
+  if (e instanceof TypeError) return 'Couldn’t reach the video server. Please check your connection and try again.';
   if (e instanceof Error) return e.message;
   return fallback;
 };
@@ -91,6 +97,10 @@ const VideoDownload = () => {
   const [tx, setTx] = useState<{ phase: string; pct: number; label: string } | null>(null);
   const [transcript, setTranscript] = useState<Transcript | null>(null);
 
+  // A transcription picked up after a refresh, when the file itself is no longer loaded.
+  const [resumed, setResumed] = useState<{ title: string; source: string } | null>(null);
+  const config = useConfig();
+
   const fileInput = useRef<HTMLInputElement>(null);
   const lastProbed = useRef('');
   const didRestore = useRef(false);
@@ -99,7 +109,7 @@ const VideoDownload = () => {
 
   /* ---- keep the session across navigation; clear after 30 min idle ---- */
   useEffect(() => {
-    type Snap = { url: string; file?: File | null; info: Info | null; quality: string; transcript: Transcript | null; savedSize: number | null };
+    type Snap = { url: string; file?: File | null; info: Info | null; quality: string; transcript: Transcript | null; savedSize: number | null; resumed?: { title: string; source: string } | null };
     const snap = loadSession<Snap>('video.state') ?? loadLocal<Snap>('video.state');
     if (snap) {
       if (snap.url) setUrl(snap.url);
@@ -108,7 +118,8 @@ const VideoDownload = () => {
       if (snap.quality) setQuality(snap.quality);
       if (snap.transcript) setTranscript(snap.transcript);
       if (typeof snap.savedSize === 'number') setSavedSize(snap.savedSize);
-      if (snap.info || snap.file) { setShowPicker(false); lastProbed.current = (snap.url || '').trim(); }
+      if (snap.resumed) setResumed(snap.resumed);
+      if (snap.info || snap.file || snap.resumed) { setShowPicker(false); lastProbed.current = (snap.url || '').trim(); }
     }
     didRestore.current = true;
   }, []);
@@ -116,24 +127,25 @@ const VideoDownload = () => {
   useEffect(() => {
     if (!didRestore.current) return;
     if (info || file || transcript) {
-      saveSession('video.state', { url, file, info, quality, transcript, savedSize });
+      saveSession('video.state', { url, file, info, quality, transcript, savedSize, resumed });
       if (file) clearLocal('video.state');
-      else saveLocal('video.state', { url, info, quality, transcript, savedSize });
+      else saveLocal('video.state', { url, info, quality, transcript, savedSize, resumed });
     } else {
       clearSession('video.state');
       clearLocal('video.state');
     }
-  }, [url, file, info, quality, transcript, savedSize]);
+  }, [url, file, info, quality, transcript, savedSize, resumed]);
 
   useEffect(() => onSessionReset(() => {
     setUrl(''); setFile(null); setInfo(null); setQuality('best');
-    setTranscript(null); setSavedSize(null); setTx(null); setShowPicker(true);
+    setTranscript(null); setSavedSize(null); setTx(null); setResumed(null); setShowPicker(true);
     lastProbed.current = '';
   }), []);
 
-  const hasSource = Boolean(info || file);
+  const hasSource = Boolean(info || file || resumed);
 
   const resetAll = () => {
+    cancelTranscribe(); setResumed(null);
     setUrl(''); setFile(null); setInfo(null); setQuality('best');
     setNotice(''); setSavedSize(null); setTx(null); setTranscript(null);
     setShowPicker(true);
@@ -147,8 +159,8 @@ const VideoDownload = () => {
     lastProbed.current = link;
     setProbing(true); setNotice(''); setInfo(null); setFile(null); setSavedSize(null); setTranscript(null);
     try {
-      const res = await fetch(`${API_BASE_URL}/media/info`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
+      const res = await postWhenFree('/media/info', {
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url: link }),
       });
       const data = await res.json();
@@ -176,6 +188,12 @@ const VideoDownload = () => {
 
   /* ---------- pick / drop a local file ---------- */
   const takeFile = (f: File) => {
+    const max = config?.uploads.maxTranscribeBytes ?? FALLBACK_MAX_BYTES;
+    if (f.size > max) {
+      setNotice(`That file is ${prettyBytes(f.size)}. Please choose one under ${Math.round(max / MB)} MB, or paste a link instead.`);
+      return;
+    }
+    cancelTranscribe(); setResumed(null);
     setFile(f); setInfo(null); setUrl(''); setNotice(''); setSavedSize(null); setTranscript(null);
     setQuality('best'); setShowPicker(false);
   };
@@ -193,8 +211,8 @@ const VideoDownload = () => {
     if (!info) return;
     setDownloading(true); setNotice(''); setSavedSize(null);
     try {
-      const res = await fetch(`${API_BASE_URL}/media/download`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
+      const res = await postWhenFree('/media/download', {
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url: url.trim(), quality, title: info.title }),
       });
       if (!res.ok) {
@@ -216,6 +234,8 @@ const VideoDownload = () => {
   /* ---------- transcribe (SSE over fetch) ---------- */
   const labelFor = (p: { phase: string; pct?: number }) => {
     switch (p.phase) {
+      case 'queued': return 'Waiting for a free slot…';
+      case 'upload': return `Uploading… ${p.pct ?? 0}%`;
       case 'fetch': return 'Fetching audio…';
       case 'extract': return 'Extracting audio…';
       case 'model': return `Loading speech model… ${p.pct ?? 0}%`;
@@ -224,66 +244,78 @@ const VideoDownload = () => {
     }
   };
 
-  const doTranscribe = async () => {
-    if (!hasSource || tx) return;
+  type Result = { text: string; segments: Segment[] };
+  const run = useRef<{ abort: AbortController; jobId: string; leaving: boolean } | null>(null);
+
+  // A job belongs to the server once it starts: leaving or refreshing the page only stops
+  // watching it, and this picks it up again. Only Cancel (or changing the video) ends it.
+  const follow = async (begin: (r: NonNullable<typeof run.current>) => Promise<Result>, title: string, source: string) => {
+    const mine = { abort: new AbortController(), jobId: '', leaving: false };
+    run.current = mine;
     setTx({ phase: 'fetch', pct: 0, label: 'Starting…' });
     setTranscript(null); setNotice('');
+    const settled = () => { if (mine.jobId) clearLocal('video.job'); };
     try {
-      let res: Response;
-      if (file) {
-        const fd = new FormData();
-        fd.append('file', file);
-        res = await fetch(`${API_BASE_URL}/media/transcribe`, { method: 'POST', body: fd });
-      } else {
-        res = await fetch(`${API_BASE_URL}/media/transcribe`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url: url.trim() }),
-        });
-      }
-      if (!res.ok || !res.body) {
-        const j = await res.json().catch(() => ({}));
-        throw new Error(j.message || 'Transcription service not available.');
-      }
-      const reader = res.body.getReader();
-      const dec = new TextDecoder();
-      let buf = '';
-      let result: { text: string; segments: Segment[] } | null = null;
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buf += dec.decode(value, { stream: true });
-        let i;
-        while ((i = buf.indexOf('\n\n')) >= 0) {
-          const raw = buf.slice(0, i); buf = buf.slice(i + 2);
-          const ev = /event:\s*(.*)/.exec(raw)?.[1]?.trim();
-          const dataLine = raw.slice(raw.indexOf('data:') + 5).trim();
-          if (!dataLine) continue;
-          let data: Record<string, unknown>;
-          try { data = JSON.parse(dataLine); } catch { continue; }
-          if (ev === 'progress') {
-            const p = data as { phase: string; pct?: number };
-            const pct = p.phase === 'transcribe' || p.phase === 'model' ? (p.pct ?? 0) : 0;
-            setTx({ phase: p.phase, pct, label: labelFor(p) });
-          } else if (ev === 'done') {
-            result = data as unknown as { text: string; segments: Segment[] };
-          } else if (ev === 'failed') {
-            throw new Error((data as { message?: string }).message || 'Transcription failed.');
-          }
-        }
-      }
-      if (!result || !result.segments?.length) throw new Error('No speech was found in this video.');
-      setTranscript({
-        title: info?.title || file?.name || 'Transcript',
-        source: info?.source || 'Local file',
-        segments: result.segments,
-        text: result.text,
-      });
+      const result = await begin(mine);
+      settled();
+      if (!result.segments?.length) throw new Error('No speech was found in this video.');
+      if (run.current === mine) setTranscript({ title, source, segments: result.segments, text: result.text });
     } catch (e) {
+      if (mine.abort.signal.aborted) return;
+      settled();
       setNotice(netMsg(e, 'Transcription failed.'));
     } finally {
-      setTx(null);
+      if (run.current === mine) { run.current = null; if (!mine.leaving) setTx(null); }
     }
   };
+  const onProgress = (p: Progress) => {
+    const pct = p.phase === 'transcribe' || p.phase === 'model' || p.phase === 'upload' ? (p.pct ?? 0) : 0;
+    setTx({ phase: p.phase, pct, label: labelFor(p) });
+  };
+
+  const doTranscribe = () => {
+    if (!hasSource || tx || (!file && !info)) return;
+    const title = info?.title || file?.name || 'Transcript';
+    const source = info?.source || 'Local file';
+    void follow(async (mine) => {
+      const { signal } = mine.abort;
+      const sessions = (await getConfig())?.uploads.sessions;
+      let init: RequestInit;
+      if (file && !sessions) {
+        const fd = new FormData();
+        fd.append('file', file);
+        init = { body: fd };
+      } else {
+        const input = file
+          ? { uploadId: await uploadFile(file, 'transcribe', { signal, keepOnAbort: () => mine.leaving, onProgress: (pct) => onProgress({ phase: 'upload', pct }) }) }
+          : { url: url.trim() };
+        init = { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) };
+      }
+      const onJob = (id: string) => { mine.jobId = id; saveLocal('video.job', { id, title, source }); };
+      return transcribe<Result>({ init }, { onJob, onProgress }, signal);
+    }, title, source);
+  };
+
+  const cancelTranscribe = () => {
+    const current = run.current;
+    run.current = null;
+    setTx(null);
+    if (!current) return;
+    clearLocal('video.job');
+    current.abort.abort();
+    if (current.jobId) cancelJob(current.jobId).catch(() => setNotice('Couldn’t reach the server to cancel. The transcription may still be running.'));
+  };
+
+  // Pick up a job that was running when the page was left or refreshed.
+  useEffect(() => {
+    const job = loadLocal<{ id: string; title: string; source: string }>('video.job');
+    if (job && !run.current) {
+      setResumed({ title: job.title, source: job.source }); setShowPicker(false);
+      void follow((mine) => { mine.jobId = job.id; return transcribe<Result>({ jobId: job.id }, { onProgress }, mine.abort.signal); }, job.title, job.source);
+    }
+    return () => { const r = run.current; if (r && r.jobId) { r.leaving = true; r.abort.abort(); run.current = null; } };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   /* ---------- exports ---------- */
   const buildMd = (t: Transcript) => {
@@ -371,6 +403,9 @@ const VideoDownload = () => {
         </div>
       </header>
 
+      {config?.hosted && config.signIn === false && (
+        <p className="ws-notice is-info" role="note">Links, downloads and transcripts aren’t switched on yet. You can still open a video from your device and play it here.</p>
+      )}
       {notice && <p className="ws-notice" role="status">{notice}</p>}
 
       {!hasSource && showPicker && (
@@ -417,9 +452,9 @@ const VideoDownload = () => {
               <strong className="vt-src">
                 {file
                   ? <><FileText size={15} /> Local file</>
-                  : (() => { const b = brandFor(info?.source || ''); return b
+                  : (() => { const b = brandFor(info?.source || resumed?.source || ''); return b
                       ? <><b.Icon size={15} color={b.color} /> {b.label}</>
-                      : <><Globe size={15} /> {info?.source || 'Web'}</>; })()}
+                      : <><Globe size={15} /> {info?.source || resumed?.source || 'Web'}</>; })()}
               </strong>
               <button type="button" className="ws-ghost" onClick={resetAll}>
                 <Plus size={15} /> Change video
@@ -433,7 +468,7 @@ const VideoDownload = () => {
             </div>
 
             <div className="vt-meta">
-              <h2>{info?.title || file?.name}</h2>
+              <h2>{info?.title || file?.name || resumed?.title}</h2>
               <p>
                 {info?.uploader ? `${info.uploader} · ` : ''}
                 {info?.durationSec ? fmt(info.durationSec) : (file ? prettyBytes(file.size) : '')}
@@ -456,15 +491,16 @@ const VideoDownload = () => {
             {savedSize != null && <p className="vt-saved">Saved · {prettyBytes(savedSize)}</p>}
 
             <div className="vt-row vt-row-tx">
-              <button type="button" className="ws-btn ws-btn-line" onClick={doTranscribe} disabled={Boolean(tx)}>
+              <button type="button" className="ws-btn ws-btn-line" onClick={doTranscribe} disabled={Boolean(tx) || (!file && !info)}>
                 <AlignLeft size={16} /> {tx ? 'Transcribing…' : 'Transcribe'}
               </button>
-              {file && <span className="vt-note">Audio stays on this machine.</span>}
+              {tx && <button type="button" className="ws-ghost" onClick={cancelTranscribe}>Cancel</button>}
+              {file && !tx && <span className="vt-note">{config?.hosted ? 'Uploaded privately and deleted after transcribing.' : 'Audio stays on this machine.'}</span>}
             </div>
 
             {tx && (
               <div className="vt-prog" role="status">
-                <div className={`ws-bar${tx.phase === 'fetch' || tx.phase === 'extract' ? ' vt-indet' : ''}`}>
+                <div className={`ws-bar${tx.phase === 'fetch' || tx.phase === 'extract' || tx.phase === 'queued' ? ' vt-indet' : ''}`}>
                   <i style={{ width: `${tx.pct}%` }} />
                 </div>
                 <span>{tx.label}</span>

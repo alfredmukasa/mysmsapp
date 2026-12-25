@@ -1,0 +1,230 @@
+/** Talks to the API: who is signed in, what is available, large uploads and background jobs. */
+import { useEffect, useState } from 'react';
+import { API_BASE_URL } from '../apiConfig';
+
+export type AppConfig = {
+  hosted: boolean;
+  signIn?: boolean;
+  user: { email: string; admin: boolean } | null;
+  uploads: { sessions: boolean; directMaxBytes?: number; maxTranscribeBytes: number; maxConvertBytes: number };
+};
+
+export class ApiProblem extends Error {
+  constructor(message: string, readonly status: number, readonly code = '', readonly data: Record<string, unknown> = {}) { super(message); }
+}
+
+/** Turn a failed reply into an error carrying the server's own explanation. */
+export async function problem(res: Response, fallback: string): Promise<ApiProblem> {
+  const data = (await res.json().catch(() => ({}))) as { message?: string; code?: string };
+  return new ApiProblem(data.message || fallback, res.status, data.code, data);
+}
+
+export async function api<T>(path: string, init: RequestInit & { json?: unknown } = {}, fallback = 'Something went wrong. Try again.'): Promise<T> {
+  const { json, ...rest } = init;
+  const res = await fetch(`${API_BASE_URL}${path}`, json === undefined ? rest : { ...rest, body: JSON.stringify(json), headers: { 'Content-Type': 'application/json' } });
+  if (!res.ok) throw await problem(res, fallback);
+  return (await res.json()) as T;
+}
+
+export const signInUrl = () => `${API_BASE_URL}/auth/login?return=${encodeURIComponent(window.location.pathname)}`;
+export const signOutUrl = () => `${API_BASE_URL}/auth/logout`;
+
+/** True when the API is served same-origin by the Cloudflare Worker — shared links work then.
+ *  In the plain `npm run dev` web build the API base is an absolute URL to the old backend. */
+export const canShareLink = API_BASE_URL.startsWith('/');
+
+/** Store a personalized card image + message and get back its public shareable link. */
+export async function createShare(form: FormData): Promise<{ id: string; url: string }> {
+  return api<{ id: string; url: string }>('/share', { method: 'POST', body: form }, 'Could not create a share link.');
+}
+
+/* ---- configuration ---- */
+
+let pending: Promise<AppConfig | null> | null = null;
+/** What this deployment offers. Null when there is no API to ask. */
+export const getConfig = (): Promise<AppConfig | null> => {
+  pending ??= api<AppConfig>('/config').then((c) => (c?.uploads ? c : null)).catch(() => { pending = null; return null; });
+  return pending;
+};
+
+/** `undefined` while loading. */
+export function useConfig(): AppConfig | null | undefined {
+  const [config, setConfig] = useState<AppConfig | null>();
+  useEffect(() => {
+    let live = true;
+    void getConfig().then((c) => { if (live) setConfig(c); });
+    return () => { live = false; };
+  }, []);
+  return config;
+}
+
+/* ---- waiting and retrying ---- */
+
+const pause = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, reject) => {
+  if (signal?.aborted) { reject(new DOMException('Cancelled', 'AbortError')); return; }
+  const onAbort = () => { clearTimeout(timer); reject(new DOMException('Cancelled', 'AbortError')); };
+  const timer = setTimeout(() => { signal?.removeEventListener('abort', onAbort); resolve(); }, ms);
+  signal?.addEventListener('abort', onAbort, { once: true });
+});
+export const isAbort = (e: unknown) => e instanceof DOMException && e.name === 'AbortError';
+/** Dropped connections and server hiccups are worth another try; a clear "no" is not. */
+const temporary = (e: unknown) => !isAbort(e) && (!(e instanceof ApiProblem) || e.status >= 500);
+
+async function retry<T>(work: () => Promise<T>, signal?: AbortSignal, tries = 5): Promise<T> {
+  for (let n = 1; ; n += 1) {
+    try { return await work(); } catch (e) {
+      if (!temporary(e) || n >= tries) throw e;
+      await pause(Math.min(8000, 500 * 2 ** n), signal);
+    }
+  }
+}
+
+/** POST that waits its turn: when the server is busy or starting it says when to ask again. */
+export async function postWhenFree(path: string, init: RequestInit): Promise<Response> {
+  for (let n = 1; ; n += 1) {
+    const res = await fetch(`${API_BASE_URL}${path}`, { method: 'POST', ...init });
+    const wait = Number(res.headers.get('retry-after'));
+    if (res.status !== 503 || !wait || n >= 6) return res;
+    await pause(Math.min(wait, 20) * 1000, init.signal ?? undefined);
+  }
+}
+
+/* ---- resumable uploads ---- */
+
+type Session = { id: string; partSize: number; parts: number; received?: number[]; status?: string };
+const PARALLEL = 3;
+const resumeKey = (f: File, purpose: string) => `mysms.upload.${purpose}.${f.size}.${f.lastModified}.${f.name}`;
+const remember = {
+  get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } },
+  set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* resume is optional */ } },
+  drop: (k: string) => { try { localStorage.removeItem(k); } catch { /* ignore */ } },
+};
+
+/**
+ * Upload in parts and return the upload id. If an earlier attempt with the same file was
+ * interrupted, only the missing parts are sent. Aborting removes what was uploaded.
+ */
+export async function uploadFile(file: File, purpose: 'transcribe' | 'convert', opts: { signal?: AbortSignal; keepOnAbort?: () => boolean; onProgress?: (pct: number) => void } = {}): Promise<string> {
+  const { signal, onProgress } = opts;
+  const key = resumeKey(file, purpose);
+  let session: Session | null = null;
+  const earlier = remember.get(key);
+  if (earlier) {
+    try { session = await api<Session>(`/uploads/${earlier}`, { signal }); } catch (e) { if (!(e instanceof ApiProblem)) throw e; remember.drop(key); }
+  }
+  session ??= await api<Session>('/uploads', { method: 'POST', json: { purpose, name: file.name, size: file.size }, signal }, 'The upload could not start.');
+  const { id, partSize, parts } = session;
+  remember.set(key, id);
+
+  const done = new Set(session.received ?? []);
+  const todo = Array.from({ length: parts }, (_, i) => i + 1).filter((n) => !done.has(n));
+  const report = () => onProgress?.(Math.floor((done.size / parts) * 100));
+  report();
+  const stop = new AbortController(); // one failed part ends the others
+  const abort = () => stop.abort();
+  signal?.addEventListener('abort', abort, { once: true });
+  try {
+    if (signal?.aborted) stop.abort();
+    if (session.status !== 'ready') {
+      await Promise.all(Array.from({ length: Math.min(PARALLEL, todo.length) }, async () => {
+        for (let n = todo.shift(); n !== undefined; n = todo.shift()) {
+          const part = n;
+          const body = file.slice((part - 1) * partSize, part * partSize);
+          await retry(() => api(`/uploads/${id}/parts/${part}`, { method: 'PUT', body, signal: stop.signal }, 'Part of the file did not upload.'), stop.signal);
+          done.add(part);
+          report();
+        }
+      }));
+      await retry(() => api(`/uploads/${id}/complete`, { method: 'POST', json: {}, signal: stop.signal }, 'The upload could not finish.'), stop.signal);
+    }
+    remember.drop(key); // the caller uses it once; a new attempt starts fresh
+    return id;
+  } catch (e) {
+    stop.abort();
+    if (signal?.aborted && !opts.keepOnAbort?.()) { remember.drop(key); void api(`/uploads/${id}`, { method: 'DELETE' }).catch(() => undefined); }
+    throw signal?.aborted ? new DOMException('Cancelled', 'AbortError') : e;
+  } finally { signal?.removeEventListener('abort', abort); }
+}
+
+/* ---- transcription events ---- */
+
+export type Progress = { phase: string; pct?: number };
+type Handlers<T> = { onJob?: (id: string) => void; onProgress: (p: Progress) => void; result?: T };
+
+/** Read one event stream. Returns the result, or null if it ended without one. */
+async function readEvents<T>(res: Response, on: Handlers<T>): Promise<T | null> {
+  const reader = res.body!.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return null;
+    buf += dec.decode(value, { stream: true });
+    for (let i = buf.indexOf('\n\n'); i >= 0; i = buf.indexOf('\n\n')) {
+      const raw = buf.slice(0, i); buf = buf.slice(i + 2);
+      const event = /^event:\s*(.*)$/m.exec(raw)?.[1]?.trim();
+      const line = /^data:\s?(.*)$/m.exec(raw)?.[1];
+      if (!event || !line) continue; // keep-alive comment
+      let data: unknown;
+      try { data = JSON.parse(line); } catch { continue; }
+      if (event === 'job') on.onJob?.((data as { id: string }).id);
+      else if (event === 'progress') on.onProgress(data as Progress);
+      else if (event === 'done') return data as T;
+      else if (event === 'failed') throw new ApiProblem((data as { message?: string }).message || 'Transcription failed.', 422, 'failed');
+    }
+  }
+}
+
+/** Start from a request, and keep following the job if the connection drops. */
+export async function transcribe<T>(start: { init: RequestInit } | { jobId: string }, on: Handlers<T>, signal: AbortSignal): Promise<T> {
+  let jobId = 'jobId' in start ? start.jobId : '';
+  const handlers = { ...on, onJob: (id: string) => { jobId = id; on.onJob?.(id); } };
+  if ('init' in start) {
+    const res = await fetch(`${API_BASE_URL}/media/transcribe`, { method: 'POST', ...start.init, signal });
+    if (!res.ok || !res.body) throw await problem(res, 'Transcription service not available.');
+    try {
+      const result = await readEvents(res, handlers);
+      if (result) return result;
+    } catch (e) { if (!jobId || !temporary(e)) throw e; }
+    if (!jobId) throw new Error('The connection was lost before the transcript was ready.');
+  }
+  for (let failures = 0; ;) {
+    try {
+      const res = await fetch(`${API_BASE_URL}/jobs/${jobId}/events`, { signal });
+      if (!res.ok || !res.body) throw await problem(res, 'This transcription is no longer available.');
+      const result = await readEvents(res, { ...handlers, onProgress: (p) => { failures = 0; on.onProgress(p); } });
+      if (result) return result;
+    } catch (e) {
+      failures += 1;
+      if (!temporary(e) || failures > 8) throw e;
+    }
+    await pause(Math.min(10_000, 1000 * 2 ** failures), signal);
+  }
+}
+export const cancelJob = (id: string) => api(`/jobs/${id}`, { method: 'DELETE' });
+
+/* ---- server conversion ---- */
+
+export async function convertOnServer(file: File, options: { format: string; quality: string; width?: string }): Promise<Blob> {
+  const config = await getConfig();
+  const max = config?.uploads.maxConvertBytes;
+  if (max && file.size > max) throw new Error(`files can be up to ${Math.round(max / 1024 / 1024)} MB.`);
+  let init: RequestInit;
+  try {
+    if (config?.uploads.sessions && file.size > (config.uploads.directMaxBytes ?? 0)) {
+      const uploadId = await uploadFile(file, 'convert');
+      init = { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ uploadId, ...options }) };
+    } else {
+      const body = new FormData();
+      body.append('file', file);
+      for (const [k, v] of Object.entries(options)) if (v) body.append(k, v);
+      init = { body };
+    }
+    const res = await postWhenFree('/convert-to-image', init);
+    if (!res.ok) throw await problem(res, 'conversion failed.');
+    return await res.blob();
+  } catch (e) {
+    if (e instanceof ApiProblem) throw e;
+    throw new Error(import.meta.env.DEV && !config?.hosted ? 'the conversion server isn’t reachable. Start the backend (npm start in backend/).' : 'the conversion service isn’t reachable. Check your connection and try again.');
+  }
+}

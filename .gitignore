@@ -27,3 +27,20 @@ build
 *.njsproj
 *.sln
 *.sw?
+
+# Cloudflare: generated output, local state and secrets
+.cloudflare/
+.wrangler/
+.dev.vars*
+!.dev.vars.example
+.env.*.local
+
+# Test output
+test-results/
+playwright-report/
+
+# Deployment secrets
+.secrets.*
+
+# Local copies of earlier edits
+.local-backup/
