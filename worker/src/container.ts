@@ -5,6 +5,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { ApiError, int, log } from './http.ts';
 import { dispatchNext, finish, heartbeat, requeue, type Job } from './jobs.ts';
+import { freeLimits } from './plan.ts';
 import type { Upload } from './uploads.ts';
 
 const PORT = 8080;
@@ -35,12 +36,13 @@ export class MediaContainer extends DurableObject<Env> {
   /** Take over a claimed job. Throws `busy` or `start` errors so the queue can try later. */
   async startJob(job: Job, upload: Upload | null): Promise<'started' | 'busy' | 'missing' | { failed: string }> {
     await this.ensure();
+    const cap: Record<string, string> = job.free ? { 'x-max-seconds': String(freeLimits(this.env).seconds) } : {};
     let init: RequestInit;
     if (upload) {
       const object = await this.env.FILES.get(upload.r2_key);
       if (!object) return 'missing';
-      init = { method: 'POST', body: object.body, headers: { 'content-type': 'application/octet-stream', 'x-source-size': String(object.size) } };
-    } else init = { method: 'POST', body: JSON.stringify({ url: job.source_url }), headers: { 'content-type': 'application/json' } };
+      init = { method: 'POST', body: object.body, headers: { 'content-type': 'application/octet-stream', 'x-source-size': String(object.size), ...cap } };
+    } else init = { method: 'POST', body: JSON.stringify({ url: job.source_url }), headers: { 'content-type': 'application/json', ...cap } };
     // Large files take a while to copy in; keep the claim alive meanwhile.
     const alive = setInterval(() => { void heartbeat(this.env, job.id, job.runner!, job.attempts, { phase: 'extract' }); }, 20_000);
     let response: Response;

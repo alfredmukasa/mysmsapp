@@ -41,6 +41,9 @@ export const int = (value: string | undefined, fallback: number) => {
   return Number.isFinite(n) && value !== '' && n >= 0 ? Math.floor(n) : fallback;
 };
 
+/** Signs sessions and email links. On this machine a fixed one will do. */
+export const secretOf = (env: Env) => env.AUTH_SECRET || (env.ENVIRONMENT === 'local' ? 'only-for-this-machine-never-deployed-0123456789' : '');
+
 export async function sha256(text: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');

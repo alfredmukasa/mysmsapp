@@ -38,6 +38,13 @@ export default defineConfig(({ mode }) => {
   if (!['on', 'off'].includes(mediaSetting)) throw new Error(`MEDIA_CONTAINER must be "on" or "off", not "${mediaSetting}".`);
   const withContainer = mediaSetting === 'on';
 
+  // Accounts need a sender address on a domain that Cloudflare Email Service may send from.
+  const mailFrom = setting('MAIL_FROM');
+  const on = (key: string) => setting(key) === 'on';
+  // Secret values are typed in by the owner (docs/CLOUDFLARE.md) and never pass through this file.
+  // A feature that is off gets an empty value, so nothing asks for a secret it does not need.
+  const secret = (key: string, needed: boolean) => (needed && !local ? bindings.secret() : bindings.text(local ? setting(key) : ''));
+
   const media = defineContainer({
     name: name('media'),
     schedulingPolicy: 'durable-object',
@@ -62,22 +69,37 @@ export default defineConfig(({ mode }) => {
         ENVIRONMENT: bindings.text(environment as string),
         // This app's own address, e.g. https://app.example.com. Links back to it are refused.
         PUBLIC_ORIGIN: bindings.text(setting('PUBLIC_ORIGIN')),
-        // Cloudflare Access. Until both are set, protected features stay switched off.
-        ACCESS_TEAM_DOMAIN: bindings.text(setting('ACCESS_TEAM_DOMAIN')),
-        ACCESS_AUD: bindings.text(setting('ACCESS_AUD')),
+        // Accounts. Until MAIL_FROM is set, sign-in and every tool that needs it stay switched off.
+        MAIL_FROM: bindings.text(mailFrom),
+        AUTH_SECRET: secret('AUTH_SECRET', Boolean(mailFrom)),
+        ...(mailFrom || local ? { EMAIL: bindings.sendEmail(mailFrom ? { allowedSenderAddresses: [mailFrom] } : {}) } : {}),
+        MAIL_SITE_DAILY: bindings.text(setting('MAIL_SITE_DAILY', '1000')),
+        GOOGLE_CLIENT_ID: secret('GOOGLE_CLIENT_ID', on('GOOGLE_SIGN_IN')),
+        GOOGLE_CLIENT_SECRET: secret('GOOGLE_CLIENT_SECRET', on('GOOGLE_SIGN_IN')),
+        FACEBOOK_CLIENT_ID: secret('FACEBOOK_CLIENT_ID', on('FACEBOOK_SIGN_IN')),
+        FACEBOOK_CLIENT_SECRET: secret('FACEBOOK_CLIENT_SECRET', on('FACEBOOK_SIGN_IN')),
+        // Payments. Until this is on, the free try works and the plan cannot be bought.
+        STRIPE_SECRET_KEY: secret('STRIPE_SECRET_KEY', on('PAYMENTS')),
+        STRIPE_WEBHOOK_SECRET: secret('STRIPE_WEBHOOK_SECRET', on('PAYMENTS')),
         ADMIN_EMAILS: bindings.text(setting('ADMIN_EMAILS')),
         // Processing controls
         JOBS_USER_DAILY: bindings.text(setting('JOBS_USER_DAILY', '20')),
         MEDIA_USER_DAILY: bindings.text(setting('MEDIA_USER_DAILY', '200')),
         CONVERT_USER_DAILY: bindings.text(setting('CONVERT_USER_DAILY', '100')),
+        // The free try: size of a file, length of a recording, and how many tries the whole site gives away in a day.
+        FREE_MAX_MB: bindings.text(setting('FREE_MAX_MB', '25')),
+        FREE_MAX_SECONDS: bindings.text(setting('FREE_MAX_SECONDS', '300')),
+        FREE_LINKS_DAILY: bindings.text(setting('FREE_LINKS_DAILY', '5')),
+        FREE_SITE_DAILY: bindings.text(setting('FREE_SITE_DAILY', '200')),
         MAX_TRANSCRIBE_MB: bindings.text(setting('MAX_TRANSCRIBE_MB', '1024')),
         MAX_CONVERT_MB: bindings.text(setting('MAX_CONVERT_MB', '100')),
         // Shared messages a day, everyone together. Each can hold a 1 MB picture for a day.
         SHARE_SITE_DAILY: bindings.text(setting('SHARE_SITE_DAILY', '2000')),
         CONTAINER_SLOTS: bindings.text(setting('CONTAINER_SLOTS', local ? '1' : '2')),
         CONTAINER_SIZE: bindings.text(setting('CONTAINER_SIZE', 'standard-2')),
-        // Local only: a fixture video host for tests.
+        // Local only: a fixture video host, and pretend mail and payment services, for tests.
         EGRESS_FIXTURE_ORIGIN: bindings.text(local ? setting('EGRESS_FIXTURE_ORIGIN') : ''),
+        LOCAL_SERVICES: bindings.text(local ? setting('LOCAL_SERVICES') : ''),
         // scripts/deploy.mjs looks the real id up by name and passes it in.
         DB: bindings.d1({ name: name('db'), ...(databaseId ? { id: databaseId } : {}) }),
         FILES: bindings.r2({ name: name('files') }),

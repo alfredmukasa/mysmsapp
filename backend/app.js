@@ -214,7 +214,7 @@ internal.post('/jobs/:id', guardBins, async (req, res) => {
     if (!/^[\w-]{8,64}$/.test(req.params.id)) return res.status(400).json({ message: 'Bad job id.' });
     if (jobs.get(req.params.id)) { req.resume(); return res.status(202).json(jobs.get(req.params.id)); }
     const source = req.is('application/json') ? { url: parsePublicUrl(req.body.url).href } : await saveBody(req, MAX_UPLOAD);
-    try { return res.status(202).json(jobs.start(req.params.id, source)); } catch (e) { if (source.dir) media.rmrf(source.dir); throw e; }
+    try { return res.status(202).json(jobs.start(req.params.id, source, Number(req.get('x-max-seconds')) || undefined)); } catch (e) { if (source.dir) media.rmrf(source.dir); throw e; }
   } catch (e) { return sendError(res, e, 500, 'Could not start the job.'); }
 });
 internal.get('/jobs/:id', (req, res) => {

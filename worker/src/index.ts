@@ -1,9 +1,12 @@
-import { accessConfigured, currentUser, login, logout, requireUser, type User } from './auth.ts';
-import { ApiError, countUse, errorResponse, int, json, log, readJson, returnUse, str } from './http.ts';
+import { accountView } from './account.ts';
+import { accountsReady, authFor, authRoutes, currentUser, providers, requireUser, type User } from './auth.ts';
+import { checkout, paymentsReady, portal, refresh, webhook } from './billing.ts';
+import { ApiError, DAY_MS, countUse, errorResponse, int, json, log, readJson, returnUse, sha256, str } from './http.ts';
 import { checkRemoteUrl } from './egress.ts';
 import { secure } from './headers.ts';
 import { cancelJob, claim, createJob, dispatchNext, jobEvents, jobResult, jobView, latestJob, loadJob, ownedJob, requeue, finish } from './jobs.ts';
 import { cancelUpload, completeUpload, createUpload, deleteUpload, getUpload, limits, ownedUpload, putPart, type Upload } from './uploads.ts';
+import { PLAN, freeLimits, giveBack, spend, standing } from './plan.ts';
 import { createShare, shareCard, sharePage } from './share.ts';
 import { sweep } from './sweep.ts';
 
@@ -12,6 +15,8 @@ export { EgressGuard } from './egress.ts';
 
 /** Files up to this size may be posted directly; the edge refuses bodies over 100 MB. */
 const DIRECT_MAX = 90 * 1024 * 1024;
+/** What a form adds around a file, generously. */
+const FORM_EXTRA = 64 * 1024;
 
 const runnerName = (n: number) => `media-${n}`;
 const runner = (ctx: ExecutionContext, name: string) => ctx.exports.MediaContainer.getByName(name);
@@ -41,22 +46,35 @@ async function toContainer(request: Request, env: Env, ctx: ExecutionContext, us
 }
 
 async function config(request: Request, env: Env): Promise<Response> {
+  const signIn = accountsReady(request, env);
   const user = await currentUser(request, env);
-  const signIn = accessConfigured(request, env);
+  const now = user ? await standing(env, user) : null;
   const max = limits(env);
-  return json({
+  const free = freeLimits(env);
+  const cap = (bytes: number) => (now?.paid ? bytes : Math.min(bytes, free.bytes));
+  const response = json({
     hosted: true,
     signIn,
-    user: user ? { email: user.email, admin: user.admin } : null,
-    uploads: { sessions: true, directMaxBytes: DIRECT_MAX, maxTranscribeBytes: max.transcribe, maxConvertBytes: max.convert },
+    providers: signIn ? providers(env) : { google: false, facebook: false },
+    user: user && now ? { email: user.email, name: user.name, admin: user.admin, ...now } : null,
+    plan: { cents: PLAN.cents, onSale: paymentsReady(env), freeBytes: free.bytes, freeSeconds: free.seconds },
+    uploads: { sessions: true, directMaxBytes: DIRECT_MAX, maxTranscribeBytes: cap(max.transcribe), maxConvertBytes: cap(max.convert) },
   });
+  // The page asks for this whenever it opens, which is when a session in use is extended.
+  if (user) {
+    const { headers } = await authFor(request, env).api.getSession({ headers: request.headers, returnHeaders: true });
+    for (const cookie of headers.getSetCookie()) response.headers.append('Set-Cookie', cookie);
+  }
+  return response;
 }
 
 async function convert(request: Request, env: Env, ctx: ExecutionContext, user: User): Promise<Response> {
   const direct = /^multipart\/form-data\b/i.test(request.headers.get('content-type') ?? '');
   if (direct) {
-    if (Number(request.headers.get('content-length')) > DIRECT_MAX + 1024 * 1024) throw new ApiError(413, 'Send files this large as an upload session.', 'use_upload');
-    return counted(env, user, 'convert', int(env.CONVERT_USER_DAILY, 100), () => toContainer(request, env, ctx, user, '/api/convert-to-image'));
+    const size = Number(request.headers.get('content-length') ?? NaN);
+    if (!Number.isFinite(size)) throw new ApiError(411, 'Say how large the file is.', 'no_length');
+    if (size > DIRECT_MAX + FORM_EXTRA) throw new ApiError(413, 'Send files this large as an upload session.', 'use_upload');
+    return counted(request, env, user, 'convert', int(env.CONVERT_USER_DAILY, 100), Math.max(0, size - FORM_EXTRA), () => toContainer(request, env, ctx, user, '/api/convert-to-image'));
   }
   const input = await readJson(request);
   const upload = await ownedUpload(env, user, str(input.uploadId), 'ready');
@@ -64,35 +82,53 @@ async function convert(request: Request, env: Env, ctx: ExecutionContext, user: 
   const object = await env.FILES.get(upload.r2_key);
   if (!object) throw new ApiError(410, 'This upload has expired. Start again.', 'expired');
   const query = new URLSearchParams({ name: upload.file_name, format: String(input.format ?? 'jpg'), quality: String(input.quality ?? ''), width: String(input.width ?? '') });
-  const response = await counted(env, user, 'convert', int(env.CONVERT_USER_DAILY, 100), () => toContainer(request, env, ctx, user, `/internal/convert?${query}`, object.body, { 'content-type': 'application/octet-stream', 'x-source-size': String(object.size) }));
+  const response = await counted(request, env, user, 'convert', int(env.CONVERT_USER_DAILY, 100), object.size, () => toContainer(request, env, ctx, user, `/internal/convert?${query}`, object.body, { 'content-type': 'application/octet-stream', 'x-source-size': String(object.size) }));
   if (response.status < 500 && response.status !== 429) ctx.waitUntil(deleteUpload(env, upload)); // done with it, or it can never work
   return response;
 }
 
-/** Count a use, run it, and give the use back if the container was too busy to take it. */
-async function counted(env: Env, user: User, kind: string, limit: number, work: () => Promise<Response>): Promise<Response> {
+/**
+ * Count a use against the plan (or as the free try) and the daily limit, then run it. The daily use
+ * is given back if the container was too busy to take it, and the free try if nothing came of it.
+ */
+async function counted(request: Request, env: Env, user: User, kind: string, limit: number, bytes: number, work: () => Promise<Response>): Promise<Response> {
+  const useId = crypto.randomUUID();
   await countUse(env, user.id, kind, limit);
-  const response = await work();
+  await spend(request, env, user, useId, bytes);
+  let response: Response | null = null;
+  try { response = await work(); } finally { if (!response?.ok) await giveBack(env, useId); }
   if (response.status === 503) await returnUse(env, user.id, kind);
   return response;
+}
+
+const linkKey = async (url: string) => `link:${(await sha256(url)).slice(0, 32)}`;
+/** Without a plan, only a video that was looked up here can be played: the player is not a free relay for any address. */
+async function knownLink(env: Env, user: User, url: string): Promise<void> {
+  const yesterday = new Date(Date.now() - DAY_MS).toISOString().slice(0, 10);
+  if ((await standing(env, user)).paid || await env.DB.prepare('SELECT 1 FROM usage_daily WHERE user_id = ? AND kind = ? AND day >= ?').bind(user.id, await linkKey(url), yesterday).first()) return;
+  throw new ApiError(402, 'Look the video up first.', 'plan_needed');
 }
 
 async function media(request: Request, env: Env, ctx: ExecutionContext, user: User, action: string): Promise<Response> {
   if (action === 'stream') {
     const query = new URL(request.url).searchParams;
-    const q = new URLSearchParams({ url: checkRemoteUrl(query.get('url') ?? ''), q: query.get('q') ?? 'best' });
-    return toContainer(request, env, ctx, user, `/api/media/stream?${q}`, null);
+    const url = checkRemoteUrl(query.get('url') ?? '');
+    await knownLink(env, user, url);
+    return toContainer(request, env, ctx, user, `/api/media/stream?${new URLSearchParams({ url, q: query.get('q') ?? 'best' })}`, null);
   }
   const input = await readJson(request);
-  const body = JSON.stringify({ url: checkRemoteUrl(str(input.url)), quality: str(input.quality) || undefined, title: str(input.title) || undefined });
-  return counted(env, user, 'media', int(env.MEDIA_USER_DAILY, 200), () => toContainer(request, env, ctx, user, `/api/media/${action}`, body));
-}
-
-async function transcribe(request: Request, env: Env, ctx: ExecutionContext, user: User): Promise<Response> {
-  if (!/^multipart\/form-data\b/i.test(request.headers.get('content-type') ?? '')) return jobEvents(env, (await createJob(request, env, user)).id, request.signal);
-  // Small files may still be posted directly and are transcribed while the client waits.
-  if (Number(request.headers.get('content-length')) > DIRECT_MAX + 1024 * 1024) throw new ApiError(413, 'Send files this large as an upload session.', 'use_upload');
-  return counted(env, user, 'transcribe', int(env.JOBS_USER_DAILY, 20), () => toContainer(request, env, ctx, user, '/api/media/transcribe'));
+  const url = checkRemoteUrl(str(input.url));
+  const body = JSON.stringify({ url, quality: str(input.quality) || undefined, title: str(input.title) || undefined });
+  const go = () => toContainer(request, env, ctx, user, `/api/media/${action}`, body);
+  const limit = int(env.MEDIA_USER_DAILY, 200);
+  if (action === 'download') return counted(request, env, user, 'media', limit, 0, go);
+  // Looking a link up is not the free try, but without a plan there are only a few a day.
+  const { paid } = await standing(env, user);
+  await countUse(env, user.id, 'media', paid ? limit : Math.min(limit, int(env.FREE_LINKS_DAILY, 5)), paid ? undefined : 'You can look up a few links a day without the monthly plan. Try again tomorrow.');
+  const response = await go();
+  if (response.status === 503) await returnUse(env, user.id, 'media');
+  if (response.ok && !paid) await countUse(env, user.id, await linkKey(url), 1_000_000);
+  return response;
 }
 
 type Handler = (c: { request: Request; env: Env; ctx: ExecutionContext; user: User; p: string[] }) => Promise<Response> | Response;
@@ -109,11 +145,15 @@ const routes: Array<[string, RegExp, Handler]> = [
   ['GET', new RegExp(`^/api/jobs/${ID}/events$`), async ({ request, env, user, p }) => jobEvents(env, (await ownedJob(env, user, p[0])).id, request.signal)],
   ['GET', new RegExp(`^/api/jobs/${ID}/result$`), ({ env, user, p }) => jobResult(env, user, p[0])],
   ['DELETE', new RegExp(`^/api/jobs/${ID}$`), ({ env, ctx, user, p }) => cancelJob(env, user, p[0], (name, id) => runner(ctx, name).cancelJob(id))],
-  ['POST', /^\/api\/media\/transcribe$/, ({ request, env, ctx, user }) => transcribe(request, env, ctx, user)],
+  ['POST', /^\/api\/media\/transcribe$/, async ({ request, env, user }) => jobEvents(env, (await createJob(request, env, user)).id, request.signal)],
   ['POST', /^\/api\/media\/(info|download)$/, ({ request, env, ctx, user, p }) => media(request, env, ctx, user, p[0])],
   ['GET', /^\/api\/media\/(stream)$/, ({ request, env, ctx, user, p }) => media(request, env, ctx, user, p[0])],
   ['GET', /^\/api\/convert\/capabilities$/, ({ request, env, ctx, user }) => toContainer(request, env, ctx, user, '/api/convert/capabilities')],
   ['POST', /^\/api\/convert-to-image$/, ({ request, env, ctx, user }) => convert(request, env, ctx, user)],
+  ['GET', /^\/api\/account$/, ({ env, user }) => accountView(env, user)],
+  ['POST', /^\/api\/billing\/checkout$/, ({ request, env, user }) => checkout(env, user, new URL(request.url).origin)],
+  ['POST', /^\/api\/billing\/portal$/, ({ request, env, user }) => portal(env, user, new URL(request.url).origin)],
+  ['POST', /^\/api\/billing\/refresh$/, ({ env, user }) => refresh(env, user)],
   ['GET', /^\/api\/health\/container$/, ({ request, env, ctx, user }) => {
     if (!user.admin) throw new ApiError(403, 'Only an administrator can see this.', 'admin_only');
     return toContainer(request, env, ctx, user, '/readyz');
@@ -128,8 +168,8 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     return json({ ok: true });
   }
   if (at === 'GET /api/config') return config(request, env);
-  if (at === 'GET /api/auth/login') return login(request, env);
-  if (at === 'GET /api/auth/logout') return logout(request, env);
+  if (pathname.startsWith('/api/auth/')) return authRoutes(request, env, pathname.slice('/api/auth'.length));
+  if (at === 'POST /api/billing/webhook') return webhook(request, env);
 
   // Public shared messages. Creating one is same-origin only; the links are public.
   if (at === 'POST /api/share') return createShare(request, env);
