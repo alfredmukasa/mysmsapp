@@ -11,7 +11,9 @@ import {
 } from 'react-icons/si';
 import { jsPDF } from 'jspdf';
 import { API_BASE_URL } from '../apiConfig';
-import { ApiProblem, cancelJob, getConfig, postWhenFree, temporary, transcribe, uploadFile, useConfig, type Progress } from '../api/client';
+import { Link } from 'react-router-dom';
+import { withNext } from '../workspace/account';
+import { ApiProblem, cancelJob, getConfig, needsAccount, postWhenFree, problem, temporary, transcribe, uploadFile, useConfig, type Progress } from '../api/client';
 import { clock as fmt } from '../workspace/clock';
 import { WorkCard, type Work } from '../workspace/WorkCard';
 import { saveSession, loadSession, clearSession, saveLocal, loadLocal, clearLocal, onSessionReset } from '../workspace/session';
@@ -211,13 +213,13 @@ const VideoDownload = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url: link }),
       });
+      if (!res.ok) throw await problem(res, 'Could not read that link.');
       const data = await res.json();
-      if (!res.ok) throw new Error(data.message || 'Could not read that link.');
       setInfo(data);
       setQuality(data.qualities?.[0]?.id ?? 'best');
       setShowPicker(false);
     } catch (e) {
-      setNotice(netMsg(e, 'Could not read that link.'));
+      if (!needsAccount(e)) setNotice(netMsg(e, 'Could not read that link.'));
     } finally {
       setProbing(false);
     }
@@ -266,8 +268,7 @@ const VideoDownload = () => {
         body: JSON.stringify({ url: url.trim(), quality, title: info.title }),
       });
       if (!res.ok || !res.body) {
-        const j = await res.json().catch(() => ({}));
-        throw new Error(j.message || 'Download failed.');
+        throw await problem(res, 'Download failed.');
       }
       const size = Number(res.headers.get('content-length')) || 0;
       const reader = res.body.getReader();
@@ -561,6 +562,9 @@ const VideoDownload = () => {
 
       {config?.hosted && config.signIn === false && (
         <p className="ws-notice is-info" role="note">Links, downloads and transcripts aren’t switched on yet. You can still open a video from your device and play it here.</p>
+      )}
+      {config?.signIn && !config.user && (
+        <p className="ws-notice is-info" role="note"><Link to={withNext('/signin', '/video-downloader')}>Sign in</Link> to open links, download and transcribe. Your first one is free.</p>
       )}
       {notice && <p className="ws-notice" role="status">{notice}</p>}
 

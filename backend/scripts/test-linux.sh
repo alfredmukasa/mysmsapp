@@ -12,7 +12,7 @@ logs="$(mktemp -d)"
 part() { "${run[@]}" -m "$1" "$IMAGE" node --test --test-reporter=spec "${@:3}" >"$logs/$2" 2>&1; }
 part 1800m transcribe test/transcribe.test.js & a=$!
 part 700m media test/media.test.js & b=$!
-part 1000m convert test/convert.test.js test/egress.test.js & c=$!
+part 1000m convert test/convert.test.js test/egress.test.js test/archive.test.js test/proc.test.js & c=$!
 status=0
 for pid in "$a" "$b" "$c"; do wait "$pid" || status=1; done
 cat "$logs"/*

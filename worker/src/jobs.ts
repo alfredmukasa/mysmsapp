@@ -12,10 +12,11 @@ import type { User } from './auth.ts';
 import { ApiError, DAY_MS, countUse, int, json, log, readJson, str } from './http.ts';
 import { deleteUpload, ownedUpload, type Upload } from './uploads.ts';
 import { checkRemoteUrl } from './egress.ts';
+import { giveBack, spend } from './plan.ts';
 
 export type Job = {
   id: string; user_id: string; source_url: string | null; upload_id: string | null; status: string; progress: string; attempts: number;
-  runner: string | null; lease_until: number; result_key: string | null; error: string | null; created_at: number; updated_at: number; expires_at: number;
+  runner: string | null; lease_until: number; result_key: string | null; error: string | null; created_at: number; updated_at: number; expires_at: number; free: number;
 };
 
 export const LEASE_MS = 90_000;
@@ -38,17 +39,19 @@ export async function createJob(request: Request, env: Env, user: User): Promise
   const input = await readJson(request);
   const uploadId = str(input.uploadId);
   const url = uploadId ? null : checkRemoteUrl(str(input.url));
-  if (uploadId && (await ownedUpload(env, user, uploadId, 'ready')).purpose !== 'transcribe') throw new ApiError(400, 'That upload is for something else.', 'bad_purpose');
+  const upload = uploadId ? await ownedUpload(env, user, uploadId, 'ready') : null;
+  if (upload && upload.purpose !== 'transcribe') throw new ApiError(400, 'That upload is for something else.', 'bad_purpose');
   await countUse(env, user.id, 'transcribe', int(env.JOBS_USER_DAILY, 20));
   const id = crypto.randomUUID();
+  const free = await spend(request, env, user, id, upload?.size);
   const now = Date.now();
   const made = await env.DB.prepare(
-    `INSERT INTO jobs (id, user_id, source_url, upload_id, status, created_at, updated_at, expires_at)
-     SELECT ?1, ?2, ?3, ?4, 'queued', ?5, ?5, ?6
+    `INSERT INTO jobs (id, user_id, source_url, upload_id, status, created_at, updated_at, expires_at, free)
+     SELECT ?1, ?2, ?3, ?4, 'queued', ?5, ?5, ?6, ?8
      WHERE (SELECT COUNT(*) FROM jobs WHERE user_id = ?2 AND status IN ${ACTIVE}) < ?7
        AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM jobs WHERE upload_id = ?4 AND status IN ${ACTIVE}))`,
-  ).bind(id, user.id, url, uploadId || null, now, now + KEEP_MS, MAX_ACTIVE).run();
-  if (!made.meta.changes) throw new ApiError(429, 'Wait for your current transcription to finish.', 'busy');
+  ).bind(id, user.id, url, uploadId || null, now, now + KEEP_MS, MAX_ACTIVE, free ? 1 : 0).run();
+  if (!made.meta.changes) { await giveBack(env, id); throw new ApiError(429, 'Wait for your current transcription to finish.', 'busy'); }
   // If this send is lost, the scheduled sweep queues the job again.
   try { await env.JOBS.send({ jobId: id }); } catch { log('job.enqueue_failed', { id }); }
   return (await loadJob(env, id))!;
@@ -79,6 +82,7 @@ export async function finish(env: Env, id: string, attempt: number, status: 'don
   if (!r.meta.changes) return false;
   log('job.finished', { id, status, attempt });
   if (status === 'done') await dropParts(env, id); // the stored result has everything; a failed job keeps what it managed
+  else await giveBack(env, id);
   await dropSource(env, id);
   return true;
 }
@@ -110,6 +114,7 @@ export async function cancelJob(env: Env, user: User, id: string, stop: (runner:
   const r = await env.DB.prepare(`UPDATE jobs SET status = 'cancelled', source_url = NULL, updated_at = ? WHERE id = ? AND status IN ${ACTIVE}`).bind(Date.now(), id).run();
   if (r.meta.changes) {
     log('job.cancelled', { id });
+    if (job.status === 'queued') await giveBack(env, id); // it never ran
     if (job.runner) { try { await stop(job.runner, id); } catch { /* its next heartbeat sees the cancellation */ } }
     await dropSource(env, id);
     await dropParts(env, id);

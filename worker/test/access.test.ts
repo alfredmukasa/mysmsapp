@@ -1,13 +1,12 @@
-import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from 'jose';
 import { describe, expect, it } from 'vitest';
-import { verifyAccessToken } from '../src/auth.ts';
 import { allowedDestination } from '../src/egress.ts';
-import { body, setup } from './helpers.ts';
+import { body, person, setup, signCookieValue } from './helpers.ts';
 
 const PROTECTED: Array<[string, string]> = [
   ['POST', '/api/uploads'], ['GET', '/api/jobs'],
   ['POST', '/api/media/info'], ['GET', '/api/media/stream?url=https://example.com/a.mp4'], ['POST', '/api/media/download'],
-  ['POST', '/api/media/transcribe'], ['GET', '/api/convert/capabilities'], ['POST', '/api/convert-to-image'], ['GET', '/api/health/container'],
+  ['POST', '/api/media/transcribe'], ['GET', '/api/account'], ['POST', '/api/billing/checkout'], ['POST', '/api/billing/portal'], ['POST', '/api/billing/refresh'],
+  ['GET', '/api/convert/capabilities'], ['POST', '/api/convert-to-image'], ['GET', '/api/health/container'],
 ];
 
 describe('routing', () => {
@@ -37,23 +36,41 @@ describe('identity', () => {
     expect(runner.fetch).not.toHaveBeenCalled();
   });
 
-  it('refuses other hostnames, forged cookies and forged headers', async () => {
-    const { call } = setup();
-    // The local cookie means nothing away from localhost.
-    const other = { origin: 'https://mysmsapp-other.example.workers.dev' };
-    expect((await call('/api/jobs', other)).status).toBe(503);
-    const configured = setup({ ENVIRONMENT: 'staging', ACCESS_TEAM_DOMAIN: 'team.cloudflareaccess.com', ACCESS_AUD: 'aud' });
-    for (const origin of ['http://localhost', 'https://app.example.com']) {
-      expect((await configured.call('/api/jobs', { origin })).status).toBe(401);
-      expect((await configured.call('/api/jobs', { origin, headers: { 'cf-access-jwt-assertion': 'a.b.c', 'cf-access-authenticated-user-email': 'admin@example.test' } })).status).toBe(401);
+  it('refuses other addresses, forged cookies and forged headers', async () => {
+    const { call, env } = setup();
+    // Accounts only exist on the one address they were set up for.
+    expect((await call('/api/jobs', { origin: 'https://mysmsapp-other.example.workers.dev' })).status).toBe(503);
+    const live = setup({ ENVIRONMENT: 'production', PUBLIC_ORIGIN: 'https://app.example.com', AUTH_SECRET: 'q'.repeat(40), MAIL_FROM: 'app@example.com' });
+    const { id } = await person(live.env, 'victim@example.test');
+    const token = (await env.DB.prepare('SELECT token FROM session WHERE userId = ?').bind(id).first<{ token: string }>())!.token;
+    const forged = [
+      'mysms_local_user=admin%40example.test', `__Secure-mysms.session_token=${token}`, `__Secure-mysms.session_token=${token}.${btoa('x'.repeat(32))}`,
+      `__Secure-mysms.session_token=${await signCookieValue(token, 'only-for-this-machine-never-deployed-0123456789')}`, // the key in this public repository
+      `__Secure-mysms.session_token=${await signCookieValue(crypto.randomUUID(), 'q'.repeat(40))}`,
+    ];
+    for (const cookie of forged) expect((await live.call('/api/jobs', { origin: 'https://app.example.com', user: null, headers: { cookie } })).status, cookie).toBe(401);
+    for (const [name, value] of [['authorization', `Bearer ${token}`], ['cf-access-jwt-assertion', 'a.b.c'], ['x-user-id', id]]) expect((await live.call('/api/jobs', { origin: 'https://app.example.com', user: null, headers: { [name]: value } })).status, name).toBe(401);
+    // The same check lets the real cookie in, so the refusals above mean something.
+    const cookie = `__Secure-mysms.session_token=${await signCookieValue(token, 'q'.repeat(40))}`;
+    expect((await live.call('/api/jobs', { origin: 'https://app.example.com', user: null, headers: { cookie } })).status).toBe(200);
+  });
+
+  it('stays closed until accounts are fully set up', async () => {
+    const complete = { ENVIRONMENT: 'production', PUBLIC_ORIGIN: 'https://app.example.com', AUTH_SECRET: 'q'.repeat(40), MAIL_FROM: 'app@example.com' };
+    for (const missing of [{ AUTH_SECRET: '' }, { AUTH_SECRET: 'short' }, { MAIL_FROM: '' }, { PUBLIC_ORIGIN: '' }, { PUBLIC_ORIGIN: 'http://app.example.com' }]) {
+      const { call } = setup({ ...complete, ...missing });
+      for (const [method, path] of PROTECTED) expect((await call(path, { method, origin: 'https://app.example.com' })).status, path).toBe(503);
+      expect(await body(call('/api/config', { origin: 'https://app.example.com' }))).toMatchObject({ signIn: false, user: null });
+      expect((await call('/api/auth/sign-in/email', { method: 'POST', origin: 'https://app.example.com', user: null })).status).toBe(503);
     }
   });
 
-  it('stays closed when Access is not configured', async () => {
-    const { call } = setup({ ENVIRONMENT: 'production' });
-    for (const [method, path] of PROTECTED) expect((await call(path, { method, origin: 'https://app.example.com' })).status, path).toBe(503);
-    const config = await body(call('/api/config', { origin: 'https://app.example.com' }));
-    expect(config).toMatchObject({ signIn: false, user: null });
+  it('does not count somebody whose email address is not confirmed', async () => {
+    const { call, who } = setup();
+    await who('new@example.test', { confirmed: false });
+    expect((await call('/api/jobs', { user: 'new@example.test' })).status).toBe(401);
+    await who('admin@example.test', { confirmed: false });
+    expect((await call('/api/health/container', { user: 'admin@example.test' })).status).toBe(401);
   });
 
   it('refuses requests sent by other sites', async () => {
@@ -61,28 +78,6 @@ describe('identity', () => {
     expect((await post('/api/uploads', {}, { headers: { origin: 'https://evil.example' } })).status).toBe(403);
     expect((await post('/api/uploads', {}, { headers: { 'sec-fetch-site': 'cross-site' } })).status).toBe(403);
     expect((await call('/api/media/stream?url=https://example.com/a.mp4', { headers: { 'sec-fetch-site': 'same-site' } })).status).toBe(403);
-  });
-
-  it('accepts only correctly signed Access tokens for this application', async () => {
-    const { env } = setup({ ACCESS_TEAM_DOMAIN: 'team.cloudflareaccess.com', ACCESS_AUD: 'aud' });
-    const good = await generateKeyPair('RS256');
-    const bad = await generateKeyPair('RS256');
-    const keys = createLocalJWKSet({ keys: [{ ...(await exportJWK(good.publicKey)), kid: 'k', alg: 'RS256' }] });
-    const token = (o: { key?: CryptoKey; aud?: string; iss?: string; exp?: string; sub?: string; email?: string } = {}) => {
-      const t = new SignJWT({ email: o.email ?? 'admin@example.test' }).setProtectedHeader({ alg: 'RS256', kid: 'k' }).setIssuer(o.iss ?? 'https://team.cloudflareaccess.com').setAudience(o.aud ?? 'aud').setIssuedAt().setExpirationTime(o.exp ?? '5m');
-      if (o.sub !== '') t.setSubject(o.sub ?? 'user-1');
-      return t.sign(o.key ?? good.privateKey);
-    };
-    expect(await verifyAccessToken(await token(), env, keys)).toEqual({ id: 'user-1', email: 'admin@example.test', admin: true });
-    expect(await verifyAccessToken(await token({ email: 'ana@example.test' }), env, keys)).toMatchObject({ admin: false });
-    for (const o of [{ key: bad.privateKey }, { aud: 'other' }, { iss: 'https://evil.cloudflareaccess.com' }, { exp: '-1m' }, { sub: '' }, { email: '' }]) expect(await verifyAccessToken(await token(o), env, keys)).toBeNull();
-  });
-
-  it('only redirects back to pages on this site after sign-in', async () => {
-    const { call } = setup();
-    const to = async (value: string) => (await call(`/api/auth/login?return=${encodeURIComponent(value)}`, { user: null, redirect: 'manual' })).headers.get('location');
-    expect(await to('/video-downloader')).toBe('/video-downloader');
-    for (const value of ['//evil.example', 'https://evil.example', '/\\evil.example', '/api/auth/logout', 'javascript:alert(1)']) expect(await to(value)).toBe('/');
   });
 });
 

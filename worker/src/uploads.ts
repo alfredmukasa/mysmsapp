@@ -5,6 +5,7 @@
  */
 import type { User } from './auth.ts';
 import { ApiError, DAY_MS, int, json, readJson, str } from './http.ts';
+import { allow } from './plan.ts';
 
 export type Upload = {
   id: string; user_id: string; purpose: string; file_name: string; size: number; part_size: number;
@@ -38,6 +39,8 @@ export async function createUpload(request: Request, env: Env, user: User): Prom
   if (!Number.isSafeInteger(size) || size <= 0) throw new ApiError(400, 'That file is empty.', 'bad_size');
   if (size > max) throw new ApiError(413, `Files can be up to ${Math.round(max / MB)} MB.`, 'too_large');
   if (!(purpose === 'transcribe' ? MEDIA_EXT : CONVERT_EXT).test(name)) throw new ApiError(415, 'This file type is not supported.', 'bad_type');
+
+  await allow(env, user, size);
 
   const id = crypto.randomUUID();
   const key = `uploads/${id}`;

@@ -10,7 +10,8 @@ const transcriptions = gate(Number(process.env.MAX_TRANSCRIPTIONS) || 1);
 const jobs = new Map();
 const KEEP_MS = 10 * 60 * 1000;
 
-function start(id, source) {
+/** `maxSeconds` is a shorter limit for this one job (the free try). */
+function start(id, source, maxSeconds) {
   const existing = jobs.get(id);
   if (existing) { if (source.dir) media.rmrf(source.dir); return existing.state; } // same job delivered twice
   const release = transcriptions.enter();
@@ -20,7 +21,7 @@ function start(id, source) {
   jobs.set(id, job);
   const onProgress = (p) => { state.progress = p; };
   const onPart = (n, segments) => { state.parts[n] = segments; };
-  (source.file ? media.transcribeFromFile(source.file, onProgress, abort.signal, onPart) : media.transcribeFromUrl(source.url, onProgress, abort.signal, onPart))
+  (source.file ? media.transcribeFromFile(source.file, onProgress, abort.signal, onPart, maxSeconds) : media.transcribeFromUrl(source.url, onProgress, abort.signal, onPart, maxSeconds))
     .then((result) => { state.result = result; state.status = 'done'; })
     .catch((e) => {
       state.status = abort.signal.aborted ? 'cancelled' : 'failed';

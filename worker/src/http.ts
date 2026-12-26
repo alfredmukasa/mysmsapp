@@ -41,6 +41,9 @@ export const int = (value: string | undefined, fallback: number) => {
   return Number.isFinite(n) && value !== '' && n >= 0 ? Math.floor(n) : fallback;
 };
 
+/** Signs sessions and email links. On this machine a fixed one will do. */
+export const secretOf = (env: Env) => env.AUTH_SECRET || (env.ENVIRONMENT === 'local' ? 'only-for-this-machine-never-deployed-0123456789' : '');
+
 export async function sha256(text: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -53,7 +56,7 @@ export const log = (event: string, fields: Record<string, string | number | bool
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Count one use of a costly feature, atomically refusing it once the daily limit is reached. */
-export async function countUse(env: Env, userId: string, kind: string, limit: number): Promise<void> {
+export async function countUse(env: Env, userId: string, kind: string, limit: number, refusal = 'You have reached today’s limit for this tool.'): Promise<void> {
   if (limit > 0) {
     const day = new Date().toISOString().slice(0, 10);
     const row = await env.DB.prepare(
@@ -62,7 +65,22 @@ export async function countUse(env: Env, userId: string, kind: string, limit: nu
     ).bind(userId, day, kind, limit).first();
     if (row) return;
   }
-  throw new ApiError(429, 'You have reached today’s limit for this tool.', 'quota');
+  throw new ApiError(429, refusal, 'quota');
+}
+
+/**
+ * Who a public request counts against. One home or server usually gets a whole IPv6 block (/56),
+ * so counting single addresses would let one visitor start again as often as they like.
+ */
+export function network(ip: string): string {
+  const v4 = /^(?:::ffff:)?(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(ip);
+  if (v4) return v4[1];
+  if (!ip.includes(':')) return ip || 'unknown';
+  const [head, tail] = ip.toLowerCase().split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const groups = tail === undefined ? left : [...left, ...Array<string>(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right];
+  return `${groups.slice(0, 4).map((g) => g.padStart(4, '0')).join('').slice(0, 14)}/56`;
 }
 
 /** Give a use back when the request was turned away before any work was done. */

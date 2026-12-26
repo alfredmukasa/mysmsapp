@@ -239,12 +239,12 @@ async function streamFormat(url, qualityId, req, res) {
 const DEMUXERS = 'mov,matroska,webm,avi,mp3,wav,flac,ogg,aac,asf,flv,mpeg,mpegts,mpegvideo,m4v,amr,aiff,caf,3gp,mp4,w64,ac3,eac3,opus,ape,wv';
 
 /** ffmpeg → 16 kHz mono PCM on disk, so long files do not have to fit in memory. */
-async function extractPcm(input, output, signal) {
+async function extractPcm(input, output, signal, maxSeconds = MAX_SECONDS) {
   try {
     await run(ffmpegPath, [
       '-nostdin', '-hide_banner', '-loglevel', 'error',
       '-protocol_whitelist', 'file,pipe', '-format_whitelist', DEMUXERS,
-      '-i', input, '-map', '0:a:0', '-vn', '-ac', '1', '-ar', '16000', '-t', String(MAX_SECONDS + 1),
+      '-i', input, '-map', '0:a:0', '-vn', '-ac', '1', '-ar', '16000', '-t', String(maxSeconds + 1),
       '-f', 's16le', '-y', output,
     ], { signal, timeoutMs: 20 * 60 * 1000 });
   } catch (e) {
@@ -253,7 +253,11 @@ async function extractPcm(input, output, signal) {
     throw new Error('Could not read audio from this file.');
   }
   const samples = Math.floor(fs.statSync(output).size / 2);
-  if (samples / SR > MAX_SECONDS) throw new Error(`Recordings can be up to ${Math.round(MAX_SECONDS / 3600)} hours long.`);
+  if (samples / SR > maxSeconds) {
+    throw new Error(maxSeconds < MAX_SECONDS
+      ? `The free try is for recordings up to ${Math.round(maxSeconds / 60)} minute${maxSeconds >= 90 ? 's' : ''}. Longer ones need the monthly plan.`
+      : `Recordings can be up to ${Math.round(MAX_SECONDS / 3600)} hours long.`);
+  }
   return samples;
 }
 
@@ -372,7 +376,7 @@ async function transcribePcm(file, samples, onProgress, signal, onPart) {
 }
 
 /** Transcribe a remote URL: download audio → PCM → whisper. */
-async function transcribeFromUrl(url, onProgress, signal, onPart) {
+async function transcribeFromUrl(url, onProgress, signal, onPart, maxSeconds) {
   const dir = newTempDir();
   try {
     if (onProgress) onProgress({ phase: 'fetch' });
@@ -381,7 +385,7 @@ async function transcribeFromUrl(url, onProgress, signal, onPart) {
     if (!name) throw new Error('Nothing was downloaded. The file may be over the size limit.');
     if (onProgress) onProgress({ phase: 'extract' });
     const pcm = path.join(dir, 'audio.pcm');
-    const samples = await extractPcm(path.join(dir, name), pcm, signal);
+    const samples = await extractPcm(path.join(dir, name), pcm, signal, maxSeconds);
     rmrf(path.join(dir, name));
     return await transcribePcm(pcm, samples, onProgress, signal, onPart);
   } finally {
@@ -390,12 +394,12 @@ async function transcribeFromUrl(url, onProgress, signal, onPart) {
 }
 
 /** Transcribe an already-saved local file (uploaded). Caller removes the file afterward. */
-async function transcribeFromFile(filePath, onProgress, signal, onPart) {
+async function transcribeFromFile(filePath, onProgress, signal, onPart, maxSeconds) {
   const dir = newTempDir();
   try {
     if (onProgress) onProgress({ phase: 'extract' });
     const pcm = path.join(dir, 'audio.pcm');
-    const samples = await extractPcm(filePath, pcm, signal);
+    const samples = await extractPcm(filePath, pcm, signal, maxSeconds);
     return await transcribePcm(pcm, samples, onProgress, signal, onPart);
   } finally {
     rmrf(dir);

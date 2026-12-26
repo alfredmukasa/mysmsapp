@@ -4,9 +4,9 @@ One Worker serves the app and `/api/*`. D1 stores jobs and usage; R2 stores file
 privately; a Queue feeds long jobs to a container that runs the existing Node backend.
 
 > **Status (25 December 2026):** staging and production are live on their `workers.dev` addresses,
-> deployed with `MEDIA_CONTAINER=off`. Sign-in and the container are not set up, so video links,
-> downloads, transcription and server conversion are switched off. See
-> [the test evidence](CLOUDFLARE-EVIDENCE.md).
+> deployed with `MEDIA_CONTAINER=off` and without accounts, so video links, downloads, transcription
+> and server conversion are switched off. See [the test evidence](CLOUDFLARE-EVIDENCE.md), written
+> before accounts replaced Cloudflare Access.
 
 ## Everyday commands
 
@@ -14,7 +14,9 @@ privately; a Queue feeds long jobs to a container that runs the existing Node ba
 | --- | --- |
 | App only, as before | `npm run dev` (and `npm start` in `backend/` for the tools) |
 | Everything on this machine, simulated (needs Docker) | `npm run cf:dev` |
-| Sign in locally | open `/api/auth/login?user=you@example.test` |
+| Create an account locally | use the sign-up page; the confirmation email is printed in the terminal |
+| The whole app with a pretend inbox and payment page | `node e2e/stack.mjs`, inbox at `http://localhost:5189/mail` |
+| The same against Stripe's sandbox | put `STRIPE_SECRET_KEY=sk_test_…` in `.env.stripe.local`, then `node --env-file=.env.stripe.local e2e/stack.mjs` |
 | Fast tests | `npm run lint`, `npm run typecheck`, `npm run test:worker` |
 | Backend tests on this machine / in the real Linux image | `npm run test:backend` / `npm run test:backend:linux` |
 | Browser tests (needs Docker and Chrome) | `npm run test:e2e` |
@@ -30,26 +32,43 @@ privately; a Queue feeds long jobs to a container that runs the existing Node ba
    Later, set up sign-in (step 3) and deploy with it `on` **together**.
 2. **Address.** Staging can use its `workers.dev` address. For production, add a custom domain to
    the `mysmsapp-production` Worker in the dashboard. Moving live DNS is the cutover step below.
-3. **Sign-in (Cloudflare Access).** In Zero Trust, add a self-hosted application:
-   - Destination: your hostname with the path `/api/auth/login`. **Only that path**: the pages stay
-     public, so anyone can copy and share messages without signing in.
-   - Leave the *Cookie Path* setting **off** (the default). With it on, the sign-in cookie would only
-     reach the login page and every tool would keep asking people to sign in.
-   - Policy: allow the people who may use the paid tools. Do not allow everyone.
-   - Copy the application's AUD tag and your team domain (`<team>.cloudflareaccess.com`).
+3. **Email.** Accounts need to send confirmation and reset links. In Cloudflare, add a domain to
+   *Email Service → Email Sending*, and choose a sender such as `hello@mail.example.com`.
+4. **Google and Apple sign-in (optional).** The sign-in pages show *Continue with Google* and
+   *Continue with Apple*; until a provider's keys are set, its button asks the person to use email instead.
+   - **Google.** In Google Cloud, make an OAuth client of type *Web application* with the redirect
+     address `https://<your host>/api/auth/callback/google`.
+   - **Apple — not finished yet.** The *Continue with Apple* button appears, and with keys set the flow
+     starts, but Apple's web sign-in returns by a cross-site form POST that the app still refuses, so it
+     cannot complete a sign-in until that callback is finished and tested. Google works today; use it until
+     then. (When Apple is finished: a *Services ID* with *Sign in with Apple*, return URL
+     `https://<your host>/api/auth/callback/apple`; `APPLE_CLIENT_SECRET` is the short-lived JWT Apple
+     has you generate, regenerated before it expires.)
+   - Facebook works like Google (`/api/auth/callback/facebook`), but Meta must approve the app first; it
+     is not shown on the sign-in pages.
+5. **Payments (optional).** In Stripe:
+   - Use test keys for staging. The Worker refuses live keys anywhere but production.
+   - Add a webhook to `https://<your host>/api/billing/webhook` for `checkout.session.completed`,
+     `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`,
+     `invoice.paid` and `invoice.payment_failed`. Its signing secret is `STRIPE_WEBHOOK_SECRET`.
+   - The app creates the $6 product and price by itself, as online software, which is the tax category
+     Stripe needs. Sales tax is added on Stripe's page where the law asks for it.
 
-   The Worker checks the signed token on every protected request. Until both values are set,
-   video and server conversion answer `503` instead of running unprotected.
-4. **Settings.** Export these before deploying (none are secret):
+   **Settings.** Export these before deploying (none are secret):
 
    | Variable | Meaning |
    | --- | --- |
    | `PUBLIC_ORIGIN` | `https://your.host`, no trailing slash. The app's own address |
-   | `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` | From step 3 |
-   | `ADMIN_EMAILS` | Comma separated. Admins can see container diagnostics |
+   | `MAIL_FROM` | The sender from step 3. Accounts stay off without it |
+   | `GOOGLE_SIGN_IN`, `APPLE_SIGN_IN`, `FACEBOOK_SIGN_IN`, `PAYMENTS` | `on` once their keys are in the secrets file |
+   | `ADMIN_EMAILS` | Comma separated. These accounts need no plan and can see container diagnostics |
    | `MEDIA_CONTAINER` | `on` (default) or `off`, see step 1 |
 
-5. **Secrets.** The app needs none.
+   **Secret keys.** Put them in `.secrets.staging` or `.secrets.production`, one `NAME=value` per line.
+   Git ignores these files. The deploy adds `AUTH_SECRET` itself the first time; keep the file, because a
+   new value signs everybody out. Names: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `APPLE_CLIENT_ID`,
+   `APPLE_CLIENT_SECRET`, `FACEBOOK_CLIENT_ID`, `FACEBOOK_CLIENT_SECRET`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`.
+   For GitHub Actions, store the whole file as the secret `APP_SECRETS`.
 6. **Deploy:** `npm run deploy:staging`. It creates anything missing, prints a database
    restore point, applies migrations, then uploads the Worker, app and container.
 7. **Check:** `npm run smoke -- https://<address>`, then
@@ -57,8 +76,8 @@ privately; a Queue feeds long jobs to a container that runs the existing Node ba
 
 ### Checks only a live environment can answer
 
-- **First:** sign in through Access as an allowed person and open a protected tool, which proves the
-  cookie reaches `/api/*`. Then confirm someone not allowed is refused.
+- **First:** create an account, confirm it from a real inbox (check the spam folder too), and use the
+  free try. Then buy the plan with Stripe's test card, cancel it on Stripe's page, and see both arrive.
 - Play, download and transcribe a video you have the rights to. Some sites block data-centre
   addresses, so a link that works at home may not work here.
 - Upload a file over 100 MB, refresh halfway, and confirm it resumes.
@@ -72,7 +91,7 @@ Needs committed work, `PUBLIC_ORIGIN`, and a reason to believe staging is health
 CONFIRM_PRODUCTION=yes npm run deploy:production
 ```
 
-Until the account has the paid plan, add `MEDIA_CONTAINER=off` to every deploy, staging included.
+Until the account has Workers Paid, add `MEDIA_CONTAINER=off` to every deploy, staging included.
 Adding the container to the existing Worker later is expected to work but has not been tried: do it
 on staging first.
 
@@ -113,6 +132,8 @@ browsers do not remember it. To bring the Vercel site back, remove `redirects`.
 | Transcripts and job records | 24 hours |
 | Shared messages and their card images | 24 hours |
 | Daily usage counts | 7 days |
+| Accounts | Until the person deletes theirs; sign-ups nobody confirmed, 7 days |
+| That an email address has used its free try (a hash, not the address) | Kept, so deleting an account does not give a new one |
 | Anything left in the bucket | 3 days (bucket rule set by the deploy script) |
 
 ## Limits and cost
@@ -121,6 +142,9 @@ Change a limit by exporting the variable before deploying.
 
 | Variable | Default |
 | --- | --- |
+| `FREE_MAX_MB`, `FREE_MAX_SECONDS` | The free try: 25 MB, 300 seconds |
+| `FREE_SITE_DAILY`, `FREE_LINKS_DAILY` | 200 free tries a day in all; 5 link look-ups a day without a plan |
+| `MAIL_SITE_DAILY`, `SHARE_SITE_DAILY` | 1000 emails and 2000 shared messages a day in all |
 | `JOBS_USER_DAILY` | 20 transcriptions per person |
 | `MEDIA_USER_DAILY`, `CONVERT_USER_DAILY` | 200 and 100 per person |
 | `MAX_TRANSCRIBE_MB`, `MAX_CONVERT_MB` | 1024 and 100 |

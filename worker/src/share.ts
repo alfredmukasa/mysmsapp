@@ -6,13 +6,14 @@
  * it. Everything is temporary — the scheduled sweep deletes it once it expires. No sign-in:
  * senders and recipients (and crawlers) are anonymous, so this is hardened accordingly.
  */
-import { ApiError, DAY_MS, countUse, json, log, sha256, str } from './http.ts';
+import { plainPagePolicy } from './headers.ts';
+import { ApiError, DAY_MS, countUse, int, json, log, network, sha256, str } from './http.ts';
 
 const SHARE_TTL_MS = DAY_MS; // ~24 hours, then the sweep deletes it
 const MAX_CARD_BYTES = 1_000_000; // the browser sends a small (~1200x630) JPEG
 const MAX_TEXT = 1000;
 const MAX_NAME = 60;
-const SHARE_IP_DAILY = 50; // per-IP cap: this endpoint is public and unauthenticated
+const SHARE_IP_DAILY = 50; // per home or server: this endpoint is public and unauthenticated
 
 export type ShareRow = { id: string; name: string; text: string; card_key: string; created_at: number; expires_at: number };
 
@@ -50,10 +51,11 @@ export async function createShare(request: Request, env: Env): Promise<Response>
   // Early-out when the declared size is already over the cap (card.size is the real guard below).
   if (Number(request.headers.get('content-length')) > MAX_CARD_BYTES + 64 * 1024) throw new ApiError(413, 'That image is too large.', 'too_large');
 
-  // The Origin check only stops other sites; it is no cap on volume. Rate-limit per IP so a
-  // script can't fill storage. countUse increments atomically and refuses once over the cap.
-  const ip = request.headers.get('cf-connecting-ip') ?? 'unknown';
-  await countUse(env, `ip:${(await sha256(ip)).slice(0, 32)}`, 'share', SHARE_IP_DAILY);
+  // The Origin check only stops other sites; it is no cap on volume. Two limits keep a script from
+  // filling storage: one per visitor, one for everyone together (many visitors, or a botnet).
+  const from = network(request.headers.get('cf-connecting-ip') ?? '');
+  await countUse(env, `ip:${(await sha256(from)).slice(0, 32)}`, 'share', SHARE_IP_DAILY);
+  await countUse(env, 'everyone', 'share', int(env.SHARE_SITE_DAILY, 2000), 'Sharing is very busy today. Try again tomorrow, or save the image instead.');
 
   const form = await request.formData();
   const name = str(form.get('name')).slice(0, MAX_NAME);
@@ -100,18 +102,18 @@ export async function shareCard(_request: Request, env: Env, id: string): Promis
   return new Response(object.body, { headers });
 }
 
-const htmlResponse = (body: string, status: number): Response =>
-  new Response(body, { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': status === 200 ? 'public, max-age=600' : 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+const htmlResponse = (body: string, status: number, origin: string): Response =>
+  new Response(body, { status, headers: { 'Content-Security-Policy': plainPagePolicy(origin), 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': status === 200 ? 'public, max-age=600' : 'no-store', 'X-Content-Type-Options': 'nosniff' } });
 
 /** GET /s/:id — the shareable page, with Open Graph tags for social previews. */
 export async function sharePage(request: Request, env: Env, id: string): Promise<Response> {
   const origin = originOf(request, env);
   const row = await loadShare(env, id);
-  if (!row) return htmlResponse(expiredHtml(origin), 410);
+  if (!row) return htmlResponse(expiredHtml(origin), 410, origin);
   const name = row.name.trim();
   const title = name ? `A message from ${name}` : 'A little message for you';
   const desc = row.text.trim().slice(0, 200);
-  return htmlResponse(pageHtml({ title, desc, origin, cardUrl: `${origin}/s/${id}/card`, pageUrl: `${origin}/s/${id}` }), 200);
+  return htmlResponse(pageHtml({ title, desc, origin, cardUrl: `${origin}/s/${id}/card`, pageUrl: `${origin}/s/${id}` }), 200, origin);
 }
 
 function pageHtml(o: { title: string; desc: string; origin: string; cardUrl: string; pageUrl: string }): string {

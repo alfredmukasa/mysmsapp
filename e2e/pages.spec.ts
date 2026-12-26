@@ -88,3 +88,27 @@ test('a long file name keeps every control on the screen, and a bad file shows a
   await expect(page.locator('.ws-file .ws-err')).toBeVisible();
   await expect(page.locator('.ws-go').first()).toBeEnabled(); // it can be tried again
 });
+
+test('the top bar lines up with the sidebar and stays; the footer rests at the bottom', async ({ page }) => {
+  for (const path of ['/about', '/', '/messages', '/pricing']) {
+    await page.goto(path);
+    const bar = page.getByRole('navigation', { name: 'Pricing and account' });
+    await expect(bar.getByRole('link', { name: 'Pricing' })).toBeVisible();
+    await expect(page.locator('h1').first()).toBeVisible();
+    // Footer against the bottom of the screen, or against the tab bar on phones and tablets.
+    await expect.poll(() => page.evaluate(() => {
+      scrollTo(0, document.documentElement.scrollHeight);
+      const box = (s: string) => document.querySelector(s)!.getBoundingClientRect();
+      const side = innerWidth > 1024;
+      const [bar, frame, foot, tabs] = ['.ws-topbar', '.ws-shell-header', '.ws-foot', 'nav.ws-top'].map(box);
+      return {
+        lined: Math.abs(side ? bar.left - frame.right : bar.bottom - frame.bottom) < 1,
+        stays: Math.abs(bar.top) < 1,
+        bottom: Math.abs(foot.bottom - (side ? innerHeight : tabs.top)) < 1.5,
+        fits: document.documentElement.scrollWidth <= innerWidth,
+      };
+    }), path).toEqual({ lined: true, stays: true, bottom: true, fits: true });
+  }
+  await page.locator('.ws-foot').getByRole('link', { name: 'About' }).click();
+  await expect(page).toHaveURL(/\/about$/);
+});
