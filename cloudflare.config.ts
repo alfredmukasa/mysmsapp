@@ -86,6 +86,9 @@ export default defineConfig(({ mode }) => {
         STRIPE_SECRET_KEY: secret('STRIPE_SECRET_KEY', on('PAYMENTS')),
         STRIPE_WEBHOOK_SECRET: secret('STRIPE_WEBHOOK_SECRET', on('PAYMENTS')),
         ADMIN_EMAILS: bindings.text(setting('ADMIN_EMAILS')),
+        // Which sign-in/payment features were enabled at deploy. The admin Secrets panel reads this to
+        // warn that a panel-set key is cleared on the next deploy unless its feature is on.
+        FEATURES: bindings.text([on('GOOGLE_SIGN_IN') && 'google', on('APPLE_SIGN_IN') && 'apple', on('FACEBOOK_SIGN_IN') && 'facebook', on('PAYMENTS') && 'payments'].filter(Boolean).join(',')),
         // Processing controls
         JOBS_USER_DAILY: bindings.text(setting('JOBS_USER_DAILY', '20')),
         MEDIA_USER_DAILY: bindings.text(setting('MEDIA_USER_DAILY', '200')),

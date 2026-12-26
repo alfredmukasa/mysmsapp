@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { body, captureLogs, person, setup } from './helpers.ts';
 import { personOf } from '../src/plan.ts';
+import { recheckPlans } from '../src/billing.ts';
 
 const ADMIN = 'admin@example.test';
 const AD = { user: ADMIN } as const;
@@ -178,5 +179,67 @@ describe('admin secrets', () => {
     const s = setup();
     await s.who(ADMIN);
     expect((await s.post('/api/admin/secrets', { key: 'AUTH_SECRET', value: 'x' }, AD)).status).toBe(400);
+  });
+});
+
+describe('admin step-up and safety', () => {
+  it('requires a fresh session to delete a person or set a secret', async () => {
+    const s = setup();
+    await s.who(ADMIN, { signedInAt: Date.now() - 16 * 60 * 1000 }); // signed in long ago
+    const bob = await person(s.env, 'bob@example.test', { plan: false });
+    expect((await s.post('/api/admin/delete', { userId: bob.id }, AD)).status).toBe(401);
+    const sec = await s.post('/api/admin/secrets', { key: 'GOOGLE_CLIENT_SECRET', value: 'x' }, AD);
+    expect(sec.status).toBe(401);
+    expect((await body(sec)).code).toBe('reauth');
+    // a read-only action still works with an older session
+    expect((await s.call('/api/admin/overview', AD)).status).toBe(200);
+  });
+
+  it('writes a secret to Cloudflare, sends the token, and records no value', async () => {
+    const calls: Array<{ url: string; auth: string | null; body: string; method?: string }> = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(input), method: init?.method, auth: new Headers(init?.headers).get('authorization'), body: String(init?.body ?? '') });
+      return Response.json({ success: true, result: null });
+    }));
+    try {
+      const s = setup({ ENVIRONMENT: 'local', LOCAL_CF: 'http://cf.local/api', CF_API_TOKEN: 'tok-123', CF_ACCOUNT_ID: 'acct', CF_SCRIPT_NAME: 'mysmsapp-test' });
+      await s.who(ADMIN);
+      const r = await s.post('/api/admin/secrets', { key: 'GOOGLE_CLIENT_SECRET', value: 'hidden-value-123' }, AD);
+      expect(r.status).toBe(200);
+      expect(calls).toHaveLength(1);
+      expect(calls[0].method).toBe('PUT');
+      expect(calls[0].url).toContain('/secrets');
+      expect(calls[0].auth).toBe('Bearer tok-123');
+      expect(calls[0].body).toContain('secret_text');
+      expect(calls[0].body).toContain('hidden-value-123'); // the value does go to Cloudflare
+      const log = await s.env.DB.prepare(`SELECT detail FROM admin_log WHERE action = 'secret'`).first<{ detail: string }>();
+      expect(log?.detail).toBe('set');
+      expect(JSON.stringify(log)).not.toContain('hidden-value-123'); // but it is never stored
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('will not zero a Stripe subscription it cannot actually cancel', async () => {
+    const s = setup(); // payments are off: no Stripe keys
+    await s.who(ADMIN);
+    const payer = await person(s.env, 'payer@example.test', { plan: false });
+    await s.env.DB.prepare(`INSERT INTO subscriptions (user_id, customer_id, status, paid_until, updated_at) VALUES (?1, 'cus_x', 'active', ?2, ?3)`).bind(payer.id, Date.now() + 100000, Date.now()).run();
+    expect((await s.post('/api/admin/plan/revoke', { userId: payer.id }, AD)).status).toBe(503);
+    const row = await s.env.DB.prepare('SELECT status FROM subscriptions WHERE user_id = ?').bind(payer.id).first<{ status: string }>();
+    expect(row?.status).toBe('active'); // left untouched
+  });
+
+  it('leaves a complimentary plan untouched by the plan re-check', async () => {
+    const s = setup();
+    await s.who(ADMIN);
+    const bob = await person(s.env, 'bob@example.test', { plan: false });
+    // a stale customer id from an abandoned checkout should not block a comp
+    await s.env.DB.prepare(`INSERT INTO subscriptions (user_id, customer_id, status, paid_until, updated_at) VALUES (?1, 'cus_old', 'none', 0, ?2)`).bind(bob.id, Date.now() - 2 * 86_400_000).run();
+    expect((await s.post('/api/admin/plan/grant', { userId: bob.id, days: 30 }, AD)).status).toBe(200);
+    await recheckPlans(s.env, Date.now());
+    const row = await s.env.DB.prepare('SELECT status, paid_until FROM subscriptions WHERE user_id = ?').bind(bob.id).first<{ status: string; paid_until: number }>();
+    expect(row?.status).toBe('comp');
+    expect(row?.paid_until).toBeGreaterThan(Date.now());
   });
 });

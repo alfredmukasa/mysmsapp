@@ -8,7 +8,7 @@ import { removeUserData } from './account.ts';
 import { endPlan, paymentsReady } from './billing.ts';
 import { ApiError, int, json, readJson, str } from './http.ts';
 import { PLAN, personOf } from './plan.ts';
-import { isSettingKey, maintenanceOn, putSetting, serviceOn, settingsView } from './settings.ts';
+import { isSettingKey, maintenanceOn, putSetting, serviceOn, settingKind, settingsView } from './settings.ts';
 import { cfSecretsStatus, cfSetSecret, isCfSecretKey } from './cloudflare.ts';
 
 export const requireAdmin = (user: User) => {
@@ -65,20 +65,30 @@ async function users(env: Env, request: Request): Promise<Response> {
   sql += ` ORDER BY u.createdAt DESC LIMIT ?${binds.push(SIZE + 1)} OFFSET ?${binds.push(page * SIZE)}`;
   const { results } = await env.DB.prepare(sql).bind(...binds).all<UserRow>();
   const more = results.length > SIZE;
-  const rows = await Promise.all(results.slice(0, SIZE).map(async (r) => {
-    const ft = await env.DB.prepare('SELECT use_id FROM free_tries WHERE person = ?').bind(await personOf(env, r.email)).first<{ use_id: string | null }>();
+  // Free tries are keyed by a hash of the address, so they cannot be joined in SQL: look them up in one batch.
+  const people = await Promise.all(results.slice(0, SIZE).map(async (r) => ({ r, person: await personOf(env, r.email) })));
+  const used = new Set<string>();
+  if (people.length) {
+    const ph = people.map((_, i) => `?${i + 1}`).join(',');
+    const { results: fts } = await env.DB.prepare(`SELECT person FROM free_tries WHERE use_id IS NOT NULL AND person IN (${ph})`).bind(...people.map((p) => p.person)).all<{ person: string }>();
+    for (const f of fts) used.add(f.person);
+  }
+  const rows = people.map(({ r, person }) => {
     const paid = (r.paid_until ?? 0) > now;
-    const plan = r.suspended ? 'suspended' : paid ? (r.sub === 'comp' ? 'comp' : 'paid') : ft?.use_id ? 'free-used' : 'free';
+    const plan = r.suspended ? 'suspended' : paid ? (r.sub === 'comp' ? 'comp' : 'paid') : used.has(person) ? 'free-used' : 'free';
     return { id: r.id, email: r.email, name: r.name, joined: r.createdAt, suspended: Boolean(r.suspended), admin: isAdmin(env, r.email), plan, paidUntil: r.paid_until ?? 0, cancelAtEnd: Boolean(r.cancel_at_end) };
-  }));
+  });
   return json({ rows, page, more });
 }
 
 async function usage(env: Env): Promise<Response> {
   const day = today();
+  // Only the real work kinds; usage_daily also holds per-link and per-network rows keyed by things
+  // that are not a user id, and a `link:<hash>` kind stored under a free user's own id.
+  const KINDS = `('convert','media','transcribe','share')`;
   const [{ results: kinds }, { results: top }, { results: running }] = await Promise.all([
-    env.DB.prepare(`SELECT u.kind, SUM(u.count) AS n FROM usage_daily u JOIN "user" US ON US.id = u.user_id WHERE u.day = ?1 GROUP BY u.kind ORDER BY n DESC`).bind(day).all<{ kind: string; n: number }>(),
-    env.DB.prepare(`SELECT US.email, SUM(u.count) AS n FROM usage_daily u JOIN "user" US ON US.id = u.user_id WHERE u.day = ?1 GROUP BY US.email ORDER BY n DESC LIMIT 10`).bind(day).all<{ email: string; n: number }>(),
+    env.DB.prepare(`SELECT u.kind, SUM(u.count) AS n FROM usage_daily u JOIN "user" US ON US.id = u.user_id WHERE u.day = ?1 AND u.kind IN ${KINDS} GROUP BY u.kind ORDER BY n DESC`).bind(day).all<{ kind: string; n: number }>(),
+    env.DB.prepare(`SELECT US.email, SUM(u.count) AS n FROM usage_daily u JOIN "user" US ON US.id = u.user_id WHERE u.day = ?1 AND u.kind IN ${KINDS} GROUP BY US.email ORDER BY n DESC LIMIT 10`).bind(day).all<{ email: string; n: number }>(),
     env.DB.prepare(`SELECT j.id, US.email, j.status, j.progress, j.created_at FROM jobs j JOIN "user" US ON US.id = j.user_id WHERE j.status IN ('queued','running') ORDER BY j.created_at DESC LIMIT 20`).all<{ id: string; email: string; status: string; progress: string; created_at: number }>(),
   ]);
   return json({ day, kinds, topUsers: top, running });
@@ -107,8 +117,13 @@ async function services(env: Env): Promise<Response> {
 }
 
 async function secrets(env: Env): Promise<Response> {
-  const status = await cfSecretsStatus(env);
-  return json({ ...status, providers: providers(env), paymentsReady: paymentsReady(env) });
+  // A bad Cloudflare token must not blank the whole page: fall back to env-based status and flag it.
+  let status: Awaited<ReturnType<typeof cfSecretsStatus>> & { error?: boolean };
+  try { status = await cfSecretsStatus(env); }
+  catch { status = { connected: false, error: true, secrets: (await cfSecretsStatus({ ...env, CF_API_TOKEN: '' } as Env)).secrets }; }
+  // Which sign-in/payment features were enabled at deploy time: a panel-set secret is cleared on the
+  // next deploy unless its feature is on, so the panel can warn.
+  return json({ ...status, providers: providers(env), paymentsReady: paymentsReady(env), features: str(env.FEATURES) });
 }
 
 async function settings(env: Env): Promise<Response> {
@@ -127,6 +142,13 @@ async function putSettingAction(env: Env, actor: User, request: Request): Promis
   const key = str(body.key);
   if (!isSettingKey(key)) throw new ApiError(400, 'That setting cannot be changed here.', 'bad_key');
   const value = str(body.value).trim();
+  // An empty value clears the override. Otherwise the value must match the setting's kind, or it
+  // would be stored and silently ignored.
+  if (value) {
+    const kind = settingKind(key);
+    if (kind === 'flag' && value !== 'on' && value !== 'off') throw new ApiError(400, 'Use "on" or "off".', 'bad_value');
+    if (kind === 'number' && !/^\d{1,9}$/.test(value)) throw new ApiError(400, 'Use a whole number.', 'bad_value');
+  }
   await putSetting(env, key, value);
   await record(env, actor, 'setting', key, value || '(default)');
   return json({ ok: true });
@@ -149,8 +171,10 @@ async function grantPlan(env: Env, actor: User, request: Request): Promise<Respo
   const days = Math.min(3650, Math.max(1, int(str(body.days) || '30', 30)));
   const target = await env.DB.prepare('SELECT email FROM "user" WHERE id = ?').bind(id).first<{ email: string }>();
   if (!target) throw new ApiError(404, 'No such person.', 'not_found');
-  const existing = await env.DB.prepare('SELECT customer_id FROM subscriptions WHERE user_id = ?').bind(id).first<{ customer_id: string | null }>();
-  if (existing?.customer_id) throw new ApiError(409, 'This person pays through Stripe; manage their plan in Stripe.', 'has_stripe');
+  // A customer id is saved the moment checkout starts, so having one is not enough to block a comp —
+  // only a live Stripe subscription is. The upsert keeps any existing customer id.
+  const existing = await env.DB.prepare('SELECT customer_id, paid_until, status FROM subscriptions WHERE user_id = ?').bind(id).first<{ customer_id: string | null; paid_until: number; status: string }>();
+  if (existing?.customer_id && existing.paid_until > Date.now() && existing.status !== 'comp') throw new ApiError(409, 'This person has an active Stripe subscription; manage it in Stripe.', 'has_stripe');
   const until = Date.now() + days * DAY;
   await env.DB.prepare(`INSERT INTO subscriptions (user_id, status, paid_until, updated_at) VALUES (?1, 'comp', ?2, ?3)
      ON CONFLICT (user_id) DO UPDATE SET status = 'comp', paid_until = ?2, updated_at = ?3`).bind(id, until, Date.now()).run();

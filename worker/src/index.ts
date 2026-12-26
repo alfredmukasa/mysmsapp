@@ -195,8 +195,9 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (!matches.length) throw new ApiError(404, 'Not found.', 'not_found');
   const hit = matches.find((r) => r.method === request.method);
   if (!hit) return json({ ok: false, message: 'Method not allowed.', code: 'method' }, 405, { Allow: matches.map((r) => r.method).join(', ') });
-  // Maintenance pauses the tools but never the admin panel (that is how it gets turned back off).
-  if (maintenanceOn(env) && !pathname.startsWith('/api/admin/')) throw new ApiError(503, 'The site is briefly down for maintenance. Please try again shortly.', 'maintenance');
+  // Maintenance pauses the tools but never the admin panel (that is how it gets turned back off) or
+  // the container health check the Services panel reads.
+  if (maintenanceOn(env) && !pathname.startsWith('/api/admin/') && pathname !== '/api/health/container') throw new ApiError(503, 'The site is briefly down for maintenance. Please try again shortly.', 'maintenance');
   // A switched-off service refuses its own routes.
   if ((pathname.startsWith('/api/convert') && !serviceOn(env, 'CONVERT')) || (pathname.startsWith('/api/media') && !serviceOn(env, 'VIDEO'))) throw new ApiError(503, 'This tool is switched off right now. Please check back soon.', 'service_off');
   const user = await requireUser(request, env);
