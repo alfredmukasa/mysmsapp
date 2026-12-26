@@ -1,0 +1,61 @@
+import React from 'react';
+import { Link } from 'react-router-dom';
+
+/** A plain, user-facing guide: what each tool does, the free try and the monthly plan. */
+const DocsPage = () => (
+  <main className="tool-page">
+    <div className="container">
+      <div className="workspace-shell about-page">
+        <p className="eyebrow">Documentation</p>
+        <h1>How My SMS App works</h1>
+        <p>
+          Everything runs from one workspace. Most file work happens right in your browser;
+          video, transcription and document conversion run on the server.
+        </p>
+
+        <h2>Convert</h2>
+        <p>
+          Drop in a file and pick what to turn it into. Images and PDFs are converted on your
+          own device. Word, Excel and PowerPoint files, and anything that needs the server,
+          are converted in the cloud. You can also pull text out of a PDF or a picture.
+        </p>
+
+        <h2>Video</h2>
+        <p>
+          Paste a video link to play it, download it, or get a transcript. The transcript
+          appears part by part as it is ready, and the finished parts stay on screen even if
+          a long job stops partway.
+        </p>
+
+        <h2>Messages</h2>
+        <p>
+          Browse and personalise ready-made messages, save them as an image, or create a share
+          link that opens the message for anyone you send it to.
+        </p>
+
+        <h2>Your free try</h2>
+        <p>
+          Everyone gets one free conversion or transcription with a small file, so you can see
+          how it works before deciding. Larger files and more work need the monthly plan.
+        </p>
+
+        <h2>The monthly plan</h2>
+        <p>
+          The plan is $6 a month and is handled by Stripe, so your card details never touch
+          this app. You can change your card or cancel any time from your{' '}
+          <Link to="/account">account</Link>. See <Link to="/pricing">pricing</Link> for what
+          is included.
+        </p>
+
+        <h2>Your account &amp; privacy</h2>
+        <p>
+          Sign in with email, Google or Apple. Uploaded files and transcripts are kept only as
+          long as a job needs them and are then removed. For questions, start on the{' '}
+          <Link to="/about">about</Link> page.
+        </p>
+      </div>
+    </div>
+  </main>
+);
+
+export default DocsPage;

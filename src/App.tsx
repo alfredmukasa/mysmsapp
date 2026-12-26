@@ -13,6 +13,7 @@ const Messages = lazy(() => import('./Pages/Messages'));
 const AuthPage = lazy(() => import('./Pages/AuthPage'));
 const AccountPage = lazy(() => import('./Pages/AccountPage'));
 const PricingPage = lazy(() => import('./Pages/PricingPage'));
+const DocsPage = lazy(() => import('./Pages/DocsPage'));
 
 const RouteFallback = () => (
   <main className="ws">
@@ -62,6 +63,7 @@ const Shell = () => {
           <Route path="/messages" element={<Messages />} />
           <Route path="/messages/generate" element={<Messages />} />
           <Route path="/about" element={<AboutPage />} />
+          <Route path="/docs" element={<DocsPage />} />
           <Route path="/pricing" element={<PricingPage />} />
           <Route path="/signin" element={<AuthPage key="signin" view="signin" />} />
           <Route path="/signup" element={<AuthPage key="signup" view="signup" />} />

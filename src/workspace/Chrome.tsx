@@ -6,7 +6,6 @@ import {
   ArrowLeft,
   CirclePlay,
   CircleUserRound,
-  Info,
   LayoutGrid,
   type LucideIcon,
   MessageSquareText,
@@ -51,9 +50,7 @@ export function AppNav() {
           </NavLink>
         ))}
       </nav>
-      <NavLink className="ws-rail-about" to="/about">
-        <Info size={17} strokeWidth={1.7} /> About
-      </NavLink>
+      {/* About and Docs live in the top bar now; the sidebar stays focused on the tools. */}
       {/* Signed-in people reach their account here; sign-in lives in the top bar. */}
       {config?.signIn && config.user && (
         <NavLink className="ws-rail-about ws-rail-session" to="/account" title={config.user.email}>
@@ -69,14 +66,20 @@ export function TopBar() {
   const config = useConfig();
   const { pathname } = useLocation();
   return (
-    <nav className="ws-topbar" aria-label="Pricing and account">
-      <NavLink to="/pricing">Pricing</NavLink>
-      {config?.signIn && (config.user ? <NavLink to="/account">Account</NavLink> : (
-        <>
-          <NavLink to={withNext('/signin', pathname)}>Sign in</NavLink>
-          <NavLink className="is-main" to={withNext('/signup', pathname)}>Sign up</NavLink>
-        </>
-      ))}
+    <nav className="ws-topbar" aria-label="Site navigation and account">
+      <span className="ws-topbar-group ws-topbar-left">
+        <NavLink to="/pricing">Pricing</NavLink>
+        <NavLink className="ws-topbar-more" to="/about">About</NavLink>
+        <NavLink className="ws-topbar-more" to="/docs">Docs</NavLink>
+      </span>
+      <span className="ws-topbar-group ws-topbar-right">
+        {config?.signIn && (config.user ? <NavLink to="/account">Account</NavLink> : (
+          <>
+            <NavLink to={withNext('/signin', pathname)}>Sign in</NavLink>
+            <NavLink className="is-main" to={withNext('/signup', pathname)}>Sign up</NavLink>
+          </>
+        ))}
+      </span>
     </nav>
   );
 }
@@ -103,7 +106,7 @@ export function Footer() {
   return (
     <footer className="ws-foot">
       <span>{pathname === '/' ? 'Images and PDFs convert on your device.' : `© ${new Date().getFullYear()} My SMS App`}</span>
-      <nav aria-label="Footer"><Link to="/pricing">Pricing</Link><Link to="/about">About</Link></nav>
+      <nav aria-label="Footer"><Link to="/pricing">Pricing</Link><Link to="/about">About</Link><Link to="/docs">Docs</Link></nav>
     </footer>
   );
 }
