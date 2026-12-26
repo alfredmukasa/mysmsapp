@@ -84,6 +84,17 @@ test('files that cannot be converted are refused in plain words, and never sent'
   expect(sent).toEqual([]);
 });
 
+test('a large video is not refused while the page is still learning its limits', async ({ page }, info) => {
+  const file = info.outputPath('large.mp4');
+  fs.writeFileSync(file, Buffer.alloc(120 * 1024 * 1024)); // over the 100 MB of a copy without its server
+  await page.route('**/api/config', async (route) => { await new Promise((r) => setTimeout(r, 3000)); await route.continue(); });
+  await page.goto('/video-downloader');
+  await page.locator('input[type=file]').setInputFiles(file);
+  await expect(page.getByRole('button', { name: 'Transcribe', exact: true })).toBeVisible();
+  await expect(page.locator('.ws-notice', { hasText: 'Please choose one under' })).toHaveCount(0);
+  fs.rmSync(file);
+});
+
 test('a long file name keeps every control on the screen, and a bad file shows a cross', async ({ page }) => {
   await page.goto('/');
   const name = `${'a very long file name that keeps going '.repeat(4)}.png`;

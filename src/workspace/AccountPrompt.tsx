@@ -17,7 +17,7 @@ export function AccountPrompt() {
         <motion.aside className="acc-prompt" role="alert" initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 24 }} transition={{ duration: 0.22, ease: 'easeOut' }}>
           <LockKeyhole size={18} strokeWidth={1.8} aria-hidden="true" />
           <p>{need.message}</p>
-          <Link className="ws-btn" to={signIn ? withNext('/signin', pathname) : '/account'}>{signIn ? 'Sign in' : 'See the plan'}</Link>
+          <Link className="ws-btn" to={signIn ? withNext('/signin', pathname) : '/pricing'}>{signIn ? 'Sign in' : 'See the plan'}</Link>
           <button type="button" className="ws-x" aria-label="Close" onClick={clearNeed}><X size={16} /></button>
         </motion.aside>
       )}

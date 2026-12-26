@@ -239,7 +239,8 @@ const VideoDownload = () => {
 
   /* ---------- pick / drop a local file ---------- */
   const takeFile = (f: File) => {
-    const max = config?.uploads.maxTranscribeBytes ?? FALLBACK_MAX_BYTES;
+    // The limit is not known until the settings arrive; the server checks the size again before an upload.
+    const max = config === undefined ? Infinity : config?.uploads.maxTranscribeBytes ?? FALLBACK_MAX_BYTES;
     if (f.size > max) {
       setNotice(`That file is ${prettyBytes(f.size)}. Please choose one under ${Math.round(max / MB)} MB, or paste a link instead.`);
       return;
