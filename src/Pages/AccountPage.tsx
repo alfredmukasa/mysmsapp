@@ -127,7 +127,8 @@ export default function AccountPage() {
         if (n === 9) setInfo('Your payment is still being checked. This page will show the plan once it is through.');
         else await new Promise((r) => { setTimeout(r, 3000); });
       }
-      if (live) setQuery({}, { replace: true });
+      // They may have moved on meanwhile; tidying the address then would bring them back here.
+      if (live && window.location.pathname === '/account') setQuery({}, { replace: true });
     })();
     return () => { live = false; };
   }, [justPaid, signedIn, load, setQuery]);

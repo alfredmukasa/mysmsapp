@@ -164,6 +164,23 @@ test.describe('Max', () => {
     await expect(page.getByText('of 15 GB used')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Upgrade' })).toHaveCount(0);
   });
+
+  test('a click right after paying is not undone when the page finishes checking', async ({ page }) => {
+    await signIn(page, { plan: false });
+    await page.goto('/pricing');
+    await button(page, 'Get the monthly plan').click();
+    await expect(page.getByRole('heading', { name: 'Pretend payment page' })).toBeVisible();
+    // The last check answers after the click, while the next page is still opening.
+    const wait = (ms: number) => new Promise((r) => { setTimeout(r, ms); });
+    let asked = 0;
+    await page.route('**/api/config', async (route) => { asked += 1; if (asked > 1) await wait(1500); await route.continue(); });
+    await page.route(/PricingPage/, async (route) => { await wait(3000); await route.continue(); });
+    await button(page, 'Pay $6.00').click();
+    await expect(page.getByText('Monthly subscription')).toBeVisible();
+    await page.getByRole('link', { name: 'Upgrade' }).click();
+    await expect(button(page, 'Get Max')).toBeVisible();
+    await expect(page).toHaveURL('/pricing');
+  });
 });
 
 test.describe('storage', () => {
