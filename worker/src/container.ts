@@ -21,6 +21,10 @@ type InnerState = { status: 'running' | 'done' | 'failed' | 'cancelled'; progres
 export class MediaContainer extends DurableObject<Env> {
   private starting: Promise<void> | null = null;
 
+  /** On a developer's machine the same service can run without a container, started by `npm run dev`. */
+  private get local(): string { return this.env.ENVIRONMENT === 'local' ? this.env.LOCAL_MEDIA : ''; }
+  private get up(): boolean { return Boolean(this.local || this.ctx.container?.running); }
+
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     // Runs again after a deploy or eviction while the container may still be up.
@@ -56,7 +60,7 @@ export class MediaContainer extends DurableObject<Env> {
   }
 
   async cancelJob(jobId: string): Promise<void> {
-    if (!this.ctx.container?.running) return;
+    if (!this.up) return;
     const r = await this.inner(new Request(`http://container/internal/jobs/${jobId}`, { method: 'DELETE' }));
     await r.body?.cancel();
   }
@@ -72,7 +76,7 @@ export class MediaContainer extends DurableObject<Env> {
     const from = run.parts ?? 0;
 
     let state: InnerState | null = null;
-    let forgotten = !this.ctx.container?.running;
+    let forgotten = !this.up;
     if (!forgotten) {
       try {
         const r = await this.inner(new Request(`http://container/internal/jobs/${run.jobId}?from=${from}`));
@@ -109,10 +113,12 @@ export class MediaContainer extends DurableObject<Env> {
     const headers = new Headers(request.headers);
     headers.set('x-internal-token', await this.token());
     const url = new URL(request.url);
+    if (this.local) return fetch(`${this.local}${url.pathname}${url.search}`, new Request(request, { headers, redirect: 'manual' }));
     return this.ctx.container!.getTcpPort(PORT).fetch(`http://container${url.pathname}${url.search}`, new Request(request, { headers, redirect: 'manual' }));
   }
 
   private async token(): Promise<string> {
+    if (this.local) return this.env.LOCAL_MEDIA_TOKEN;
     let token = await this.ctx.storage.get<string>('token');
     if (!token) { token = crypto.randomUUID() + crypto.randomUUID(); await this.ctx.storage.put('token', token); }
     return token;
@@ -124,6 +130,12 @@ export class MediaContainer extends DurableObject<Env> {
   }
 
   private async start(): Promise<void> {
+    if (this.local) {
+      const r = await fetch(`${this.local}/healthz`, { signal: AbortSignal.timeout(5000) });
+      await r.body?.cancel();
+      if (!r.ok) throw new ApiError(503, 'The media service is starting. Try again in a moment.', 'starting');
+      return;
+    }
     const container = this.ctx.container;
     if (!container) throw new ApiError(503, 'The media service is not available.', 'no_container');
     const began = Date.now();

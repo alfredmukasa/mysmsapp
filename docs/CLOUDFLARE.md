@@ -12,9 +12,9 @@ privately; a Queue feeds long jobs to a container that runs the existing Node ba
 
 | What | Command |
 | --- | --- |
-| App only, as before | `npm run dev` (and `npm start` in `backend/` for the tools) |
+| **Everything on this machine, no Docker**: accounts, storage, plans and the media tools, with pretend payments and email | `npm run dev` (first time: `npm ci` here and in `backend/`) |
+| Only the website | `npm run dev:web` |
 | Everything on this machine, simulated (needs Docker) | `npm run cf:dev` |
-| Accounts, storage and plans on this machine, **no Docker** (pretend payments and email) | `npm run dev:full`, then open `http://localhost:5188` |
 | Create an account locally | use the sign-up page; the confirmation email is printed in the terminal |
 | The whole app with a pretend inbox and payment page | `node e2e/stack.mjs`, inbox at `http://localhost:5189/mail` |
 | The same against Stripe's sandbox | put `STRIPE_SECRET_KEY=sk_test_…` in `.env.stripe.local`, then `node --env-file=.env.stripe.local e2e/stack.mjs` |

@@ -4,6 +4,7 @@ import * as entrypoint from './worker/src/index.ts' with { type: 'cf-worker' };
 /**
  * One Worker per environment, each with its own database, bucket, queue and container app.
  *
+ *   development npm run dev                 the same database as local, no Docker (scripts/local.mjs)
  *   local       npm run cf:dev              simulated resources, Docker container, mock-friendly
  *   staging     npm run deploy:staging
  *   production  npm run deploy:production
@@ -13,6 +14,7 @@ import * as entrypoint from './worker/src/index.ts' with { type: 'cf-worker' };
 const ENVIRONMENTS = {
   // Simulated databases still need an id for `cf d1 migrations apply --local`; these are made up.
   localdev: { suffix: 'local', environment: 'local', d1: '00000000-0000-4000-8000-000000000001' },
+  development: { suffix: 'local', environment: 'local', d1: '00000000-0000-4000-8000-000000000001' }, // npm run dev
   test: { suffix: 'test', environment: 'local', d1: '00000000-0000-4000-8000-000000000002' },
   staging: { suffix: 'staging', environment: 'staging' },
   production: { suffix: 'production', environment: 'production' },
@@ -124,6 +126,8 @@ export default defineConfig(({ mode }) => {
         // Local only: a fixture video host, and pretend mail and payment services, for tests.
         EGRESS_FIXTURE_ORIGIN: bindings.text(local ? setting('EGRESS_FIXTURE_ORIGIN') : ''),
         LOCAL_MAIL: bindings.text(local ? setting('LOCAL_MAIL') : ''),
+        LOCAL_MEDIA: bindings.text(local ? setting('LOCAL_MEDIA') : ''),
+        LOCAL_MEDIA_TOKEN: bindings.text(local ? setting('LOCAL_MEDIA_TOKEN') : ''),
         LOCAL_PAYMENTS: bindings.text(local ? setting('LOCAL_PAYMENTS') : ''),
         // scripts/deploy.mjs looks the real id up by name and passes it in.
         DB: bindings.d1({ name: name('db'), ...(databaseId ? { id: databaseId } : {}) }),
