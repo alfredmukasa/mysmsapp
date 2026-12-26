@@ -99,6 +99,18 @@ export default defineConfig(({ mode }) => {
         MAX_CONVERT_MB: bindings.text(setting('MAX_CONVERT_MB', '100')),
         // Shared messages a day, everyone together. Each can hold a 1 MB picture for a day.
         SHARE_SITE_DAILY: bindings.text(setting('SHARE_SITE_DAILY', '2000')),
+        // Runtime switches the admin panel can flip (stored in D1, overlaid at runtime). Empty means on.
+        SERVICE_CONVERT: bindings.text(setting('SERVICE_CONVERT')),
+        SERVICE_VIDEO: bindings.text(setting('SERVICE_VIDEO')),
+        SERVICE_MESSAGES: bindings.text(setting('SERVICE_MESSAGES')),
+        MAINTENANCE: bindings.text(setting('MAINTENANCE')),
+        // Lets the admin Secrets panel write sign-in and payment keys through the Cloudflare API.
+        // The token is a secret the owner sets once; the account id and script name are plain text.
+        CF_API_TOKEN: secret('CF_API_TOKEN', on('ADMIN_SECRETS')),
+        CF_ACCOUNT_ID: bindings.text(setting('CF_ACCOUNT_ID')),
+        CF_SCRIPT_NAME: bindings.text(setting('CF_SCRIPT_NAME', `mysmsapp-${suffix}`)),
+        // Local only: a stand-in for the Cloudflare API, used by tests of the secrets client.
+        LOCAL_CF: bindings.text(local ? setting('LOCAL_CF') : ''),
         CONTAINER_SLOTS: bindings.text(setting('CONTAINER_SLOTS', local ? '1' : '2')),
         CONTAINER_SIZE: bindings.text(setting('CONTAINER_SIZE', 'standard-2')),
         // Local only: a fixture video host, and pretend mail and payment services, for tests.

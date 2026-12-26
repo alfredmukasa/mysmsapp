@@ -9,6 +9,8 @@ import { cancelUpload, completeUpload, createUpload, deleteUpload, getUpload, li
 import { PLAN, freeLimits, giveBack, spend, standing } from './plan.ts';
 import { createShare, shareCard, sharePage } from './share.ts';
 import { sweep } from './sweep.ts';
+import { adminRoutes, requireAdmin } from './admin.ts';
+import { maintenanceOn, serviceOn, withSettings } from './settings.ts';
 
 export { MediaContainer } from './container.ts';
 export { EgressGuard } from './egress.ts';
@@ -159,6 +161,9 @@ const routes: Array<[string, RegExp, Handler]> = [
     if (!user.admin) throw new ApiError(403, 'Only an administrator can see this.', 'admin_only');
     return toContainer(request, env, ctx, user, '/readyz');
   }],
+  // The admin panel. Each one re-checks for an administrator; they are here so they also get the
+  // signed-in and same-site checks that requireUser applies to everything in this table.
+  ...adminRoutes.map(([method, pattern, handler]): [string, RegExp, Handler] => [method, pattern, (c) => { requireAdmin(c.user); return handler(c); }]),
 ];
 
 async function route(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -173,7 +178,11 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (at === 'POST /api/billing/webhook') return webhook(request, env);
 
   // Public shared messages. Creating one is same-origin only; the links are public.
-  if (at === 'POST /api/share') return createShare(request, env);
+  if (at === 'POST /api/share') {
+    if (maintenanceOn(env)) throw new ApiError(503, 'The site is briefly down for maintenance. Please try again shortly.', 'maintenance');
+    if (!serviceOn(env, 'MESSAGES')) throw new ApiError(503, 'Sharing is switched off right now. Please check back soon.', 'service_off');
+    return createShare(request, env);
+  }
   const sharePath = /^\/s\/([0-9a-f]{40})(\/card)?$/.exec(pathname);
   if (sharePath) {
     if (request.method !== 'GET') return json({ ok: false, message: 'Method not allowed.', code: 'method' }, 405, { Allow: 'GET' });
@@ -186,6 +195,10 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (!matches.length) throw new ApiError(404, 'Not found.', 'not_found');
   const hit = matches.find((r) => r.method === request.method);
   if (!hit) return json({ ok: false, message: 'Method not allowed.', code: 'method' }, 405, { Allow: matches.map((r) => r.method).join(', ') });
+  // Maintenance pauses the tools but never the admin panel (that is how it gets turned back off).
+  if (maintenanceOn(env) && !pathname.startsWith('/api/admin/')) throw new ApiError(503, 'The site is briefly down for maintenance. Please try again shortly.', 'maintenance');
+  // A switched-off service refuses its own routes.
+  if ((pathname.startsWith('/api/convert') && !serviceOn(env, 'CONVERT')) || (pathname.startsWith('/api/media') && !serviceOn(env, 'VIDEO'))) throw new ApiError(503, 'This tool is switched off right now. Please check back soon.', 'service_off');
   const user = await requireUser(request, env);
   return hit.handler({ request, env, ctx, user, p: hit.m!.slice(1) });
 }
@@ -218,7 +231,7 @@ export async function dispatch(jobId: string, env: Env, ctx: ExecutionContext): 
 export default {
   async fetch(request, env, ctx) {
     try {
-      return secure(await route(request, env, ctx));
+      return secure(await route(request, await withSettings(env), ctx));
     } catch (e) {
       if (e instanceof ApiError) return secure(errorResponse(e));
       log('error', { path: new URL(request.url).pathname, name: e instanceof Error ? e.name : 'unknown',
@@ -228,10 +241,11 @@ export default {
     }
   },
   async queue(batch, env, ctx) {
+    const e = await withSettings(env);
     for (const message of batch.messages) {
-      const outcome = await dispatch((message.body as { jobId: string }).jobId, env, ctx);
+      const outcome = await dispatch((message.body as { jobId: string }).jobId, e, ctx);
       if (outcome === 'retry') message.retry({ delaySeconds: 15 }); else message.ack();
     }
   },
-  async scheduled(_controller, env) { await sweep(env); },
+  async scheduled(_controller, env) { await sweep(await withSettings(env)); },
 } satisfies ExportedHandler<Env>;

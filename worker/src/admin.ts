@@ -1,0 +1,223 @@
+/**
+ * The admin panel's data and actions. Everything here sits behind requireAdmin and is wired through
+ * the main routes table, so it also inherits the signed-in and same-site checks. Destructive and
+ * secret-setting actions additionally require a fresh session. Every change is written to admin_log.
+ */
+import { isAdmin, providers, requireFresh, type User } from './auth.ts';
+import { removeUserData } from './account.ts';
+import { endPlan, paymentsReady } from './billing.ts';
+import { ApiError, int, json, readJson, str } from './http.ts';
+import { PLAN, personOf } from './plan.ts';
+import { isSettingKey, maintenanceOn, putSetting, serviceOn, settingsView } from './settings.ts';
+import { cfSecretsStatus, cfSetSecret, isCfSecretKey } from './cloudflare.ts';
+
+export const requireAdmin = (user: User) => {
+  if (!user.admin) throw new ApiError(403, 'Only an administrator can use this.', 'admin_only');
+};
+
+const DAY = 24 * 60 * 60 * 1000;
+const today = () => new Date().toISOString().slice(0, 10);
+const n = (row: { n: number } | null) => row?.n ?? 0;
+
+async function record(env: Env, actor: User, action: string, target: string | null, detail: string | null): Promise<void> {
+  await env.DB.prepare('INSERT INTO admin_log (id, actor, action, target, detail, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)')
+    .bind(crypto.randomUUID(), actor.email, action, target, detail, Date.now()).run();
+}
+
+// ---- Reads ----------------------------------------------------------------
+
+async function overview(env: Env): Promise<Response> {
+  const now = Date.now();
+  const [users, paying, comp, freeUsed, running, conv] = await Promise.all([
+    env.DB.prepare('SELECT COUNT(*) AS n FROM "user"').first<{ n: number }>(),
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM subscriptions WHERE paid_until > ?1 AND customer_id IS NOT NULL AND status != 'comp'`).bind(now).first<{ n: number }>(),
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM subscriptions WHERE paid_until > ?1 AND status = 'comp'`).bind(now).first<{ n: number }>(),
+    env.DB.prepare('SELECT COUNT(*) AS n FROM free_tries WHERE use_id IS NOT NULL').first<{ n: number }>(),
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM jobs WHERE status IN ('queued','running')`).first<{ n: number }>(),
+    env.DB.prepare(`SELECT COALESCE(SUM(u.count),0) AS n FROM usage_daily u JOIN "user" US ON US.id = u.user_id WHERE u.day = ?1 AND u.kind IN ('convert','media','transcribe','share')`).bind(today()).first<{ n: number }>(),
+  ]);
+  const { results: recent } = await env.DB.prepare('SELECT email, createdAt FROM "user" ORDER BY createdAt DESC LIMIT 8').all<{ email: string; createdAt: string }>();
+  const since = new Date(now - 13 * DAY).toISOString();
+  const { results: series } = await env.DB.prepare(`SELECT substr(createdAt,1,10) AS day, COUNT(*) AS n FROM "user" WHERE createdAt >= ?1 GROUP BY day ORDER BY day`).bind(since).all<{ day: string; n: number }>();
+  return json({
+    users: n(users), paying: n(paying), comp: n(comp), freeUsed: n(freeUsed), running: n(running), conversionsToday: n(conv),
+    priceCents: PLAN.cents, mrrCents: n(paying) * PLAN.cents,
+    recent: recent.map((r) => ({ email: r.email, at: r.createdAt })),
+    signups: series,
+  });
+}
+
+type UserRow = { id: string; email: string; name: string; createdAt: string; suspended: number; paid_until: number | null; sub: string | null; customer_id: string | null; cancel_at_end: number | null };
+
+async function users(env: Env, request: Request): Promise<Response> {
+  const q = new URL(request.url).searchParams;
+  const search = str(q.get('q')).trim().toLowerCase();
+  const status = str(q.get('status'));
+  const page = Math.max(0, int(q.get('page') ?? '0', 0));
+  const SIZE = 25;
+  const now = Date.now();
+  const binds: Array<string | number> = [];
+  let sql = `SELECT u.id, u.email, u.name, u.createdAt, u.suspended, s.paid_until, s.status AS sub, s.customer_id, s.cancel_at_end
+             FROM "user" u LEFT JOIN subscriptions s ON s.user_id = u.id WHERE 1 = 1`;
+  if (search) { sql += ` AND (LOWER(u.email) LIKE ?${binds.push(`%${search}%`)} OR LOWER(u.name) LIKE ?${binds.length})`; }
+  if (status === 'paid') { sql += ` AND COALESCE(s.paid_until, 0) > ?${binds.push(now)}`; }
+  else if (status === 'suspended') sql += ' AND u.suspended = 1';
+  sql += ` ORDER BY u.createdAt DESC LIMIT ?${binds.push(SIZE + 1)} OFFSET ?${binds.push(page * SIZE)}`;
+  const { results } = await env.DB.prepare(sql).bind(...binds).all<UserRow>();
+  const more = results.length > SIZE;
+  const rows = await Promise.all(results.slice(0, SIZE).map(async (r) => {
+    const ft = await env.DB.prepare('SELECT use_id FROM free_tries WHERE person = ?').bind(await personOf(env, r.email)).first<{ use_id: string | null }>();
+    const paid = (r.paid_until ?? 0) > now;
+    const plan = r.suspended ? 'suspended' : paid ? (r.sub === 'comp' ? 'comp' : 'paid') : ft?.use_id ? 'free-used' : 'free';
+    return { id: r.id, email: r.email, name: r.name, joined: r.createdAt, suspended: Boolean(r.suspended), admin: isAdmin(env, r.email), plan, paidUntil: r.paid_until ?? 0, cancelAtEnd: Boolean(r.cancel_at_end) };
+  }));
+  return json({ rows, page, more });
+}
+
+async function usage(env: Env): Promise<Response> {
+  const day = today();
+  const [{ results: kinds }, { results: top }, { results: running }] = await Promise.all([
+    env.DB.prepare(`SELECT u.kind, SUM(u.count) AS n FROM usage_daily u JOIN "user" US ON US.id = u.user_id WHERE u.day = ?1 GROUP BY u.kind ORDER BY n DESC`).bind(day).all<{ kind: string; n: number }>(),
+    env.DB.prepare(`SELECT US.email, SUM(u.count) AS n FROM usage_daily u JOIN "user" US ON US.id = u.user_id WHERE u.day = ?1 GROUP BY US.email ORDER BY n DESC LIMIT 10`).bind(day).all<{ email: string; n: number }>(),
+    env.DB.prepare(`SELECT j.id, US.email, j.status, j.progress, j.created_at FROM jobs j JOIN "user" US ON US.id = j.user_id WHERE j.status IN ('queued','running') ORDER BY j.created_at DESC LIMIT 20`).all<{ id: string; email: string; status: string; progress: string; created_at: number }>(),
+  ]);
+  return json({ day, kinds, topUsers: top, running });
+}
+
+async function payments(env: Env): Promise<Response> {
+  const now = Date.now();
+  const { results: subs } = await env.DB.prepare(`SELECT US.email, s.status, s.paid_until, s.customer_id, s.cancel_at_end, s.updated_at
+     FROM subscriptions s JOIN "user" US ON US.id = s.user_id WHERE s.paid_until > 0 OR s.status != 'none' ORDER BY s.paid_until DESC LIMIT 100`)
+    .all<{ email: string; status: string; paid_until: number; customer_id: string | null; cancel_at_end: number; updated_at: number }>();
+  const active = subs.filter((s) => s.paid_until > now);
+  const paying = active.filter((s) => s.customer_id && s.status !== 'comp');
+  return json({
+    counts: { active: active.length, paying: paying.length, comp: active.length - paying.length, mrrCents: paying.length * PLAN.cents },
+    stripeLive: paymentsReady(env),
+    rows: subs.map((s) => ({ email: s.email, status: s.status, paidUntil: s.paid_until, comp: s.status === 'comp', viaStripe: Boolean(s.customer_id), cancelAtEnd: Boolean(s.cancel_at_end), updated: s.updated_at })),
+  });
+}
+
+async function services(env: Env): Promise<Response> {
+  return json({
+    maintenance: maintenanceOn(env),
+    services: { convert: serviceOn(env, 'CONVERT'), video: serviceOn(env, 'VIDEO'), messages: serviceOn(env, 'MESSAGES') },
+    // Health of the media container is fetched separately by the panel via /api/health/container.
+  });
+}
+
+async function secrets(env: Env): Promise<Response> {
+  const status = await cfSecretsStatus(env);
+  return json({ ...status, providers: providers(env), paymentsReady: paymentsReady(env) });
+}
+
+async function settings(env: Env): Promise<Response> {
+  return json({ settings: await settingsView(env) });
+}
+
+async function logs(env: Env): Promise<Response> {
+  const { results } = await env.DB.prepare('SELECT actor, action, target, detail, at FROM admin_log ORDER BY at DESC LIMIT 50').all();
+  return json({ rows: results });
+}
+
+// ---- Actions --------------------------------------------------------------
+
+async function putSettingAction(env: Env, actor: User, request: Request): Promise<Response> {
+  const body = await readJson(request);
+  const key = str(body.key);
+  if (!isSettingKey(key)) throw new ApiError(400, 'That setting cannot be changed here.', 'bad_key');
+  const value = str(body.value).trim();
+  await putSetting(env, key, value);
+  await record(env, actor, 'setting', key, value || '(default)');
+  return json({ ok: true });
+}
+
+async function setSecretAction(env: Env, actor: User, request: Request): Promise<Response> {
+  await requireFresh(request, env);
+  const body = await readJson(request);
+  const key = str(body.key);
+  if (!isCfSecretKey(key)) throw new ApiError(400, 'That secret cannot be set here.', 'bad_key');
+  await cfSetSecret(env, key, str(body.value));
+  // The value is never logged.
+  await record(env, actor, 'secret', key, 'set');
+  return json({ ok: true });
+}
+
+async function grantPlan(env: Env, actor: User, request: Request): Promise<Response> {
+  const body = await readJson(request);
+  const id = str(body.userId);
+  const days = Math.min(3650, Math.max(1, int(str(body.days) || '30', 30)));
+  const target = await env.DB.prepare('SELECT email FROM "user" WHERE id = ?').bind(id).first<{ email: string }>();
+  if (!target) throw new ApiError(404, 'No such person.', 'not_found');
+  const existing = await env.DB.prepare('SELECT customer_id FROM subscriptions WHERE user_id = ?').bind(id).first<{ customer_id: string | null }>();
+  if (existing?.customer_id) throw new ApiError(409, 'This person pays through Stripe; manage their plan in Stripe.', 'has_stripe');
+  const until = Date.now() + days * DAY;
+  await env.DB.prepare(`INSERT INTO subscriptions (user_id, status, paid_until, updated_at) VALUES (?1, 'comp', ?2, ?3)
+     ON CONFLICT (user_id) DO UPDATE SET status = 'comp', paid_until = ?2, updated_at = ?3`).bind(id, until, Date.now()).run();
+  await record(env, actor, 'grant_plan', id, `${days}d`);
+  return json({ ok: true });
+}
+
+async function revokePlan(env: Env, actor: User, request: Request): Promise<Response> {
+  const id = str((await readJson(request)).userId);
+  const row = await env.DB.prepare('SELECT customer_id FROM subscriptions WHERE user_id = ?').bind(id).first<{ customer_id: string | null }>();
+  if (!row) throw new ApiError(404, 'There is no plan to end.', 'no_plan');
+  if (row.customer_id) {
+    await endPlan(env, id); // cancels the subscription in Stripe
+    await env.DB.prepare(`UPDATE subscriptions SET status = 'canceled', paid_until = 0, cancel_at_end = 0, updated_at = ?2 WHERE user_id = ?1`).bind(id, Date.now()).run();
+  } else {
+    await env.DB.prepare(`UPDATE subscriptions SET status = 'none', paid_until = 0, updated_at = ?2 WHERE user_id = ?1`).bind(id, Date.now()).run();
+  }
+  await record(env, actor, 'revoke_plan', id, row.customer_id ? 'stripe' : 'comp');
+  return json({ ok: true });
+}
+
+async function setSuspended(env: Env, actor: User, request: Request): Promise<Response> {
+  const body = await readJson(request);
+  const id = str(body.userId);
+  const on = Boolean(body.suspended);
+  const target = await env.DB.prepare('SELECT email FROM "user" WHERE id = ?').bind(id).first<{ email: string }>();
+  if (!target) throw new ApiError(404, 'No such person.', 'not_found');
+  if (id === actor.id) throw new ApiError(400, 'You cannot suspend your own account.', 'self');
+  if (isAdmin(env, target.email)) throw new ApiError(400, 'Administrators cannot be suspended here. Remove the address from ADMIN_EMAILS first.', 'is_admin');
+  await env.DB.prepare('UPDATE "user" SET suspended = ?2 WHERE id = ?1').bind(id, on ? 1 : 0).run();
+  if (on) await env.DB.prepare('DELETE FROM session WHERE userId = ?').bind(id).run(); // sign them out everywhere at once
+  await record(env, actor, on ? 'suspend' : 'unsuspend', id, null);
+  return json({ ok: true });
+}
+
+async function deleteUser(env: Env, actor: User, request: Request): Promise<Response> {
+  await requireFresh(request, env);
+  const id = str((await readJson(request)).userId);
+  const target = await env.DB.prepare('SELECT email FROM "user" WHERE id = ?').bind(id).first<{ email: string }>();
+  if (!target) throw new ApiError(404, 'No such person.', 'not_found');
+  if (id === actor.id) throw new ApiError(400, 'Delete your own account from your account page.', 'self');
+  if (isAdmin(env, target.email)) throw new ApiError(400, 'Remove the address from ADMIN_EMAILS before deleting this account.', 'is_admin');
+  await removeUserData(env, id); // ends the Stripe plan (keeps the account if it cannot) and clears jobs, uploads and usage
+  await env.DB.prepare('DELETE FROM "user" WHERE id = ?').bind(id).run(); // cascades sessions, accounts and the subscription row
+  await record(env, actor, 'delete_user', id, null);
+  return json({ ok: true });
+}
+
+// ---- Routing --------------------------------------------------------------
+
+type Ctx = { request: Request; env: Env; user: User };
+type Route = [string, RegExp, (c: Ctx) => Promise<Response>];
+
+/** Admin routes, spread into the main table so they inherit requireUser and same-site checks. */
+export const adminRoutes: Route[] = [
+  ['GET', /^\/api\/admin\/overview$/, ({ env }) => overview(env)],
+  ['GET', /^\/api\/admin\/users$/, ({ env, request }) => users(env, request)],
+  ['GET', /^\/api\/admin\/usage$/, ({ env }) => usage(env)],
+  ['GET', /^\/api\/admin\/payments$/, ({ env }) => payments(env)],
+  ['GET', /^\/api\/admin\/services$/, ({ env }) => services(env)],
+  ['GET', /^\/api\/admin\/secrets$/, ({ env }) => secrets(env)],
+  ['GET', /^\/api\/admin\/settings$/, ({ env }) => settings(env)],
+  ['GET', /^\/api\/admin\/logs$/, ({ env }) => logs(env)],
+  ['POST', /^\/api\/admin\/settings$/, ({ env, user, request }) => putSettingAction(env, user, request)],
+  ['POST', /^\/api\/admin\/secrets$/, ({ env, user, request }) => setSecretAction(env, user, request)],
+  ['POST', /^\/api\/admin\/plan\/grant$/, ({ env, user, request }) => grantPlan(env, user, request)],
+  ['POST', /^\/api\/admin\/plan\/revoke$/, ({ env, user, request }) => revokePlan(env, user, request)],
+  ['POST', /^\/api\/admin\/suspend$/, ({ env, user, request }) => setSuspended(env, user, request)],
+  ['POST', /^\/api\/admin\/delete$/, ({ env, user, request }) => deleteUser(env, user, request)],
+];

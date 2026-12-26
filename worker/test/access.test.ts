@@ -7,6 +7,9 @@ const PROTECTED: Array<[string, string]> = [
   ['POST', '/api/media/info'], ['GET', '/api/media/stream?url=https://example.com/a.mp4'], ['POST', '/api/media/download'],
   ['POST', '/api/media/transcribe'], ['GET', '/api/account'], ['POST', '/api/billing/checkout'], ['POST', '/api/billing/portal'], ['POST', '/api/billing/refresh'],
   ['GET', '/api/convert/capabilities'], ['POST', '/api/convert-to-image'], ['GET', '/api/health/container'],
+  ['GET', '/api/admin/overview'], ['GET', '/api/admin/users'], ['GET', '/api/admin/usage'], ['GET', '/api/admin/payments'],
+  ['GET', '/api/admin/services'], ['GET', '/api/admin/secrets'], ['GET', '/api/admin/settings'], ['GET', '/api/admin/logs'],
+  ['POST', '/api/admin/settings'], ['POST', '/api/admin/secrets'], ['POST', '/api/admin/plan/grant'], ['POST', '/api/admin/plan/revoke'], ['POST', '/api/admin/suspend'], ['POST', '/api/admin/delete'],
 ];
 
 describe('routing', () => {

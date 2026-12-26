@@ -22,7 +22,8 @@ export function mailbox(email: string): string {
   const plain = name.split('+')[0];
   return ['gmail.com', 'googlemail.com'].includes(domain) ? `${plain.replaceAll('.', '')}@gmail.com` : `${plain}@${domain}`;
 }
-const personOf = (env: Env, email: string) => sha256(`${secretOf(env)}|free try|${mailbox(email)}`);
+/** The keyed hash under which this person's free try is stored. Exported so the admin view can look it up. */
+export const personOf = (env: Env, email: string) => sha256(`${secretOf(env)}|free try|${mailbox(email)}`);
 
 export type Standing = { paid: boolean; freeLeft: boolean };
 export async function standing(env: Env, user: User): Promise<Standing> {

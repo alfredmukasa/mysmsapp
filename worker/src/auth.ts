@@ -30,7 +30,7 @@ export const accountsReady = (request: Request, env: Env) =>
   Boolean(home(request, env)) && (isLocal(request, env) || (env.AUTH_SECRET.length >= 32 && Boolean(env.MAIL_FROM && env.EMAIL)));
 export const providers = (env: Env) => ({ google: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET), apple: Boolean(env.APPLE_CLIENT_ID && env.APPLE_CLIENT_SECRET), facebook: Boolean(env.FACEBOOK_CLIENT_ID && env.FACEBOOK_CLIENT_SECRET) });
 
-const isAdmin = (env: Env, email: string) => env.ADMIN_EMAILS.toLowerCase().split(',').map((s) => s.trim()).filter(Boolean).includes(email.toLowerCase());
+export const isAdmin = (env: Env, email: string) => env.ADMIN_EMAILS.toLowerCase().split(',').map((s) => s.trim()).filter(Boolean).includes(email.toLowerCase());
 
 /** Passwords that are long enough but guessed first, or that are simply the person's own address. */
 const OBVIOUS = /^(password|qwerty|iloveyou|welcome|letmein|admin|abc|mysmsapp)[\d!@#$%^&*._-]*$|^(\d)\2+$|^(0?123456789\d*|9876543210?|qwertyuiop.*|1q2w3e4r.*)$/i;
@@ -139,7 +139,18 @@ export async function currentUser(request: Request, env: Env): Promise<User | nu
   const found = await authFor(request, env).api.getSession({ headers: request.headers, query: { disableRefresh: true } });
   if (!found?.user.emailVerified) return null;
   const { id, email, name } = found.user;
+  // A suspended account cannot act: it is treated as signed out everywhere. One small keyed read.
+  const row = await env.DB.prepare('SELECT suspended FROM "user" WHERE id = ?').bind(id).first<{ suspended: number }>();
+  if (row?.suspended) return null;
   return { id, email, name, admin: isAdmin(env, email) };
+}
+
+/** A recently-created session, for stepping up before a destructive or secret-setting action. */
+const FRESH_MS = 15 * 60 * 1000;
+export async function requireFresh(request: Request, env: Env): Promise<void> {
+  const found = await authFor(request, env).api.getSession({ headers: request.headers, query: { disableRefresh: true } });
+  const created = found?.session?.createdAt ? new Date(found.session.createdAt).getTime() : 0;
+  if (!created || Date.now() - created > FRESH_MS) throw new ApiError(401, 'For your security, sign in again before doing this.', 'reauth');
 }
 
 function sameSite(request: Request): boolean {
