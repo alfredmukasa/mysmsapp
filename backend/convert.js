@@ -9,6 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const { run } = require('./lib/proc');
+const { zipTotals, epsBox } = require('./lib/archive');
 
 const OFFICE = new Set(['doc','docx','docm','dot','dotx','odt','rtf','txt','md','csv','xls','xlsx','xlsm','ods','ppt','pptx','pptm','pps','ppsx','odp','key','pages','numbers','pub','wpd','html','htm','xps']);
 const RAW = new Set(['cr2','cr3','nef','arw','dng','orf','rw2','raf','raw','3fr','erf','mrw','pef','dcr','kdc']);
@@ -16,6 +17,15 @@ const VECTOR = new Set(['pdf','ai','eps']);
 const RASTER = new Set(['jpg','jpeg','jfif','png','webp','gif','bmp','ico','tif','tiff','heic','heif','avif','psd','psb','xcf','tga','pcx','ppm']);
 const FORMATS = { jpg: 'jpeg', jpeg: 'jpeg', png: 'png', webp: 'webp', pdf: 'pdf' };
 const MAX_WIDTH = 10000;
+const MB = 1024 * 1024;
+// A document must not expand without bound when LibreOffice opens it (zip bombs, runaway XML).
+const MAX_UNCOMPRESSED = 500 * MB;
+const MAX_ZIP_RATIO = 150; // uncompressed / compressed, once the file is more than a token size
+// Memory a single conversion subprocess may use before it is stopped (tune to the container's RAM).
+const MAX_RSS_MB = Number(process.env.CONVERT_MAX_RSS_MB) || 1536;
+// EPS: keep Ghostscript's raster bounded, and refuse an absurd page outright.
+const EPS_MAX_POINTS = 20000; // ~277 inches on a side
+const EPS_MAX_PIXELS = 5000; // longest side, before resolution is reduced to fit
 
 const fail = (status, message) => Object.assign(new Error(message), { status, expose: true });
 
@@ -107,8 +117,18 @@ async function convert(source, originalName, options, dir, signal) {
   try {
     if (OFFICE.has(ext)) {
       if (!(await has('soffice'))) throw fail(501, 'Office conversion needs LibreOffice on the server (brew install --cask libreoffice).');
+      // Office files are ZIPs; judge by content, not the name, and refuse one we cannot read or that
+      // expands without bound. The memory cap below is the real backstop; this is a cheap early reject.
+      const head = Buffer.alloc(4);
+      const fd = fs.openSync(input, 'r'); fs.readSync(fd, head, 0, 4, 0); fs.closeSync(fd);
+      if (head[0] === 0x50 && head[1] === 0x4b && head[2] === 0x03 && head[3] === 0x04) {
+        const t = zipTotals(input);
+        if (!t || t.uncompressed > MAX_UNCOMPRESSED || (t.uncompressed > 20 * MB && t.uncompressed > t.compressed * MAX_ZIP_RATIO)) {
+          throw fail(422, 'This document is too large or compressed to convert safely.');
+        }
+      }
       await run('soffice', [`-env:UserInstallation=${officeProfile(dir)}`, '--headless', '--norestore', '--convert-to', 'pdf', '--outdir', dir, input],
-        { signal, timeoutMs: 120000, env: { HOME: dir, ...DEAD_PROXY } });
+        { signal, timeoutMs: 120000, maxRssMb: MAX_RSS_MB, env: { HOME: dir, ...DEAD_PROXY } });
       input = path.join(dir, 'in.pdf');
       if (!fs.existsSync(input)) throw new Error('no pdf produced');
       if (format === 'pdf') return { file: input, ext: 'pdf' };
@@ -122,8 +142,13 @@ async function convert(source, originalName, options, dir, signal) {
       input = path.join(dir, 'page.png');
     } else if (ext === 'eps') {
       if (!(await has('gs'))) throw fail(501, 'EPS conversion needs Ghostscript on the server (brew install ghostscript).');
+      const box = epsBox(input);
+      if (box && (box.w > EPS_MAX_POINTS || box.h > EPS_MAX_POINTS)) throw fail(422, 'This EPS is too large to convert.');
+      // Reduce the resolution so the raster stays bounded for a very large drawing.
+      const longest = box ? Math.max(box.w, box.h) / 72 : 0;
+      const dpi = longest > 0 ? Math.max(36, Math.min(150, Math.floor(EPS_MAX_PIXELS / longest))) : 150;
       const page = path.join(dir, 'page.png');
-      await run('gs', ['-dSAFER', '-dBATCH', '-dNOPAUSE', '-dEPSCrop', '-dLastPage=1', '-sDEVICE=png16m', '-r150', `-sOutputFile=${page}`, input], { signal });
+      await run('gs', ['-dSAFER', '-dBATCH', '-dNOPAUSE', '-dEPSCrop', '-dLastPage=1', '-dMaxBitmap=100000000', '-sDEVICE=png16m', `-r${dpi}`, `-sOutputFile=${page}`, input], { signal, timeoutMs: 30000, maxRssMb: MAX_RSS_MB });
       input = page;
     } else if (RAW.has(ext) && await has('dcraw_emu')) {
       const tiff = path.join(dir, 'raw.tiff');
@@ -138,6 +163,7 @@ async function convert(source, originalName, options, dir, signal) {
   } catch (e) {
     if (e.status || e.aborted) throw e;
     if (e.timedOut) throw fail(422, 'This file took too long to convert.');
+    if (e.oversized) throw fail(422, 'This file is too large or complex to convert.');
     console.error('convert failed: type=%s target=%s', ext, format);
     throw fail(422, 'Conversion failed for this file. It may be damaged or use an unsupported variant.');
   }
