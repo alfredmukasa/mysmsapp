@@ -1,9 +1,10 @@
 import { Check } from 'lucide-react';
-import React from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { priceOf, useConfig } from '../api/client';
-import { withNext } from '../workspace/account';
+import { api, priceOf, useConfig } from '../api/client';
+import { say, withNext } from '../workspace/account';
 import { freePoints, maxPoints, money, planPoints } from '../workspace/plan';
+import { Submit } from './AuthPage';
 
 const Points = ({ items }: { items: string[] }) => (
   <ul className="acc-list">{items.map((t) => <li key={t}><Check size={16} aria-hidden="true" /> {t}</li>)}</ul>
@@ -15,12 +16,21 @@ export default function PricingPage() {
   // A copy of the site without accounts (or without its server) has nothing to sign up to.
   const closed = config !== undefined && !config?.signIn;
   const max = config?.plan?.tiers?.max;
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const buy = async (plan: 'monthly' | 'max') => {
+    if (busy) return;
+    setBusy(plan); setError('');
+    try { window.location.assign((await api<{ url: string }>('/billing/checkout', { method: 'POST', json: { plan } })).url); } catch (e) { setError(say(e)); setBusy(''); }
+  };
+  const notYet = <p className="acc-small">Not on sale yet.</p>;
   return (
     <main className="ws acc is-wide">
       <header className="price-head">
         <h1>Pricing</h1>
         <p>Messages and most image and PDF tools are free, with no account.</p>
       </header>
+      {error && <p className="ws-notice" role="alert">{error}</p>}
       <div className={`acc-grid price-grid${max ? ' has-max' : ''}`}>
         <section className="acc-card" aria-labelledby="price-free">
           <h2 id="price-free">Free try</h2>
@@ -36,14 +46,17 @@ export default function PricingPage() {
           <h2 id="price-plan">Monthly plan</h2>
           <p className="acc-price"><strong>{priceOf(config)}</strong> a month</p>
           <Points items={planPoints(config)} />
-          {!closed && <Link className="ws-btn acc-go" to={user ? '/account' : withNext('/signup', '/account')}>{user?.paid ? 'See your plan' : 'Get the monthly plan'}</Link>}
+          {!closed && (!user ? <Link className="ws-btn acc-go" to={withNext('/signup', '/pricing')}>Get the monthly plan</Link>
+            : user.paid ? <Link className="ws-btn acc-go" to="/account">See your plan</Link>
+              : config?.plan?.onSale ? <Submit type="button" busy={busy === 'monthly'} onClick={() => buy('monthly')}>Get the monthly plan</Submit> : notYet)}
         </section>
         {max && (
           <section className="acc-card" aria-labelledby="price-max">
             <h2 id="price-max">Max</h2>
             <p className="acc-price"><strong>{money(max.cents)}</strong> a month</p>
             <Points items={maxPoints(config)} />
-            {!closed && <Link className="ws-btn acc-go is-quiet" to={user ? '/account' : withNext('/signup', '/account')}>Get Max</Link>}
+            {!closed && (!user ? <Link className="ws-btn acc-go is-quiet" to={withNext('/signup', '/pricing')}>Get Max</Link>
+              : config?.plan?.onSale ? <Submit type="button" className="ws-btn acc-go is-quiet" busy={busy === 'max'} onClick={() => buy('max')}>Get Max</Submit> : notYet)}
           </section>
         )}
       </div>

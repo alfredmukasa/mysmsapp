@@ -1,10 +1,10 @@
-import { Check, CreditCard, Folder, HardDrive, LogOut, Minus, Pencil, SlidersHorizontal, Smartphone } from 'lucide-react';
+import { AudioLines, CirclePlay, Cloud, CreditCard, FileText, Folder, Images, LogOut, MessageSquareText, Pencil, Share2, SlidersHorizontal, Smartphone } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { FaGoogleDrive } from 'react-icons/fa';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, priceOf, refreshConfig, useConfig } from '../api/client';
 import { say } from '../workspace/account';
-import { TIER_NAME, keptFor, maxPoints, minutes, money, planPoints, size, type Tier } from '../workspace/plan';
+import { TIER_NAME, keptFor, money, size, type Tier } from '../workspace/plan';
 import { Field, Submit } from './AuthPage';
 
 type Plan = { active: boolean; status: string; renews: number | null; ending: boolean; onSale: boolean };
@@ -51,8 +51,6 @@ const Section = ({ id, title, note, children }: { id: string; title: string; not
     <div className="ac-body">{children}</div>
   </section>
 );
-const Points = ({ items }: { items: string[] }) => <ul className="acc-list">{items.map((t) => <li key={t}><Check size={16} aria-hidden="true" /> {t}</li>)}</ul>;
-const YesNo = ({ yes }: { yes: boolean }) => (yes ? <><Check size={17} className="ac-yes" aria-hidden="true" /><span className="visually-hidden">Yes</span></> : <><Minus size={17} className="ac-no" aria-hidden="true" /><span className="visually-hidden">No</span></>);
 
 export default function AccountPage() {
   const config = useConfig();
@@ -104,7 +102,7 @@ export default function AccountPage() {
     try { await work(); } catch (e) { setError(say(e)); } finally { setBusy(''); }
   };
   const post = (path: string, json: object = {}) => api<{ url: string }>(path, { method: 'POST', json });
-  const open = (what: 'checkout' | 'portal', plan?: Tier) => run(plan ?? what, async () => { window.location.assign((await post(`/billing/${what}`, plan ? { plan } : {})).url); });
+  const portal = () => run('portal', async () => { window.location.assign((await post('/billing/portal')).url); });
   const leave = async () => { await refreshConfig(); navigate('/', { replace: true }); };
   const startEdit = () => { setName(account?.name ?? ''); setEditing(true); };
   const saveProfile = (e: FormEvent) => {
@@ -139,20 +137,21 @@ export default function AccountPage() {
   const docLimit = tier === 'free' ? account?.free.bytes ?? 0 : tier === 'max' && fileLimit ? fileLimit : config.uploads.maxConvertBytes;
   const mediaLimit = tier === 'free' ? account?.free.bytes ?? 0 : config.uploads.maxTranscribeBytes;
   const locked = tier === 'free' && !account?.freeLeft;
-  const paidUse = (u?: Used) => (tier === 'free' ? (locked ? 'Free try used' : 'Included in your free try') : u ? `${u.used} of ${u.limit} used today` : 'Included');
+  const paidUse = (u?: Used) => (tier === 'free' ? (locked ? 'Free try used' : '1 free try') : u ? `${u.used} of ${u.limit} today` : 'Included');
 
   const services = [
-    { name: 'Image and PDF tools', text: 'Convert, resize, merge, split, compress and read text from scans', state: 'No limit', on: true },
-    { name: 'Message ideas and share links', text: 'Browse, copy and send messages as cards', state: 'No limit', on: true },
-    { name: 'Office and photo formats', text: 'Word, Excel, PowerPoint, HEIC, RAW, PSD and TIFF to images or PDF', state: paidUse(today?.convert), on: !locked },
-    { name: 'Transcripts', text: 'Turn recordings and videos into text', state: paidUse(today?.transcribe), on: !locked },
-    { name: 'Video links', text: 'Look up and download from a link', state: tier === 'free' && today ? `${today.links.used} of ${today.links.limit} lookups today` : paidUse(today?.links), on: !locked },
+    { Icon: Images, name: 'Images and PDFs', state: 'No limit', on: true },
+    { Icon: MessageSquareText, name: 'Messages', state: 'No limit', on: true },
+    { Icon: Share2, name: 'Share links', state: 'Kept 24 hours', on: true },
+    { Icon: FileText, name: 'Office and photos', state: paidUse(today?.convert), on: !locked },
+    { Icon: AudioLines, name: 'Transcripts', state: paidUse(today?.transcribe), on: !locked },
+    { Icon: CirclePlay, name: 'Video links', state: tier === 'free' && today ? `${today.links.used} of ${today.links.limit} today` : paidUse(today?.links), on: !locked },
   ];
   const kinds = [
-    { name: 'PDF', formats: 'PDF', max: docLimit, compress: true, zip: true },
-    { name: 'Images', formats: 'JPG, PNG, WebP, HEIC, TIFF, RAW, PSD', max: docLimit, compress: true, zip: true },
-    { name: 'Office', formats: 'Word, Excel, PowerPoint, OpenDocument', max: docLimit, compress: false, zip: true },
-    { name: 'Audio and video', formats: 'MP4, MOV, WebM, MP3, M4A, WAV', max: mediaLimit, compress: false, zip: false },
+    { name: 'PDF', formats: 'Merge and split', max: docLimit, extras: 'Compress and ZIP' },
+    { name: 'Images', formats: 'JPG, PNG, WebP, HEIC, TIFF, RAW, PSD', max: docLimit, extras: 'Compress and ZIP' },
+    { name: 'Office', formats: 'Word, Excel, PowerPoint', max: docLimit, extras: 'ZIP' },
+    { name: 'Audio and video', formats: 'MP4, MOV, WebM, MP3, M4A, WAV', max: mediaLimit, extras: 'Turn into text' },
   ];
 
   return (
@@ -184,40 +183,24 @@ export default function AccountPage() {
 
       {account && plan && (
         <>
-          <Section id="plan" title="Subscription" note="Your plan and what you pay.">
+          <Section id="plan" title="Subscription">
             <div className="ac-plan">
               <div>
-                <p className="ac-plan-name">{TIER_NAME[tier]} <span className={`acc-badge${owing ? '' : ' is-on'}`}>{owing ? 'Payment failed' : plan.ending ? 'Ending' : 'Current plan'}</span></p>
-                <p className="ac-muted">
-                  {owing ? 'Your last payment did not go through. Update your card to keep the plan.'
-                    : tier === 'free' ? (account.freeLeft ? `You have 1 free try: a file up to ${size(account.free.bytes)}, or a recording up to ${minutes(account.free.seconds)}.` : 'You have used your free try.')
+                <p className="ac-plan-name">{TIER_NAME[tier]} subscription{(owing || plan.ending) && <span className={`acc-badge${owing ? '' : ' is-on'}`}>{owing ? 'Payment failed' : 'Ending'}</span>}</p>
+                {tier !== 'free' && (
+                  <p className="ac-muted">
+                    {owing ? 'Your last payment did not go through. Update your card to keep the plan.'
                       : !plan.active ? 'You are an administrator, so every tool is open to you.'
                         : plan.renews && (plan.ending ? `You can use everything until ${day(plan.renews)}. You will not be charged again.` : `Renews on ${day(plan.renews)}.`)}
-                </p>
+                  </p>
+                )}
               </div>
-              <p className="ac-cost"><strong>{tier === 'free' ? '$0' : tier === 'max' && tiers ? money(tiers.max.cents) : priceOf(config)}</strong> a month</p>
+              <p className="ac-cost"><strong>{tier === 'free' ? '$0' : tier === 'max' && tiers ? money(tiers.max.cents) : priceOf(config)}</strong>{tier !== 'free' && ' a month'}</p>
             </div>
-            {(plan.active || owing) && <Submit type="button" className="ws-btn ac-btn" busy={busy === 'portal'} onClick={() => open('portal')}>{busy !== 'portal' && <CreditCard size={16} />} {owing ? 'Update card' : 'Change card or cancel'}</Submit>}
-
-            {!owing && tier !== 'max' && (tier === 'free' || (tiers && plan.active)) && (
-              <div className={`ac-offers${tier === 'free' && tiers ? ' is-two' : ''}`}>
-                {tier === 'free' && (
-                  <div className="ac-offer">
-                    <h3>Monthly</h3><p className="ac-cost"><strong>{priceOf(config)}</strong> a month</p>
-                    <Points items={planPoints(config)} />
-                    {plan.onSale ? <Submit type="button" className="ws-btn ac-btn" busy={busy === 'monthly'} onClick={() => open('checkout', 'monthly')}>Get the monthly plan</Submit> : <p className="ac-muted">The monthly plan isn’t on sale yet.</p>}
-                  </div>
-                )}
-                {tiers && (
-                  <div className="ac-offer">
-                    <h3>Max</h3><p className="ac-cost"><strong>{money(tiers.max.cents)}</strong> a month</p>
-                    <Points items={maxPoints(config)} />
-                    {plan.onSale ? <Submit type="button" className="ws-btn ws-btn-line ac-btn" busy={busy === 'max'} onClick={() => open('checkout', 'max')}>{tier === 'monthly' ? 'Upgrade to Max' : 'Get Max'}</Submit> : <p className="ac-muted">Max isn’t on sale yet.</p>}
-                  </div>
-                )}
-              </div>
-            )}
-            {!owing && tier === 'free' && plan.onSale && <p className="ac-muted">Tax is added where the law asks for it. You pay on Stripe’s page, so your card details never reach this app.</p>}
+            <div className="ac-buttons">
+              {!owing && (tier === 'free' || (tier === 'monthly' && tiers && plan.active)) && <Link className="ws-btn ac-btn" to="/pricing">Upgrade</Link>}
+              {(plan.active || owing) && <Submit type="button" className="ws-btn ws-btn-line ac-btn" busy={busy === 'portal'} onClick={portal}>{busy !== 'portal' && <CreditCard size={16} />} {owing ? 'Update card' : 'Change card or cancel'}</Submit>}
+            </div>
           </Section>
 
           {storage && (
@@ -241,48 +224,45 @@ export default function AccountPage() {
           )}
 
           {saving && (
-            <Section id="saving" title="Where to save files" note="Choose where finished files go.">
+            <Section id="saving" title="Where to save files">
               <fieldset className="ac-places" disabled={Boolean(busy)}>
                 <legend className="visually-hidden">Where to save files</legend>
                 {([
-                  ['app', <HardDrive key="i" size={20} strokeWidth={1.6} />, 'My SMS App', storage ? `Kept for ${keptFor(storage.keepHours)}, then deleted` : 'Temporary storage'],
-                  ['device', <Smartphone key="i" size={20} strokeWidth={1.6} />, 'This device', 'Saved to your phone or computer. No copy stays here'],
-                  ['drive', <FaGoogleDrive key="i" size={19} />, 'Google Drive', saving.drive.email ? `Connected as ${saving.drive.email}` : 'Not connected'],
-                ] as Array<[SaveTo, ReactNode, string, string]>).map(([id, icon, title, text]) => {
+                  ['app', <Cloud key="i" size={21} strokeWidth={1.6} />, 'Cloud'],
+                  ['device', <Smartphone key="i" size={21} strokeWidth={1.6} />, 'Devices'],
+                  ['drive', <FaGoogleDrive key="i" size={19} />, 'Google Drive'],
+                ] as Array<[SaveTo, ReactNode, string]>).map(([id, icon, title]) => {
                   const off = id === 'drive' && !saving.drive.email;
                   return (
                     <div key={id} className="ac-place">
                       <label className={off ? 'is-off' : undefined}>
                         <input type="radio" name="save-to" checked={saving.to === id} disabled={off} onChange={() => saveTo(id)} />
-                        {icon}<span><b>{title}</b><small>{text}</small></span>
+                        <i aria-hidden="true">{icon}</i><b>{title}</b>
                       </label>
+                      {id === 'app' && storage && <small>Kept for {keptFor(storage.keepHours)}, then deleted</small>}
                       {id === 'drive' && <button type="button" className="ws-ghost" onClick={() => drive(!off)}>{off ? 'Connect' : 'Disconnect'}</button>}
                     </div>
                   );
                 })}
               </fieldset>
-              <p className="ac-muted">My SMS App can only see the files it puts in your Drive, never the rest.</p>
             </Section>
           )}
 
-          <Section id="services" title="Services" note="What is active on your account.">
-            <ul className="ac-rows">
+          <Section id="services" title="Services">
+            <ul className="ac-tiles">
               {services.map((s) => (
-                <li key={s.name} className={s.on ? undefined : 'is-off'}>{s.on ? <Check size={18} className="ac-yes" aria-hidden="true" /> : <Minus size={18} className="ac-no" aria-hidden="true" />}
-                  <div><b>{s.name}</b><small>{s.text}</small></div>
-                  <span>{s.state}</span></li>
+                <li key={s.name} className={s.on ? undefined : 'is-off'}><s.Icon size={20} strokeWidth={1.6} aria-hidden="true" /><b>{s.name}</b><small>{s.state}</small></li>
+              ))}
+            </ul>
+            <h3 className="ac-sub">File types and sizes</h3>
+            <ul className="ac-tiles is-two">
+              {kinds.map((k) => (
+                <li key={k.name}><b>{k.name}</b><strong>Up to {size(k.max)}</strong><small>{k.formats}</small><small>{k.extras}</small></li>
               ))}
             </ul>
           </Section>
 
-          <Section id="limits" title="File types and sizes" note={`The largest single file on the ${TIER_NAME[tier]} plan. ZIP packs several finished files into one download.`}>
-            <table className="ac-table">
-              <thead><tr><th scope="col">Type</th><th scope="col">Largest file</th><th scope="col">Compress</th><th scope="col">ZIP</th></tr></thead>
-              <tbody>{kinds.map((k) => <tr key={k.name}><th scope="row">{k.name}<small>{k.formats}</small></th><td>{size(k.max)}</td><td><YesNo yes={k.compress} /></td><td><YesNo yes={k.zip} /></td></tr>)}</tbody>
-            </table>
-          </Section>
-
-          <Section id="settings" title="Settings" note="Password and devices.">
+          <Section id="settings" title="Settings">
             {account.password ? (
               <form className="acc-form ac-form" onSubmit={changePassword}>
                 <input type="hidden" name="username" autoComplete="username" value={account.email} />

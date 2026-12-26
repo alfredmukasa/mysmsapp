@@ -2628,13 +2628,3 @@ option { background: #18181b; color: #f4f4f5; }
   .adm-nav a span { font-size: 13px; }
   .adm-two { grid-template-columns: 1fr; }
 }
-
-/* The full footer, on the account page */
-.ws-foot.is-full { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 32px 48px; padding-top: 40px; padding-bottom: 20px; font-size: 14px; }
-.ws-foot-brand p { max-width: 34ch; margin: 12px 0 0; line-height: 1.55; }
-.ws-foot.is-full nav { gap: 24px clamp(28px, 5vw, 64px); }
-.ws-foot.is-full nav div { display: grid; align-content: start; }
-.ws-foot h2 { margin: 0 0 6px; color: var(--ink); font-size: 14px; font-weight: 600; }
-.ws-foot.is-full nav a { padding: 6px 0; }
-.ws-foot-end { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 20px; margin: 0; padding-top: 18px; border-top: 1px solid var(--line); font-size: 13px; }
-@media (max-width: 760px) { .ws-foot.is-full { grid-template-columns: minmax(0, 1fr); } .ws-foot.is-full nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } }

@@ -60,7 +60,7 @@ test.describe('accounts', () => {
     await button(page, 'Sign in').click();
     await expect(page).toHaveURL('/video-downloader');
     await session(page).click();
-    await expect(page.getByText('You have 1 free try')).toBeVisible();
+    await expect(page.getByText('Free subscription')).toBeVisible();
     await expect(page.getByText(email)).toBeVisible();
     await button(page, 'Sign out').click();
     await expect(session(page)).toHaveText('Sign in');
@@ -130,10 +130,10 @@ test.describe('the monthly plan', () => {
   test('is bought and cancelled on the payment service’s own pages', async ({ page }) => {
     await signIn(page, { plan: false });
     await page.goto('/account');
+    await page.getByRole('link', { name: 'Upgrade' }).click();
     await button(page, 'Get the monthly plan').click();
     await expect(page.getByRole('heading', { name: 'Pretend payment page' })).toBeVisible();
     await page.goBack(); // changing your mind costs nothing
-    await expect(page.getByText('You have 1 free try')).toBeVisible();
     await button(page, 'Get the monthly plan').click();
     await button(page, 'Pay $6.00').click();
     await expect(page.getByText('Thank you. Your monthly plan is on.')).toBeVisible();
@@ -160,12 +160,10 @@ test('pricing leads to an account, and then to the plan', async ({ page }) => {
   const plan = page.getByRole('region', { name: 'Monthly plan' });
   await expect(plan).toContainText('$6 a month');
   await plan.getByRole('link', { name: 'Get the monthly plan' }).click();
-  await expect(page).toHaveURL(/\/signup\?next=%2Faccount$/);
+  await expect(page).toHaveURL(/\/signup\?next=%2Fpricing$/);
   await signIn(page, { plan: false });
   await page.goto('/pricing');
   await expect(session(page)).toHaveText('Account');
   await expect(page.getByRole('link', { name: 'Sign up' })).toHaveCount(0);
-  await plan.getByRole('link', { name: 'Get the monthly plan' }).click();
-  await expect(page).toHaveURL(/\/account$/);
-  await expect(page.getByRole('button', { name: 'Get the monthly plan' })).toBeVisible();
+  await expect(plan.getByRole('button', { name: 'Get the monthly plan' })).toBeVisible();
 });

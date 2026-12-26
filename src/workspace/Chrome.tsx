@@ -120,27 +120,10 @@ export function AuthHeader() {
 /** Rests on the bottom of the screen when a page is short, and follows the content when it is long. */
 export function Footer() {
   const { pathname } = useLocation();
-  const config = useConfig();
-  const brand = (
-    <span>{pathname === '/' ? 'Images and PDFs convert on your device.' : `© ${new Date().getFullYear()} My SMS App`}</span>
-  );
-  // The account page closes with the full map of the app; tool pages keep one quiet line.
-  if (pathname !== '/account' || !config?.user) {
-    return <footer className="ws-foot">{brand}<nav aria-label="Footer"><Link to="/pricing">Pricing</Link><Link to="/about">About</Link><Link to="/docs">Docs</Link><Link to="/terms">Terms</Link><Link to="/refunds">Refunds</Link></nav></footer>;
-  }
   return (
-    <footer className="ws-foot is-full">
-      <div className="ws-foot-brand">
-        <span className="ws-brand"><span className="ws-brand-icon"><MessageSquareText size={17} strokeWidth={1.8} /></span>My SMS App</span>
-        <p>Convert files, work with video and write messages in one place.</p>
-      </div>
-      <nav aria-label="Footer">
-        <div><h2>Tools</h2><Link to="/">Convert</Link><Link to="/video-downloader">Video</Link><Link to="/messages">Messages</Link></div>
-        <div><h2>Account</h2><a href="#plan">Plan</a>{config.plan?.tiers && <a href="#storage">Storage</a>}<a href="#settings">Settings</a></div>
-        <div><h2>My SMS App</h2><Link to="/pricing">Pricing</Link><Link to="/about">About</Link><Link to="/docs">Docs</Link></div>
-        <div><h2>Legal</h2><Link to="/terms">Terms</Link><Link to="/refunds">Refunds</Link></div>
-      </nav>
-      <p className="ws-foot-end">{brand}<span>Payments are handled by Stripe.</span></p>
+    <footer className="ws-foot">
+      <span>{pathname === '/' ? 'Images and PDFs convert on your device.' : `© ${new Date().getFullYear()} My SMS App`}</span>
+      <nav aria-label="Footer"><Link to="/pricing">Pricing</Link><Link to="/about">About</Link><Link to="/docs">Docs</Link><Link to="/terms">Terms</Link><Link to="/refunds">Refunds</Link></nav>
     </footer>
   );
 }
