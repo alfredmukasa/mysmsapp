@@ -159,11 +159,13 @@ describe('accounts', () => {
       expect((await body(again)).code).toBe('USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL');
     });
 
-    it('lets an owner ask for a fresh confirm link', async () => {
+    it('lets an owner ask for a fresh confirm link, the way the page does', async () => {
       const app = off();
-      await signUp(app, 'admin@example.test');
+      const cookie = cookies(await signUp(app, 'admin@example.test')); // sign-up mints a session even unconfirmed
       await mail(app, /Confirm/);
-      expect((await app.post('/api/auth/send-verification-email', { email: 'admin@example.test' }, anyone)).status).toBe(200);
+      // The page resends with that session cookie present, and the typed-in case may differ.
+      const r = await app.post('/api/auth/send-verification-email', { email: 'Admin@Example.Test' }, { user: null, headers: { cookie } });
+      expect(r.status).toBe(200);
       await mail(app, /Confirm/, 2);
     });
   });

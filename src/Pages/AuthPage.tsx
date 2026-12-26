@@ -74,7 +74,7 @@ export default function AuthPage({ view }: { view: View }) {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     void run(async () => {
-      if (view === 'signin') { await post('sign-in/email', { email, password }); const fresh = await refreshConfig(); if (fresh?.user) navigate(next, { replace: true }); else { await post('send-verification-email', { email }); setConfirmMode(true); setSent(true); } }
+      if (view === 'signin') { await post('sign-in/email', { email, password }); const fresh = await refreshConfig(); if (fresh?.user) navigate(next, { replace: true }); else { setConfirmMode(true); setSent(true); } }
       if (view === 'signup') { await post('sign-up/email', { name, email, password }); setPassword(''); const fresh = await refreshConfig(); if (fresh?.user) navigate(next, { replace: true }); else setSent(true); }
       if (view === 'forgot') { await post('request-password-reset', { email }); setSent(true); }
       if (view === 'reset') { await post('reset-password', { token, newPassword: password }); setPassword(''); setDone(true); void refreshConfig(); }
@@ -105,8 +105,8 @@ export default function AuthPage({ view }: { view: View }) {
   );
   else if (sent) body = (
     <>
-      <p className="acc-text" role="status"><MailCheck size={20} strokeWidth={1.7} aria-hidden="true" /><span>Check <strong>{email}</strong>. {confirming ? 'We’ve sent a link to confirm your address. It works for one day.' : 'If it has an account, a link is on its way. It works for 30 minutes.'}</span></p>
-      <p className="acc-small">Nothing there? Look in your spam folder{confirming && <>, or <button type="button" className="acc-link" disabled={busy} onClick={() => run(async () => { await post('send-verification-email', { email }); setInfo('Sent again.'); })}>send it again</button></>}.</p>
+      <p className="acc-text" role="status"><MailCheck size={20} strokeWidth={1.7} aria-hidden="true" /><span>Check <strong>{email}</strong>. {view === 'signup' ? 'We’ve sent a link to confirm your address. It works for one day.' : confirmMode ? 'If this account still needs confirming, open the link in your email, or send a new one below.' : 'If it has an account, a link is on its way. It works for 30 minutes.'}</span></p>
+      <p className="acc-small">Nothing there? Look in your spam folder{confirming && <>, or <button type="button" className="acc-link" disabled={busy} onClick={() => run(async () => { try { await post('send-verification-email', { email }); } catch { /* keep it neutral whatever the account state */ } setInfo('If that account needs confirming, a link is on its way.'); })}>send it again</button></>}.</p>
     </>
   );
   else if (linkBroken) body = (
