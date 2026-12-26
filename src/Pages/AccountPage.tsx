@@ -1,6 +1,6 @@
-import { Check, CreditCard, LogOut, Sparkles } from 'lucide-react';
+import { Check, CreditCard, LogOut, SlidersHorizontal, Sparkles } from 'lucide-react';
 import React, { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, priceOf, refreshConfig, useConfig } from '../api/client';
 import { say } from '../workspace/account';
 import { minutes, planPoints, size } from '../workspace/plan';
@@ -75,7 +75,10 @@ export default function AccountPage() {
     <main className="ws acc is-wide">
       <header className="acc-head">
         <div><h1>Your account</h1><p>{config.user.email}</p></div>
-        <button type="button" className="ws-ghost" disabled={Boolean(busy)} onClick={() => run('out', async () => { await api('/auth/sign-out', { method: 'POST', json: {} }); await leave(); })}><LogOut size={15} /> Sign out</button>
+        <div className="acc-head-acts">
+          {config.user.admin && <Link to="/settings" className="ws-ghost"><SlidersHorizontal size={15} /> Admin</Link>}
+          <button type="button" className="ws-ghost" disabled={Boolean(busy)} onClick={() => run('out', async () => { await api('/auth/sign-out', { method: 'POST', json: {} }); await leave(); })}><LogOut size={15} /> Sign out</button>
+        </div>
       </header>
       {error && <p className="ws-notice" role="alert">{error}</p>}
       {info && <p className="ws-notice is-info" role="status">{info}</p>}

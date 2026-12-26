@@ -92,7 +92,13 @@ function Overview() {
   const { data, error } = useLoad<AdminOverview>(adminOverview);
   if (error) return <Problem e={error} />;
   if (!data) return <Loading />;
-  const peak = Math.max(1, ...data.signups.map((s) => s.n));
+  const byDay = new Map(data.signups.map((s) => [s.day, s.n]));
+  const series = Array.from({ length: 14 }, (_, i) => {
+    const d = new Date(Date.now() - (13 - i) * 86400000).toISOString().slice(0, 10);
+    return { day: d, n: byDay.get(d) ?? 0 };
+  });
+  const peak = Math.max(1, ...series.map((s) => s.n));
+  const total = series.reduce((a, b) => a + b.n, 0);
   const tiles = [
     { label: 'People', value: data.users },
     { label: 'Paying', value: data.paying },
@@ -111,9 +117,8 @@ function Overview() {
       <div className="adm-two">
         <section className="acc-card">
           <h3>New sign-ups <small>(14 days)</small></h3>
-          <div className="adm-bars" role="img" aria-label={`${data.signups.reduce((a, b) => a + b.n, 0)} sign-ups in 14 days`}>
-            {data.signups.length === 0 && <p className="acc-small">No sign-ups yet.</p>}
-            {data.signups.map((s) => (
+          <div className="adm-bars" role="img" aria-label={`${total} sign-ups in the last 14 days`}>
+            {series.map((s) => (
               <span key={s.day} className="adm-bar" style={{ height: `${Math.round((s.n / peak) * 100)}%` }} title={`${s.day}: ${s.n}`} />
             ))}
           </div>
@@ -196,7 +201,7 @@ function People() {
             <h3>Delete this account?</h3>
             <p className="acc-text">This removes <strong>{confirmDel.email}</strong>, their files and transcripts, and ends any plan. It cannot be undone. Type the email to confirm.</p>
             <input type="text" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={confirmDel.email} aria-label="Type the email to confirm" autoComplete="off" />
-            <div className="adm-rows">
+            <div className="adm-modal-acts">
               <button type="button" className="ws-ghost" onClick={() => setConfirmDel(null)}>Cancel</button>
               <button type="button" className="ws-btn is-danger" disabled={typed !== confirmDel.email || busy === 'del'} onClick={() => act('del', () => adminDelete(confirmDel.id).then(() => { setNote(`Deleted ${confirmDel.email}.`); setConfirmDel(null); }))}>Delete for good</button>
             </div>
