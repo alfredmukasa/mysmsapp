@@ -34,7 +34,7 @@ test.describe('admin panel', () => {
     await expect(page.getByRole('heading', { name: 'Admin', exact: true })).toHaveCount(0);
   });
 
-  test('the owner sees the admin panel and can set a key without it echoing back', async ({ page }) => {
+  test('the owner sees the admin panel, and key fields stay write-only', async ({ page }) => {
     await signInAsAdmin(page);
     await page.goto('/settings');
     await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
