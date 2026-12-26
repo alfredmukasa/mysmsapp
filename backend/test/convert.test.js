@@ -21,6 +21,19 @@ test('capabilities report what is installed', async () => {
   if (strict) assert.deepEqual([body.office, body.imagemagick, body.pdf, body.raw, body.eps], [true, true, true, true, true]);
 });
 
+test('a file keeps its name, whatever letters are in it', async (t) => {
+  if (!tools.imagemagick && !tools.sips && !strict) return t.skip('no image tool');
+  for (const name of ['Name — Portfolio', 'Screenshot at 9.42.56\u202fPM', 'Résumé (1)', '履歴書 📄', 'a"b;c']) {
+    const res = await convert(`${name}.tiff`, fs.readFileSync(h.fixture('red.tiff')), { format: 'png' });
+    assert.equal(res.status, 200);
+    const header = res.headers.get('content-disposition');
+    assert.match(header, /^[\x20-\x7e]+$/);
+    assert.match(header, /^attachment; filename="[\w .()-]+"; filename\*=UTF-8''/);
+    assert.equal(decodeURIComponent(header.split("filename*=UTF-8''")[1]), `${name}.png`);
+    await res.arrayBuffer();
+  }
+});
+
 test('a known image converts with the right size and colour', async (t) => {
   if (!tools.imagemagick && !tools.sips && !strict) return t.skip('no image tool');
   for (const format of tools.imagemagick || strict ? ['jpg', 'png', 'webp'] : ['jpg', 'png']) {

@@ -39,6 +39,7 @@ const uploader = (limit) => {
       filename: (req, file, cb) => cb(null, 'upload'),
     }),
     limits: { fileSize: limit, files: 1, fields: 10, fieldSize: 16 * 1024 },
+    defParamCharset: 'utf8', // how browsers send file names
   }).single('file');
   return (req, res, next) => handler(req, res, (error) => {
     res.on('close', () => { if (req.workDir) media.rmrf(req.workDir); });
@@ -84,6 +85,12 @@ const sendError = (res, e, status, fallback) => {
 };
 
 const guardBins = (req, res, next) => (media.binsReady() ? next() : res.status(503).json({ message: media.missingBinsMessage() }));
+/** Send a finished file under its name. Headers are plain ASCII, so the full name goes in `filename*`. */
+const sendAs = (res, file, name, done) => {
+  const plain = name.replace(/[^\w .()-]/g, '_');
+  const full = encodeURIComponent(name.toWellFormed()).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  res.sendFile(path.resolve(file), { headers: { 'Content-Disposition': `attachment; filename="${plain}"; filename*=UTF-8''${full}` } }, done);
+};
 const safeName = (value, fallback) => String(value || '').replace(/\s+/g, ' ').replace(/[^\w .-]/g, '').replace(/^[ .]+/, '').slice(0, 80).trim() || fallback;
 
 /* ---- health ---- */
@@ -179,7 +186,7 @@ async function sendConversion(req, res, source, originalName, options, dir) {
     release = conversions.enter();
     const result = await convert(source, originalName, options, dir, clientGone(res));
     const name = `${path.basename(originalName, path.extname(originalName))}.${result.ext}`;
-    res.download(result.file, name, () => media.rmrf(dir));
+    sendAs(res, result.file, name, () => media.rmrf(dir));
   } catch (e) {
     media.rmrf(dir);
     sendError(res, e.expose || e.retryAfter ? e : { message: 'Conversion failed for this file.' }, 500, 'Conversion failed for this file.');

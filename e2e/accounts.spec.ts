@@ -107,6 +107,23 @@ test.describe('accounts', () => {
     await expect(page).toHaveURL('/');
   });
 
+  test('a refused upload says why, however large it is', async ({ page, problems }) => {
+    await page.goto('/about');
+    const answers = await page.evaluate(async () => {
+      const send = async (mb: number) => {
+        const body = new FormData();
+        body.append('file', new Blob([new Uint8Array(mb * 1024 * 1024)]), 'a.docx');
+        const r = await fetch('/api/convert-to-image', { method: 'POST', body });
+        return `${r.status} ${(await r.json()).code}`;
+      };
+      const out: string[] = [];
+      for (const mb of [1, 3, 3, 3, 20, 20, 60]) out.push(await send(mb));
+      return out;
+    });
+    expect(new Set(answers)).toEqual(new Set(['401 signin']));
+    problems.length = 0; // the browser notes each 401 in its console
+  });
+
   test('a password can be changed and the account deleted', async ({ page }) => {
     await signIn(page, { plan: false });
     await page.goto('/account');
