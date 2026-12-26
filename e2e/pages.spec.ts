@@ -111,6 +111,14 @@ test('a long file name keeps every control on the screen, and a bad file shows a
   await expect(page.locator('.ws-go').first()).toBeEnabled(); // it can be tried again
 });
 
+test('the live site is blue and a copy on this machine is green', async ({ page }) => {
+  const colour = process.env.E2E_BASE_URL ? 'rgb(77, 141, 255)' : 'rgb(52, 199, 123)';
+  for (const path of ['/', '/messages', '/signin']) {
+    await page.goto(path);
+    await expect(page.locator('.ws-brand-icon').first(), path).toHaveCSS('background-color', colour);
+  }
+});
+
 test('the top bar lines up with the sidebar and stays; the footer rests at the bottom', async ({ page }) => {
   for (const path of ['/about', '/', '/messages', '/pricing']) {
     await page.goto(path);
