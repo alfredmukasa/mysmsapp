@@ -58,6 +58,8 @@ async function config(request: Request, env: Env): Promise<Response> {
     user: user && now ? { email: user.email, name: user.name, admin: user.admin, ...now } : null,
     plan: { cents: PLAN.cents, onSale: paymentsReady(env), freeBytes: free.bytes, freeSeconds: free.seconds },
     uploads: { sessions: true, directMaxBytes: DIRECT_MAX, maxTranscribeBytes: max.transcribe, maxConvertBytes: max.convert },
+    // Shown on the About/Contact page. Falls back to the sending address once email is set up.
+    supportEmail: str(env.SUPPORT_EMAIL) || str(env.MAIL_FROM),
   });
   // The page asks for this whenever it opens, which is when a session in use is extended.
   if (user) {

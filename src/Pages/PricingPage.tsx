@@ -39,6 +39,12 @@ export default function PricingPage() {
         </section>
       </div>
       <p className="acc-small price-note">{closed ? 'Accounts are not open yet.' : 'Prices are in US dollars. Tax is added where the law asks for it. You pay on Stripe’s page, so your card details never reach this app.'}</p>
+      {!closed && (
+        <p className="acc-small price-note">
+          Cancel any time. See our <Link to="/refunds">Refund Policy</Link> and{' '}
+          <Link to="/terms">Terms &amp; Conditions</Link>.
+        </p>
+      )}
     </main>
   );
 }

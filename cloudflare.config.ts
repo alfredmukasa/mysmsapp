@@ -74,6 +74,8 @@ export default defineConfig(({ mode }) => {
         AUTH_SECRET: secret('AUTH_SECRET', Boolean(mailFrom)),
         ...(mailFrom || local ? { EMAIL: bindings.sendEmail(mailFrom ? { allowedSenderAddresses: [mailFrom] } : {}) } : {}),
         MAIL_SITE_DAILY: bindings.text(setting('MAIL_SITE_DAILY', '1000')),
+        // Where people reach support, shown on the About page. Defaults to MAIL_FROM when left unset.
+        SUPPORT_EMAIL: bindings.text(setting('SUPPORT_EMAIL')),
         GOOGLE_CLIENT_ID: secret('GOOGLE_CLIENT_ID', on('GOOGLE_SIGN_IN')),
         GOOGLE_CLIENT_SECRET: secret('GOOGLE_CLIENT_SECRET', on('GOOGLE_SIGN_IN')),
         FACEBOOK_CLIENT_ID: secret('FACEBOOK_CLIENT_ID', on('FACEBOOK_SIGN_IN')),

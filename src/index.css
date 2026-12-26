@@ -431,6 +431,12 @@ body {
   line-height: 1.7;
 }
 
+.about-page h2 { max-width: 700px; margin: 2.1rem 0 0.4rem; font-size: 1.35rem; font-weight: 600; letter-spacing: -0.02em; }
+.about-page a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.about-page a:hover { color: var(--muted); }
+.legal-updated { font-size: 0.95rem !important; color: var(--line-strong) !important; margin-top: 0.2rem !important; }
+.about-legal { margin-top: 2rem !important; padding-top: 1.1rem; border-top: 1px solid var(--line); font-size: 1rem !important; }
+
 /* Bootstrap form + progress controls */
 .form-control:focus,
 .form-select:focus {

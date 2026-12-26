@@ -115,7 +115,7 @@ export function Footer() {
   return (
     <footer className="ws-foot">
       <span>{pathname === '/' ? 'Images and PDFs convert on your device.' : `© ${new Date().getFullYear()} My SMS App`}</span>
-      <nav aria-label="Footer"><Link to="/pricing">Pricing</Link><Link to="/about">About</Link><Link to="/docs">Docs</Link></nav>
+      <nav aria-label="Footer"><Link to="/pricing">Pricing</Link><Link to="/about">About</Link><Link to="/docs">Docs</Link><Link to="/terms">Terms</Link><Link to="/refunds">Refunds</Link></nav>
     </footer>
   );
 }

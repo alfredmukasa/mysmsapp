@@ -9,6 +9,7 @@ export type AppConfig = {
   user: { email: string; name?: string; admin: boolean; paid?: boolean; freeLeft?: boolean } | null;
   plan?: { cents: number; onSale: boolean; freeBytes: number; freeSeconds: number };
   uploads: { sessions: boolean; directMaxBytes?: number; maxTranscribeBytes: number; maxConvertBytes: number };
+  supportEmail?: string;
 };
 
 /** A value that components can follow. */
