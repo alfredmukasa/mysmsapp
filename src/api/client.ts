@@ -244,6 +244,33 @@ function refuseEarly(config: AppConfig | null, size: number) {
   else if (!user.paid && plan && size > plan.freeBytes) stop('plan_size', `The free try is for files up to ${Math.round(plan.freeBytes / 1024 / 1024)} MB. Larger files need the monthly plan (${priceOf(config)}).`);
 }
 
+/* ---- admin panel ---- */
+
+export type AdminOverview = { users: number; paying: number; comp: number; freeUsed: number; running: number; conversionsToday: number; priceCents: number; mrrCents: number; recent: { email: string; at: string }[]; signups: { day: string; n: number }[] };
+export type AdminUser = { id: string; email: string; name: string; joined: string; suspended: boolean; admin: boolean; plan: 'paid' | 'comp' | 'free' | 'free-used' | 'suspended'; paidUntil: number; cancelAtEnd: boolean };
+export type AdminUsage = { day: string; kinds: { kind: string; n: number }[]; topUsers: { email: string; n: number }[]; running: { id: string; email: string; status: string; progress: string; created_at: number }[] };
+export type AdminPayments = { counts: { active: number; paying: number; comp: number; mrrCents: number }; stripeLive: boolean; rows: { email: string; status: string; paidUntil: number; comp: boolean; viaStripe: boolean; cancelAtEnd: boolean; updated: number }[] };
+export type AdminServices = { maintenance: boolean; services: { convert: boolean; video: boolean; messages: boolean } };
+export type AdminSecretKey = 'GOOGLE_CLIENT_ID' | 'GOOGLE_CLIENT_SECRET' | 'APPLE_CLIENT_ID' | 'APPLE_CLIENT_SECRET' | 'FACEBOOK_CLIENT_ID' | 'FACEBOOK_CLIENT_SECRET' | 'STRIPE_SECRET_KEY' | 'STRIPE_WEBHOOK_SECRET';
+export type AdminSecrets = { connected: boolean; error?: boolean; secrets: { key: AdminSecretKey; set: boolean }[]; providers: { google: boolean; apple: boolean; facebook: boolean }; paymentsReady: boolean; features: string };
+export type AdminSetting = { key: string; kind: 'number' | 'flag' | 'text'; value: string; overridden: boolean };
+
+export const adminOverview = () => api<AdminOverview>('/admin/overview', {}, 'Could not load the overview.');
+export const adminUsers = (q = '', status = '', page = 0) => api<{ rows: AdminUser[]; page: number; more: boolean }>(`/admin/users?q=${encodeURIComponent(q)}&status=${status}&page=${page}`, {}, 'Could not load the people.');
+export const adminUsage = () => api<AdminUsage>('/admin/usage', {}, 'Could not load usage.');
+export const adminPayments = () => api<AdminPayments>('/admin/payments', {}, 'Could not load payments.');
+export const adminServices = () => api<AdminServices>('/admin/services', {}, 'Could not load the services.');
+export const adminSecrets = () => api<AdminSecrets>('/admin/secrets', {}, 'Could not load the secrets.');
+export const adminSettings = () => api<{ settings: AdminSetting[] }>('/admin/settings', {}, 'Could not load the settings.');
+export const adminContainer = () => api<{ ok?: boolean; status?: string }>('/health/container', {}, 'The media service did not answer.');
+
+export const adminGrant = (userId: string, days: number) => api('/admin/plan/grant', { method: 'POST', json: { userId, days } }, 'Could not grant the plan.');
+export const adminRevoke = (userId: string) => api('/admin/plan/revoke', { method: 'POST', json: { userId } }, 'Could not end the plan.');
+export const adminSuspend = (userId: string, suspended: boolean) => api('/admin/suspend', { method: 'POST', json: { userId, suspended } }, 'Could not change the account.');
+export const adminDelete = (userId: string) => api('/admin/delete', { method: 'POST', json: { userId } }, 'Could not delete the account.');
+export const adminPutSetting = (key: string, value: string) => api('/admin/settings', { method: 'POST', json: { key, value } }, 'Could not save the setting.');
+export const adminSetSecret = (key: AdminSecretKey, value: string) => api('/admin/secrets', { method: 'POST', json: { key, value } }, 'Could not set the secret.');
+
 export async function convertOnServer(file: File, options: { format: string; quality: string; width?: string }): Promise<Blob> {
   const config = await getConfig();
   const max = config?.uploads.maxConvertBytes;

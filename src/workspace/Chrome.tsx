@@ -10,6 +10,7 @@ import {
   type LucideIcon,
   MessageSquareText,
   PenLine,
+  SlidersHorizontal,
 } from 'lucide-react';
 
 type NavItem = {
@@ -53,9 +54,16 @@ export function AppNav() {
       {/* About and Docs live in the top bar now; the sidebar stays focused on the tools. */}
       {/* Signed-in people reach their account here; sign-in lives in the top bar. */}
       {config?.signIn && config.user && (
-        <NavLink className="ws-rail-about ws-rail-session" to="/account" title={config.user.email}>
-          <CircleUserRound size={17} strokeWidth={1.7} /> Account
-        </NavLink>
+        <div className="ws-rail-foot">
+          {config.user.admin && (
+            <NavLink className="ws-rail-about ws-rail-admin" to="/settings">
+              <SlidersHorizontal size={17} strokeWidth={1.7} /> Admin
+            </NavLink>
+          )}
+          <NavLink className="ws-rail-about ws-rail-session" to="/account" title={config.user.email}>
+            <CircleUserRound size={17} strokeWidth={1.7} /> Account
+          </NavLink>
+        </div>
       )}
     </header>
   );

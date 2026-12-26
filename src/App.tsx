@@ -16,6 +16,7 @@ const PricingPage = lazy(() => import('./Pages/PricingPage'));
 const DocsPage = lazy(() => import('./Pages/DocsPage'));
 const TermsPage = lazy(() => import('./Pages/TermsPage'));
 const RefundPage = lazy(() => import('./Pages/RefundPage'));
+const SettingsPage = lazy(() => import('./Pages/SettingsPage'));
 
 const RouteFallback = () => (
   <main className="ws">
@@ -75,6 +76,8 @@ const Shell = () => {
           <Route path="/forgot-password" element={<AuthPage key="forgot" view="forgot" />} />
           <Route path="/reset-password" element={<AuthPage key="reset" view="reset" />} />
           <Route path="/account" element={<AccountPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/settings/:section" element={<SettingsPage />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
         </Suspense>
