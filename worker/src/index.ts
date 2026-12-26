@@ -243,11 +243,23 @@ export async function dispatch(jobId: string, env: Env, ctx: ExecutionContext): 
   return 'waiting'; // the runner that frees up next, or the sweep, picks it up
 }
 
+/**
+ * The development server drops the connection when an upload is answered before it was read to the
+ * end, and shows a "fetch failed" page instead of the answer. Cloudflare delivers the answer by itself.
+ */
+async function readRest(request: Request, env: Env): Promise<void> {
+  if (env.ENVIRONMENT !== 'local' || !request.body || request.bodyUsed) return;
+  await request.body.pipeTo(new WritableStream()).catch(() => { /* already being read, or the person left */ });
+}
+
 export default {
   async fetch(request, env, ctx) {
     try {
-      return secure(await route(request, await withSettings(env), ctx));
+      const response = await route(request, await withSettings(env), ctx);
+      await readRest(request, env);
+      return secure(response);
     } catch (e) {
+      await readRest(request, env);
       if (e instanceof ApiError) return secure(errorResponse(e));
       log('error', { path: new URL(request.url).pathname, name: e instanceof Error ? e.name : 'unknown',
         // Messages can quote links, so they are only shown on this machine.
