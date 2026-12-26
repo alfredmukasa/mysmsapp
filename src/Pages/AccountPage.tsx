@@ -1,4 +1,4 @@
-import { AudioLines, CirclePlay, Cloud, CreditCard, FileText, Folder, Images, LogOut, MessageSquareText, Pencil, Share2, SlidersHorizontal, Smartphone } from 'lucide-react';
+import { AudioLines, CirclePlay, Cloud, FileText, Folder, Images, LogOut, MessageSquareText, Pencil, Share2, SlidersHorizontal, Smartphone } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { FaGoogleDrive } from 'react-icons/fa';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
@@ -62,6 +62,7 @@ export default function AccountPage() {
   const [info, setInfo] = useState('');
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState('');
+  const [passwordOpen, setPasswordOpen] = useState(false);
   const [old, setOld] = useState('');
   const [fresh, setFresh] = useState('');
   const [ask, setAsk] = useState<'' | 'files' | 'account'>('');
@@ -113,7 +114,7 @@ export default function AccountPage() {
     e.preventDefault();
     void run('password', async () => {
       await post('/auth/change-password', { currentPassword: old, newPassword: fresh, revokeOtherSessions: true });
-      setOld(''); setFresh(''); setInfo('Your password is changed, and your other devices are signed out.');
+      setOld(''); setFresh(''); setPasswordOpen(false); setInfo('Your password is changed, and your other devices are signed out.');
     });
   };
   const deleteAccount = (e: FormEvent) => {
@@ -198,8 +199,8 @@ export default function AccountPage() {
               <p className="ac-cost"><strong>{tier === 'free' ? '$0' : tier === 'max' && tiers ? money(tiers.max.cents) : priceOf(config)}</strong>{tier !== 'free' && ' a month'}</p>
             </div>
             <div className="ac-buttons">
-              {!owing && (tier === 'free' || (tier === 'monthly' && tiers && plan.active)) && <Link className="ws-btn ac-btn" to="/pricing">Upgrade</Link>}
-              {(plan.active || owing) && <Submit type="button" className="ws-btn ws-btn-line ac-btn" busy={busy === 'portal'} onClick={portal}>{busy !== 'portal' && <CreditCard size={16} />} {owing ? 'Update card' : 'Change card or cancel'}</Submit>}
+              {!owing && (tier === 'free' || (tier === 'monthly' && tiers && plan.active)) && <Link className="ws-btn ac-tiny" to="/pricing">Upgrade</Link>}
+              {(plan.active || owing) && <Submit type="button" className="ws-btn ws-btn-line ac-tiny" busy={busy === 'portal'} onClick={portal}>{owing ? 'Update card' : 'Change card or cancel'}</Submit>}
             </div>
           </Section>
 
@@ -264,12 +265,18 @@ export default function AccountPage() {
 
           <Section id="settings" title="Settings">
             {account.password ? (
-              <form className="acc-form ac-form" onSubmit={changePassword}>
-                <input type="hidden" name="username" autoComplete="username" value={account.email} />
-                <Field label="Current password" type="password" autoComplete="current-password" maxLength={128} value={old} onChange={(e) => setOld(e.target.value)} />
-                <Field label="New password" hint={<em>at least 10 characters</em>} type="password" autoComplete="new-password" minLength={10} maxLength={128} value={fresh} onChange={(e) => setFresh(e.target.value)} />
-                <Submit className="ws-btn ws-btn-line ac-btn" busy={busy === 'password'}>Change password</Submit>
-              </form>
+              <div className="ac-line">
+                <div><b>Password</b></div>
+                <button type="button" className="ws-ghost" aria-expanded={passwordOpen} onClick={() => { setOld(''); setFresh(''); setPasswordOpen(!passwordOpen); }}>{passwordOpen ? 'Cancel' : 'Edit password'}</button>
+                {passwordOpen && (
+                  <form className="acc-form ac-confirm" onSubmit={changePassword}>
+                    <input type="hidden" name="username" autoComplete="username" value={account.email} />
+                    <Field label="Current password" type="password" autoComplete="current-password" maxLength={128} value={old} onChange={(e) => setOld(e.target.value)} />
+                    <Field label="New password" hint={<em>at least 10 characters</em>} type="password" autoComplete="new-password" minLength={10} maxLength={128} value={fresh} onChange={(e) => setFresh(e.target.value)} />
+                    <Submit className="ws-btn ac-tiny" busy={busy === 'password'}>Save password</Submit>
+                  </form>
+                )}
+              </div>
             ) : <p className="ac-muted">You sign in with Google, so there is no password here.</p>}
             <div className="ac-line">
               <div><b>Other devices</b><small>Sign out everywhere except here.</small></div>

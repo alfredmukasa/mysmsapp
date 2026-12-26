@@ -25,11 +25,11 @@
 .ac-body { display: grid; gap: 20px; min-width: 0; align-content: start; }
 .ac-btn { justify-self: start; min-height: 46px; }
 
-.ac-plan { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px 32px; }
-.ac-plan > div { flex: 1 1 300px; }
-.ac-plan-name { display: flex; align-items: center; font-size: 1.5rem; font-weight: 600; letter-spacing: -.025em; }
+.ac-plan { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+.ac-plan > div { flex: 1; min-width: 0; }
+.ac-plan-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 1.5rem; font-weight: 600; letter-spacing: -.025em; }
 .ac-plan-name + p { margin-top: 6px !important; }
-.ac-plan-name .acc-badge { letter-spacing: 0; font-weight: 500; }
+.ac-plan-name .acc-badge { margin: 0; letter-spacing: 0; font-weight: 500; }
 .ac-cost { color: var(--muted); font-size: 14.5px; white-space: nowrap; }
 .ac-cost strong { margin-right: 2px; color: var(--ink); font-size: 1.9rem; font-weight: 600; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
 
@@ -53,6 +53,9 @@
 
 .ac-buttons { display: flex; flex-wrap: wrap; gap: 10px; }
 .ac-buttons a { text-decoration: none; }
+/* Small to look at; the tap area reaches past the edge so it is still easy to hit */
+.ws-btn.ac-tiny { position: relative; justify-self: start; min-height: 32px; padding: 5px 14px; border-radius: 8px; font-size: 13px; }
+.ac-tiny::after { content: ''; position: absolute; inset: -6px 0; }
 
 /* Three equal rows; icon, name and action each keep their own line down the list */
 .ac-places { min-width: 0; margin: 0; padding: 0; border: 1px solid var(--line-strong); border-radius: 14px; }
@@ -73,15 +76,14 @@
 .ac-tiles small { font-size: 13px; }
 .ac-tiles .is-off b { color: var(--muted); }
 
-.ac-form { max-width: 420px; margin: 0; }
 .ac-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; }
-.ac-line > div:first-child { flex: 1 1 220px; }
-.ac-form + .ac-line, .ac-muted + .ac-line { padding-top: 20px; border-top: 1px solid var(--line); }
+.ac-line > div:first-child { flex: 1 1 130px; min-width: 0; }
+.ac-body > .ac-line + .ac-line, .ac-muted + .ac-line { padding-top: 20px; border-top: 1px solid var(--line); }
 .ac-danger { border: 1px solid rgba(229,72,77,.5); border-radius: 14px; }
 .ac-danger .ac-line { padding: 18px; }
 .ac-danger .ac-line + .ac-line { border-top: 1px solid rgba(229,72,77,.3); }
 .ac .ac-danger .ws-ghost { border-color: rgba(229,72,77,.6); color: #ff9592; }
-.ac-confirm { flex: 1 0 100%; display: grid; gap: 14px; margin: 4px 0 0; max-width: 420px; }
+.ac-confirm { flex: 1 0 100%; display: grid; grid-template-columns: minmax(0, 420px); gap: 14px; margin: 4px 0 0; }
 .ac-btn.is-red { background: #d13b40; color: #fff; }
 .ac-btn.is-red:hover:not(:disabled) { background: #dc4a4f; }
 .ac :is(button, input[type=radio]):focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
@@ -91,7 +93,7 @@
   .ac { padding-top: 20px; }
   .ac-face { width: 60px; height: 60px; font-size: 21px; }
   .ac-who { flex-basis: 180px; }
-  .ac-acts, .ac-plan > div { flex-basis: 100%; }
+  .ac-acts { flex-basis: 100%; }
   .ac-acts .ws-ghost { flex: 1; justify-content: center; }
   .ac-edit { grid-template-columns: minmax(0, 1fr); }
   .ac-edit .acc-go { width: 100%; }

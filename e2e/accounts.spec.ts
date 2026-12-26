@@ -109,9 +109,10 @@ test.describe('accounts', () => {
   test('a password can be changed and the account deleted', async ({ page }) => {
     await signIn(page, { plan: false });
     await page.goto('/account');
+    await button(page, 'Edit password').click();
     await page.getByLabel('Current password').fill(PASSWORD);
     await page.getByLabel(/^New password/).fill('a much better secret');
-    await button(page, 'Change password').click();
+    await button(page, 'Save password').click();
     await expect(page.getByRole('status').first()).toContainText('Your password is changed');
     await button(page, 'Delete account').click();
     await page.getByLabel('Your password').fill(PASSWORD);
