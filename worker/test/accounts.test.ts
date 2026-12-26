@@ -54,7 +54,7 @@ describe('accounts', () => {
     const entered = await signIn(app);
     const cookie = cookies(entered);
     expect(entered.headers.get('set-cookie')).toMatch(/HttpOnly.*SameSite=Lax/i);
-    expect((await body(app.call('/api/config', { ...anyone, headers: { cookie } }))).user).toEqual({ email: ANA, name: 'Ana', admin: false, paid: false, freeLeft: true });
+    expect((await body(app.call('/api/config', { ...anyone, headers: { cookie } }))).user).toEqual({ email: ANA, name: 'Ana', admin: false, paid: false, freeLeft: true, saveTo: 'device' });
     expect(await seen(app, cookie)).toBe(200);
     expect((await app.post('/api/auth/sign-out', {}, { ...anyone, headers: { cookie } })).status).toBe(200);
     expect(await seen(app, cookie)).toBe(401); // a copy of the cookie is worthless too

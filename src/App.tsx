@@ -4,6 +4,7 @@ import HomePage from './Pages/HomePage';
 import AboutPage from './Pages/AboutPage';
 import { AppNav, AuthHeader, Footer, TopBar } from './workspace/Chrome';
 import { AccountPrompt } from './workspace/AccountPrompt';
+import { SaveNotice } from './workspace/SaveNotice';
 import './Styles/workspace.css';
 import './Styles/account.css';
 
@@ -84,6 +85,7 @@ const Shell = () => {
         </Suspense>
         {!isAuth && <Footer />}
       </div>
+      <SaveNotice />
       <AccountPrompt />
     </div>
   );

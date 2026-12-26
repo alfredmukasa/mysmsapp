@@ -36,9 +36,16 @@ async function outside(req, res, url) {
     return true;
   }
   const tell = async (type, object) => { const text = stripe.event(type, object); await fetch(`http://localhost:${port}/api/billing/webhook`, { method: 'POST', body: text, headers: { 'stripe-signature': await sign(text, SIGNING) } }); };
-  const [, what, id] = /^\/(pay|manage)\/(\w+)$/.exec(url.pathname) ?? [];
-  if (what && req.method === 'GET') { page(res, what === 'pay' ? 'Pretend payment page' : 'Pretend plan page', what === 'pay' ? 'Pay $6.00' : 'Cancel plan'); return true; }
+  const [, what, id] = /^\/(pay|manage|change)\/(\w+)$/.exec(url.pathname) ?? [];
+  if (what && req.method === 'GET') { 
+    const session = stripe.state.sessions.find((s) => s.id === id);
+    const cents = stripe.state.prices.find((p) => p.id === session?.price)?.unit_amount ?? 600;
+    const [title, button] = { pay: ['Pretend payment page', `Pay $${(cents / 100).toFixed(2)}`], manage: ['Pretend plan page', 'Cancel plan'], change: ['Pretend change page', 'Change to Max'] }[what];
+    page(res, title, button);
+    return true;
+  }
   if (what === 'pay') { const session = stripe.state.sessions.find((s) => s.id === id); await tell('customer.subscription.created', stripe.pay(id)); return to(session.success_url); }
+  if (what === 'change') { await tell('customer.subscription.updated', stripe.change()); return to(url.searchParams.get('back')); }
   if (what === 'manage') { for (const s of stripe.state.subscriptions) if (s.customer === id) { s.cancel_at_period_end = true; await tell('customer.subscription.updated', s); } return to(url.searchParams.get('back')); }
   return false;
 }

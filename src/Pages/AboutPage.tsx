@@ -22,7 +22,8 @@ const AboutPage = () => {
           <h2>What we believe</h2>
           <p>
             Tools should be fast, honest and respectful of your files. Wherever the work can be done
-            on your own device, we do it there, so your images and PDFs never leave your browser. When
+            on your own device, we do it there, so your images and PDFs do not leave your browser unless you choose
+            to save the results to Cloud or Google Drive. When
             a job needs the server &mdash; video, transcription, or converting Office documents &mdash;
             we keep your files only as long as the job needs them, then remove them.
           </p>
@@ -37,7 +38,7 @@ const AboutPage = () => {
           <h2>What it costs</h2>
           <p>
             Messages and most image and PDF tools are free, with no account. Everyone also gets one
-            free try of the server tools. Beyond that, a single plan of $6 a month unlocks the lot &mdash;
+            free try of the server tools. Beyond that, a plan of $6 a month unlocks the tools, and Max at $15 adds storage and larger files &mdash;
             see <Link to="/pricing">pricing</Link> for the details, and the <Link to="/docs">documentation</Link>{' '}
             for how each tool works.
           </p>

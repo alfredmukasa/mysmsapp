@@ -14,6 +14,7 @@ import { API_BASE_URL } from '../apiConfig';
 import { Link } from 'react-router-dom';
 import { withNext } from '../workspace/account';
 import { ApiProblem, cancelJob, getConfig, needsAccount, postWhenFree, problem, temporary, transcribe, uploadFile, useConfig, type Progress } from '../api/client';
+import { saveFinished } from '../api/saving';
 import { clock as fmt } from '../workspace/clock';
 import { WorkCard, type Work } from '../workspace/WorkCard';
 import { saveSession, loadSession, clearSession, saveLocal, loadLocal, clearLocal, onSessionReset } from '../workspace/session';
@@ -290,6 +291,7 @@ const VideoDownload = () => {
       const ext = quality === 'audio' ? 'mp3' : 'mp4';
       const name = `${info.title.replace(/[^\w\s.-]/g, '').trim() || 'video'}.${ext}`;
       saveBlob(blob, name);
+      void saveFinished([{ name, blob }]);
       setSavedSize(blob.size);
       setSaving({ ...base, state: 'done', step: 'save', label: 'Saved', note: prettyBytes(blob.size), pct: 100 });
     } catch (e) {
@@ -352,6 +354,7 @@ const VideoDownload = () => {
         return parts.get(seg.part)?.[nth] ?? { ...seg, fresh: nth + 1 };
       });
       setTranscript({ title, source, segments, text: result.text });
+      void saveFinished([mdFile({ title, source, segments, text: result.text })]);
       setWork({ state: 'done', step: 'transcribe', label: 'Transcript ready', note: `Finished in ${fmt((Date.now() - startedAt) / 1000)}`, pct: 100, startedAt });
     } catch (e) {
       if (mine.abort.signal.aborted) return;
@@ -486,10 +489,11 @@ const VideoDownload = () => {
     window.setTimeout(() => setNotice(''), 1800);
   };
 
+  const mdFile = (t: Transcript) => ({ name: `${(t.title || 'transcript').replace(/[^\w\s.-]/g, '').trim() || 'transcript'}.md`, blob: new Blob([buildMd(t)], { type: 'text/markdown;charset=utf-8' }) });
   const downloadMd = () => {
     if (!transcript) return;
-    const name = `${(transcript.title || 'transcript').replace(/[^\w\s.-]/g, '').trim() || 'transcript'}.md`;
-    saveBlob(new Blob([buildMd(transcript)], { type: 'text/markdown;charset=utf-8' }), name);
+    const { name, blob } = mdFile(transcript);
+    saveBlob(blob, name);
   };
 
   const downloadPdf = () => {

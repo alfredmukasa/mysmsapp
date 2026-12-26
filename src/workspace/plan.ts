@@ -24,7 +24,7 @@ export const planPoints = (config: AppConfig | null | undefined) => [
   ...storageLine(config, 'monthly'),
   'Video links, downloads and transcripts',
   'Word, Excel, PowerPoint and photo formats',
-  `Recordings up to ${size(config?.uploads.maxTranscribeBytes ?? GB)}, documents up to ${size(config?.uploads.maxConvertBytes ?? 100 * MB)}`,
+  `Recordings up to ${size(config?.uploads.maxTranscribeBytes ?? GB)}, documents up to ${size(config?.plan?.tiers?.monthly.convertBytes ?? config?.uploads.maxConvertBytes ?? 100 * MB)}`,
   'Cancel any time',
 ];
 export const maxPoints = (config: AppConfig | null | undefined) => [

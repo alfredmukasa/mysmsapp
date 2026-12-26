@@ -6,16 +6,18 @@
 import Stripe from 'stripe';
 import type { User } from './auth.ts';
 import { ApiError, DAY_MS, json, log, readText } from './http.ts';
-import { PLAN } from './plan.ts';
+import { PLAN, TIERS } from './plan.ts';
 
 const APP = 'mysmsapp';
-const LOOKUP = `mysms_monthly_${PLAN.currency}_${PLAN.cents}`;
+type Paid = 'monthly' | 'max';
+const LOOKUP: Record<Paid, string> = { monthly: `mysms_monthly_${PLAN.currency}_${TIERS.monthly.cents}`, max: `mysms_max_${PLAN.currency}_${TIERS.max.cents}` };
+const TITLE: Record<Paid, string> = { monthly: 'My SMS App monthly plan', max: 'My SMS App Max plan' };
 /** Software used online, for personal use. Stripe needs it to work out sales tax, which it does by default on newer accounts. */
 const TAX_CODE = 'txcd_10103000';
 /** Room for a renewal to be charged and reported, and for a failed card to be fixed. */
 const GRACE_MS = 3 * DAY_MS;
 
-type Row = { user_id: string; customer_id: string | null; subscription_id: string | null; status: string; paid_until: number; cancel_at_end: number; checkout_id: string | null };
+type Row = { user_id: string; customer_id: string | null; subscription_id: string | null; status: string; paid_until: number; cancel_at_end: number; checkout_id: string | null; tier: string };
 const rowOf = (env: Env, userId: string) => env.DB.prepare('SELECT * FROM subscriptions WHERE user_id = ?').bind(userId).first<Row>();
 
 export const paymentsReady = (env: Env) => Boolean(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET)
@@ -32,12 +34,16 @@ function stripeFor(env: Env): Stripe {
 }
 
 /** Created the first time it is needed, so there is nothing to set up by hand. */
-async function price(stripe: Stripe): Promise<string> {
-  const { data: [known] } = await stripe.prices.list({ lookup_keys: [LOOKUP], active: true, limit: 1, expand: ['data.product'] });
-  if (!known) return (await stripe.prices.create({ currency: PLAN.currency, unit_amount: PLAN.cents, recurring: { interval: 'month' }, lookup_key: LOOKUP, product_data: { name: 'My SMS App monthly plan', tax_code: TAX_CODE } }, { idempotencyKey: `${LOOKUP}-${TAX_CODE}` })).id;
+async function price(stripe: Stripe, tier: Paid): Promise<{ id: string; product: string }> {
+  const lookup = LOOKUP[tier];
+  const { data: [known] } = await stripe.prices.list({ lookup_keys: [lookup], active: true, limit: 1, expand: ['data.product'] });
+  if (!known) {
+    const made = await stripe.prices.create({ currency: PLAN.currency, unit_amount: TIERS[tier].cents, recurring: { interval: 'month' }, lookup_key: lookup, product_data: { name: TITLE[tier], tax_code: TAX_CODE } }, { idempotencyKey: `${lookup}-${TAX_CODE}` });
+    return { id: made.id, product: typeof made.product === 'string' ? made.product : made.product.id };
+  }
   const product = known.product as Stripe.Product;
   if (!product.tax_code) await stripe.products.update(product.id, { tax_code: TAX_CODE });
-  return known.id;
+  return { id: known.id, product: product.id };
 }
 
 async function customer(env: Env, stripe: Stripe, user: User): Promise<string> {
@@ -63,8 +69,8 @@ async function sync(env: Env, stripe: Stripe, customerId: string): Promise<void>
   const { data } = await stripe.subscriptions.list({ customer: customerId, status: 'all', limit: 20 });
   const ours = data.filter((s) => s.metadata.app === APP).sort((a, b) => paidUntil(b) - paidUntil(a) || b.created - a.created);
   const best = ours[0];
-  await env.DB.prepare('UPDATE subscriptions SET subscription_id = ?2, status = ?3, paid_until = ?4, cancel_at_end = ?5, updated_at = ?6 WHERE customer_id = ?1')
-    .bind(customerId, best?.id ?? null, best?.status ?? 'none', best ? paidUntil(best) : 0, best && (best.cancel_at_period_end || best.cancel_at) ? 1 : 0, Date.now()).run();
+  await env.DB.prepare('UPDATE subscriptions SET subscription_id = ?2, status = ?3, paid_until = ?4, cancel_at_end = ?5, updated_at = ?6, tier = ?7 WHERE customer_id = ?1')
+    .bind(customerId, best?.id ?? null, best?.status ?? 'none', best ? paidUntil(best) : 0, best && (best.cancel_at_period_end || best.cancel_at) ? 1 : 0, Date.now(), best?.items.data[0]?.price.lookup_key === LOOKUP.max ? 'max' : 'monthly').run();
   if (ours.filter((s) => paidUntil(s) > Date.now()).length > 1) log('billing.two_plans', { status: best.status });
 }
 
@@ -78,36 +84,67 @@ async function withStripe<T>(work: () => Promise<T>): Promise<T> {
 }
 
 /** Where to pay. One checkout is open at a time, so two tabs cannot buy two plans. */
-export const checkout = (env: Env, user: User, origin: string) => withStripe(async () => {
+export const checkout = (env: Env, user: User, origin: string, wanted: unknown) => withStripe(async () => {
+  const tier: Paid = wanted === 'max' ? 'max' : 'monthly';
   const stripe = stripeFor(env);
   const customerId = await customer(env, stripe, user);
   await sync(env, stripe, customerId);
   const row = (await rowOf(env, user.id))!;
-  if (row.paid_until > Date.now() || row.status === 'past_due') throw new ApiError(409, 'You already have the monthly plan.', 'has_plan');
+  // Already paying for Monthly: Stripe's own page shows what the change costs today, and asks before charging it.
+  if (tier === 'max' && row.tier === 'monthly' && row.subscription_id && row.status === 'active' && row.paid_until > Date.now()) return changePlan(stripe, row, origin);
+  if ((row.paid_until > Date.now() && row.status !== 'comp') || row.status === 'past_due') throw new ApiError(409, 'You already have a plan.', 'has_plan');
   if (row.checkout_id) {
     const earlier = await stripe.checkout.sessions.retrieve(row.checkout_id);
-    if (earlier.status === 'open' && earlier.url) return json({ url: earlier.url });
+    if (earlier.status === 'open' && earlier.url) {
+      if ((earlier.metadata?.tier || 'monthly') === tier) return json({ url: earlier.url });
+      await stripe.checkout.sessions.expire(earlier.id); // they chose the other plan instead
+    }
   }
   const session = await stripe.checkout.sessions.create({
     mode: 'subscription', customer: customerId, client_reference_id: user.id,
-    line_items: [{ price: await price(stripe), quantity: 1 }],
+    line_items: [{ price: (await price(stripe, tier)).id, quantity: 1 }],
+    metadata: { tier },
     subscription_data: { metadata: { app: APP, user_id: user.id } },
-    success_url: `${origin}/account?paid=1`, cancel_url: `${origin}/account`,
-  }, { idempotencyKey: `checkout-${user.id}-${row.checkout_id ?? 'first'}` });
+    success_url: `${origin}/account?paid=1`, cancel_url: `${origin}/pricing`,
+  }, { idempotencyKey: `checkout-${user.id}-${tier}-${row.checkout_id ?? 'first'}` });
   await env.DB.prepare('UPDATE subscriptions SET checkout_id = ? WHERE user_id = ?').bind(session.id, user.id).run();
   return json({ url: session.url });
 });
+
+const PORTAL = '2'; // raise when the settings below change, so a new one is made
+async function portalSettings(stripe: Stripe): Promise<string> {
+  const { data } = await stripe.billingPortal.configurations.list({ active: true, limit: 100 });
+  const known = data.find((c) => c.metadata?.app === APP && c.metadata.version === PORTAL);
+  if (known) return known.id;
+  const products = [await price(stripe, 'monthly'), await price(stripe, 'max')].map((p) => ({ product: p.product, prices: [p.id] }));
+  return (await stripe.billingPortal.configurations.create({
+    metadata: { app: APP, version: PORTAL },
+    features: {
+      customer_update: { enabled: false }, invoice_history: { enabled: true }, payment_method_update: { enabled: true }, subscription_cancel: { enabled: true, mode: 'at_period_end' },
+      subscription_update: { enabled: true, default_allowed_updates: ['price'], proration_behavior: 'always_invoice', products },
+    },
+  }, { idempotencyKey: `mysms-portal-${PORTAL}` })).id;
+}
+
+async function changePlan(stripe: Stripe, row: Row, origin: string): Promise<Response> {
+  const now = await stripe.subscriptions.retrieve(row.subscription_id!);
+  const session = await stripe.billingPortal.sessions.create({
+    customer: row.customer_id!, configuration: await portalSettings(stripe), return_url: `${origin}/pricing`,
+    flow_data: {
+      type: 'subscription_update_confirm',
+      subscription_update_confirm: { subscription: now.id, items: [{ id: now.items.data[0].id, price: (await price(stripe, 'max')).id, quantity: 1 }] },
+      after_completion: { type: 'redirect', redirect: { return_url: `${origin}/account?paid=1` } },
+    },
+  });
+  return json({ url: session.url });
+}
 
 /** Stripe's page for changing the card, seeing receipts and cancelling. */
 export const portal = (env: Env, user: User, origin: string) => withStripe(async () => {
   const stripe = stripeFor(env);
   const row = await rowOf(env, user.id);
   if (!row?.customer_id) throw new ApiError(404, 'You do not have a plan yet.', 'no_plan');
-  const { data } = await stripe.billingPortal.configurations.list({ active: true, limit: 100 });
-  const configuration = data.find((c) => c.metadata?.app === APP)?.id ?? (await stripe.billingPortal.configurations.create({
-    metadata: { app: APP },
-    features: { customer_update: { enabled: false }, invoice_history: { enabled: true }, payment_method_update: { enabled: true }, subscription_cancel: { enabled: true, mode: 'at_period_end' } },
-  }, { idempotencyKey: 'mysms-portal-1' })).id;
+  const configuration = await portalSettings(stripe);
   const session = await stripe.billingPortal.sessions.create({ customer: row.customer_id, configuration, return_url: `${origin}/account` });
   return json({ url: session.url });
 });
@@ -122,7 +159,7 @@ export const refresh = (env: Env, user: User) => withStripe(async () => {
 export async function planView(env: Env, userId: string) {
   const row = await rowOf(env, userId);
   const until = row?.paid_until ?? 0;
-  return { active: until > Date.now(), status: row?.status ?? 'none', renews: until > Date.now() && row!.status !== 'past_due' ? until - GRACE_MS : null, ending: Boolean(row?.cancel_at_end), onSale: paymentsReady(env), cents: PLAN.cents };
+  return { active: until > Date.now(), status: row?.status ?? 'none', renews: until > Date.now() && row!.status !== 'past_due' ? until - GRACE_MS : null, ending: Boolean(row?.cancel_at_end), onSale: paymentsReady(env), cents: until > Date.now() && row?.tier === 'max' ? TIERS.max.cents : PLAN.cents };
 }
 
 /** POST /api/billing/webhook, called by Stripe. Without a fresh, valid signature nothing happens. */

@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { PASSWORD, connection, emailForm, expect, mailedLink, newEmail, signIn, test } from './helpers';
 
 const session = (page: import('@playwright/test').Page) => page.getByRole('navigation', { name: 'Site navigation and account' }).getByRole('link', { name: /^(Sign in|Account)$/ });
@@ -126,7 +127,7 @@ test.describe('accounts', () => {
 });
 
 test.describe('the monthly plan', () => {
-  test.use({ allow: [[/^other host: http:\/\/localhost:\d+\/(pay|manage)\//], { scope: 'test' }] });
+  test.use({ allow: [[/^other host: http:\/\/localhost:\d+\/(pay|manage|change)\//], { scope: 'test' }] });
 
   test('is bought and cancelled on the payment service’s own pages', async ({ page }) => {
     await signIn(page, { plan: false });
@@ -137,12 +138,80 @@ test.describe('the monthly plan', () => {
     await page.goBack(); // changing your mind costs nothing
     await button(page, 'Get the monthly plan').click();
     await button(page, 'Pay $6.00').click();
-    await expect(page.getByText('Thank you. Your monthly plan is on.')).toBeVisible();
+    await expect(page.getByText('Thank you. Your plan is on.')).toBeVisible();
     await expect(page).toHaveURL('/account');
     await expect(page.getByText(/^Renews on /)).toBeVisible();
     await button(page, 'Change card or cancel').click();
     await button(page, 'Cancel plan').click();
     await expect(page.getByText(/You can use everything until /)).toBeVisible();
+  });
+});
+
+test.describe('Max', () => {
+  test.use({ allow: [[/^other host: http:\/\/localhost:\d+\/(pay|change)\//], { scope: 'test' }] });
+
+  test('replaces the monthly plan on the payment service’s page', async ({ page }) => {
+    await signIn(page, { plan: false });
+    await page.goto('/pricing');
+    await button(page, 'Get the monthly plan').click();
+    await button(page, 'Pay $6.00').click();
+    await expect(page.getByText('Monthly subscription')).toBeVisible();
+    await expect(page.getByText('of 3 GB used')).toBeVisible();
+    await page.getByRole('link', { name: 'Upgrade' }).click();
+    await button(page, 'Get Max').click();
+    await button(page, 'Change to Max').click();
+    await expect(page.getByText('Max subscription')).toBeVisible();
+    await expect(page.getByText('of 15 GB used')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Upgrade' })).toHaveCount(0);
+  });
+});
+
+test.describe('storage', () => {
+  /** Turn a small picture into a JPG on the Convert page. */
+  const convertPicture = async (page: import('@playwright/test').Page, name: string) => {
+    await page.goto('/');
+    const png = await page.evaluate(() => { const c = Object.assign(document.createElement('canvas'), { width: 40, height: 30 }); c.getContext('2d')!.fillRect(0, 0, 40, 30); return c.toDataURL('image/png').split(',')[1]; });
+    await page.locator('input[type=file]').first().setInputFiles({ name, mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+    await page.locator('.ws-go').first().click();
+    await expect(page.locator('.ws-file .ws-mark')).toHaveAttribute('data-status', 'done');
+  };
+
+  test('finished files go to Cloud once it is chosen, can be fetched again, and deleted', async ({ page }) => {
+    await signIn(page, { plan: false });
+    const uploads: string[] = [];
+    page.on('request', (r) => { if (r.url().includes('/api/uploads')) uploads.push(r.url()); });
+    await convertPicture(page, 'first.png');
+    await page.waitForTimeout(1000);
+    expect(uploads).toEqual([]); // on this device, as before
+
+    await page.goto('/account');
+    await expect(page.getByText('No files stored right now')).toBeVisible();
+    await page.getByRole('radio', { name: 'Cloud' }).check();
+    await expect(page.getByRole('radio', { name: 'Cloud' })).toBeChecked();
+    await convertPicture(page, 'second.png');
+    await expect(page.getByText('Saved to Cloud')).toBeVisible();
+
+    await page.goto('/account');
+    await button(page, /^Images/).click();
+    const saved = page.waitForEvent('download');
+    await page.getByRole('link', { name: 'Download second.jpg' }).click();
+    const file = await saved;
+    expect(file.suggestedFilename()).toBe('second.jpg');
+    expect([...fs.readFileSync(await file.path()).subarray(0, 3)]).toEqual([0xff, 0xd8, 0xff]);
+    await button(page, 'Delete files').click();
+    await button(page, 'Delete my files').click();
+    await expect(page.getByText('No files stored right now')).toBeVisible();
+  });
+
+  test('a name can be changed, and Google Drive says when it is not set up', async ({ page }) => {
+    test.info().annotations.push({ type: 'note', description: 'The 503 is the expected answer.' });
+    await signIn(page, { plan: false });
+    await page.goto('/account');
+    await button(page, 'Edit name').click();
+    await page.getByLabel('Your name').fill('Ana Lee');
+    await button(page, 'Save').click();
+    await expect(page.locator('.ac-name')).toHaveText('Ana Lee');
+    await expect(page.getByRole('radio', { name: 'Google Drive' })).toBeDisabled();
   });
 });
 

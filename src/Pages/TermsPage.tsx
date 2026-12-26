@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { priceOf, useConfig } from '../api/client';
+import { money } from '../workspace/plan';
 
 /** Plain-English terms for the service. Review with a professional before relying on them. */
 const TermsPage = () => {
@@ -42,13 +43,17 @@ const TermsPage = () => {
           <h2>4. Your files and content</h2>
           <p>
             Your files remain yours. We process them only to perform the task you ask for. Files handled
-            on the server are kept only as long as the job needs them and are then removed. We do not sell
+            on the server are kept only as long as the job needs them and are then removed. If you choose to
+            save finished files to Cloud storage, we keep them for the time your plan states (24 hours, 7 days
+            or 30 days) and then delete them, so it is not a backup. If you connect Google Drive, we can only
+            see the files this app puts there, and you can disconnect it at any time. We do not sell
             your data or use your files to train models.
           </p>
 
-          <h2>5. The monthly plan and payment</h2>
+          <h2>5. Plans and payment</h2>
           <p>
-            The plan costs {priceOf(config)} a month and is billed through Stripe. It renews
+            The monthly plan costs {priceOf(config)} a month{config?.plan?.tiers ? ` and Max costs ${money(config.plan.tiers.max.cents)} a month` : ''}. Plans are
+            billed through Stripe. A plan renews
             automatically each month until you cancel, which you can do at any time from your{' '}
             <Link to="/account">account</Link>; your access then continues to the end of the paid period.
             Prices are in US dollars and tax is added where the law requires. Refunds are governed by our{' '}

@@ -19,7 +19,7 @@ const PAGE_POLICY = [
   "img-src 'self' data: blob: https:", // video thumbnails come from the video's own site
   "media-src 'self' blob:",
   "font-src 'self' data:",
-  "connect-src 'self' blob: data:",
+  "connect-src 'self' blob: data: https://www.googleapis.com", // finished files go straight to the person's own Drive
   "object-src 'none'", "frame-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
 ].join('; ');
 

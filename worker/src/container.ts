@@ -6,7 +6,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { ApiError, int, log } from './http.ts';
 import { dispatchNext, finish, heartbeat, requeue, type Job } from './jobs.ts';
 import { freeLimits } from './plan.ts';
-import type { Upload } from './uploads.ts';
+import { limits, type Upload } from './uploads.ts';
 
 const PORT = 8080;
 /** Idle time before the container stops. Requests and job alarms keep it awake. */
@@ -138,7 +138,7 @@ export class MediaContainer extends DurableObject<Env> {
         enableInternet: false,
         env: {
           INTERNAL_TOKEN: await this.token(), EGRESS_MODE: 'platform',
-          MAX_UPLOAD_MB: String(int(this.env.MAX_TRANSCRIBE_MB, 1024)), MAX_CONVERT_MB: String(int(this.env.MAX_CONVERT_MB, 100)),
+          MAX_UPLOAD_MB: String(int(this.env.MAX_TRANSCRIBE_MB, 1024)), MAX_CONVERT_MB: String(limits(this.env).convertMax / (1024 * 1024)), // the Worker holds each person to their own plan
         },
       });
       await container.setInactivityTimeout(IDLE_MS);

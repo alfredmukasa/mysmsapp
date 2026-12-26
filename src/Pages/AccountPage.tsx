@@ -1,7 +1,8 @@
-import { AudioLines, CirclePlay, Cloud, FileText, Folder, Images, LogOut, MessageSquareText, Pencil, Share2, SlidersHorizontal, Smartphone } from 'lucide-react';
+import { AudioLines, CirclePlay, Cloud, Download, FileText, Folder, Images, LogOut, MessageSquareText, Pencil, Share2, SlidersHorizontal, Smartphone, Trash2 } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { FaGoogleDrive } from 'react-icons/fa';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { API_BASE_URL } from '../apiConfig';
 import { api, priceOf, refreshConfig, useConfig } from '../api/client';
 import { say } from '../workspace/account';
 import { TIER_NAME, keptFor, money, size, type Tier } from '../workspace/plan';
@@ -45,6 +46,42 @@ function StorageMap({ storage }: { storage: NonNullable<Account['storage']> }) {
   );
 }
 
+type StoredFile = { id: string; name: string; size: number; deletesAt: number };
+type FolderInfo = NonNullable<Account['storage']>['folders'][number];
+/** Opens to show its files, each with a way to get it back or remove it. */
+function FolderRow({ folder: f, onChange }: { folder: FolderInfo; onChange: () => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [list, setList] = useState<StoredFile[] | null>(null);
+  const [problem, setProblem] = useState('');
+  useEffect(() => {
+    if (!open) return;
+    api<{ files: StoredFile[] }>(`/account/files?folder=${f.id}`).then((r) => { setList(r.files); setProblem(''); }).catch((e) => setProblem(say(e)));
+  }, [open, f.id, f.files]);
+  const remove = async (id: string) => { try { await api(`/uploads/${id}`, { method: 'DELETE' }); await onChange(); } catch (e) { setProblem(say(e)); } };
+  return (
+    <li className="ac-folder">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Folder size={19} strokeWidth={1.6} aria-hidden="true" />
+        <span><b>{f.name}</b><small>{files(f.files)}{f.nextDelete ? ` · next deletion in ${until(f.nextDelete)}` : ''}</small></span>
+        <em>{size(f.bytes)}</em>
+      </button>
+      {open && problem && <p className="ac-muted" role="alert">{problem}</p>}
+      {open && !list && !problem && <p className="ac-muted" role="status">Loading…</p>}
+      {open && list && (
+        <ul>
+          {list.map((x) => (
+            <li key={x.id}>
+              <span><b>{x.name}</b><small>{size(x.size)} · deleted in {until(x.deletesAt)}</small></span>
+              <a href={`${API_BASE_URL}/account/files/${x.id}`} download={x.name} aria-label={`Download ${x.name}`}><Download size={17} strokeWidth={1.7} /></a>
+              <button type="button" aria-label={`Delete ${x.name}`} onClick={() => remove(x.id)}><Trash2 size={17} strokeWidth={1.7} /></button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
 const Section = ({ id, title, note, children }: { id: string; title: string; note?: ReactNode; children: ReactNode }) => (
   <section className="ac-section" id={id} aria-labelledby={`${id}-title`}>
     <div className="ac-side"><h2 id={`${id}-title`}>{title}</h2>{note && <p>{note}</p>}</div>
@@ -70,6 +107,7 @@ export default function AccountPage() {
   const notices = useRef<HTMLDivElement>(null);
   const signedIn = Boolean(config?.user);
   const justPaid = query.has('paid');
+  const drivePart = query.get('drive');
 
   const load = useCallback(() => api<Account>('/account').then(setAccount).catch((e) => setError(say(e))), []);
   useEffect(() => { if (signedIn) void load(); }, [signedIn, load]);
@@ -85,7 +123,7 @@ export default function AccountPage() {
       for (let n = 0; live && n < 10; n += 1) {
         const plan = await api<Plan>('/billing/refresh', { method: 'POST', json: {} }).catch(() => null);
         if (!live) return;
-        if (plan?.active) { setInfo('Thank you. Your monthly plan is on.'); await Promise.all([load(), refreshConfig()]); break; }
+        if (plan?.active) { setInfo('Thank you. Your plan is on.'); await Promise.all([load(), refreshConfig()]); break; }
         if (n === 9) setInfo('Your payment is still being checked. This page will show the plan once it is through.');
         else await new Promise((r) => { setTimeout(r, 3000); });
       }
@@ -93,6 +131,14 @@ export default function AccountPage() {
     })();
     return () => { live = false; };
   }, [justPaid, signedIn, load, setQuery]);
+
+  // Back from Google.
+  useEffect(() => {
+    if (!drivePart) return;
+    if (drivePart === 'connected') setInfo('Google Drive is connected. Finished files will be saved there, in a folder called My SMS App.');
+    else setError(drivePart === 'cancelled' ? 'Google Drive was not connected, because the permission was not given.' : 'Google Drive could not be connected. Try again.');
+    setQuery({}, { replace: true });
+  }, [drivePart, setQuery]);
 
   if (config === undefined) return <main className="ws acc"><div className="route-loading" role="status"><span className="route-spin" aria-hidden="true" />Loading…</div></main>;
   if (!config?.user) return <Navigate to="/signin?next=%2Faccount" replace />;
@@ -108,7 +154,7 @@ export default function AccountPage() {
   const startEdit = () => { setName(account?.name ?? ''); setEditing(true); };
   const saveProfile = (e: FormEvent) => {
     e.preventDefault();
-    void run('profile', async () => { await post('/auth/update-user', { name: name.trim() }); await Promise.all([load(), refreshConfig()]); setEditing(false); setInfo('Your name is saved.'); });
+    void run('profile', async () => { await post('/account/name', { name: name.trim() }); await Promise.all([load(), refreshConfig()]); setEditing(false); setInfo('Your name is saved.'); });
   };
   const changePassword = (e: FormEvent) => {
     e.preventDefault();
@@ -122,10 +168,14 @@ export default function AccountPage() {
     void run('delete', async () => { await post('/auth/delete-user', account?.password ? { password: proof } : {}); await leave(); });
   };
   const deleteFiles = () => run('files', async () => { await post('/account/files/delete'); await load(); setAsk(''); setInfo('Your stored files are deleted.'); });
-  const saveTo = (to: SaveTo) => run('saving', async () => { await post('/account/saving', { to }); await load(); });
+  const saveTo = (to: SaveTo) => run('saving', async () => {
+    // Shown at once; what the server says replaces it.
+    setAccount((a) => (a?.saving ? { ...a, saving: { ...a.saving, to } } : a));
+    try { await post('/account/saving', { to }); } finally { await Promise.all([load(), refreshConfig()]); }
+  });
   const drive = (connected: boolean) => run('drive', async () => {
     const { url } = await post(`/connections/google-drive/${connected ? 'disconnect' : 'start'}`);
-    if (!connected && url) window.location.assign(url); else await load();
+    if (!connected && url) window.location.assign(url); else await Promise.all([load(), refreshConfig()]);
   });
   const toggle = (what: 'files' | 'account') => { setProof(''); setAsk(ask === what ? '' : what); };
 
@@ -134,8 +184,8 @@ export default function AccountPage() {
   const tier: Tier = account?.tier ?? (account?.paid ? 'monthly' : 'free');
   const owing = plan?.status === 'past_due' || plan?.status === 'unpaid';
   const { storage, today, saving } = account ?? {};
-  const fileLimit = tiers?.[tier].fileBytes;
-  const docLimit = tier === 'free' ? account?.free.bytes ?? 0 : tier === 'max' && fileLimit ? fileLimit : config.uploads.maxConvertBytes;
+  const gift = account?.paid && (!plan?.active || plan.status === 'comp'); // an administrator, or a plan somebody gave them
+  const docLimit = tiers?.[tier].convertBytes ?? (tier === 'free' ? account?.free.bytes ?? 0 : config.uploads.maxConvertBytes);
   const mediaLimit = tier === 'free' ? account?.free.bytes ?? 0 : config.uploads.maxTranscribeBytes;
   const locked = tier === 'free' && !account?.freeLeft;
   const paidUse = (u?: Used) => (tier === 'free' ? (locked ? 'Free try used' : '1 free try') : u ? `${u.used} of ${u.limit} today` : 'Included');
@@ -192,15 +242,15 @@ export default function AccountPage() {
                   <p className="ac-muted">
                     {owing ? 'Your last payment did not go through. Update your card to keep the plan.'
                       : !plan.active ? 'You are an administrator, so every tool is open to you.'
-                        : plan.renews && (plan.ending ? `You can use everything until ${day(plan.renews)}. You will not be charged again.` : `Renews on ${day(plan.renews)}.`)}
+                        : plan.renews && (plan.ending ? `You can use everything until ${day(plan.renews)}. You will not be charged again.` : `${gift ? 'Given to you until' : 'Renews on'} ${day(plan.renews)}.`)}
                   </p>
                 )}
               </div>
-              <p className="ac-cost"><strong>{tier === 'free' ? '$0' : tier === 'max' && tiers ? money(tiers.max.cents) : priceOf(config)}</strong>{tier !== 'free' && ' a month'}</p>
+              <p className="ac-cost"><strong>{tier === 'free' || (gift && !owing) ? '$0' : tier === 'max' && tiers ? money(tiers.max.cents) : priceOf(config)}</strong>{tier !== 'free' && !gift && ' a month'}</p>
             </div>
             <div className="ac-buttons">
-              {!owing && (tier === 'free' || (tier === 'monthly' && tiers && plan.active)) && <Link className="ws-btn ac-tiny" to="/pricing">Upgrade</Link>}
-              {(plan.active || owing) && <Submit type="button" className="ws-btn ws-btn-line ac-tiny" busy={busy === 'portal'} onClick={portal}>{owing ? 'Update card' : 'Change card or cancel'}</Submit>}
+              {!owing && (tier === 'free' || (tier === 'monthly' && tiers && plan.active && !gift)) && <Link className="ws-btn ac-tiny" to="/pricing">Upgrade</Link>}
+              {((plan.active && !gift) || owing) && <Submit type="button" className="ws-btn ws-btn-line ac-tiny" busy={busy === 'portal'} onClick={portal}>{owing ? 'Update card' : 'Change card or cancel'}</Submit>}
             </div>
           </Section>
 
@@ -219,9 +269,7 @@ export default function AccountPage() {
                   {storage.folders.length ? (
                     <ul className="ac-rows">
                       {storage.folders.map((f) => (
-                        <li key={f.id}><Folder size={19} strokeWidth={1.6} aria-hidden="true" />
-                          <div><b>{f.name}</b><small>{files(f.files)}{f.nextDelete ? ` · next deletion in ${until(f.nextDelete)}` : ''}</small></div>
-                          <span>{size(f.bytes)}</span></li>
+                        <FolderRow key={f.id} folder={f} onChange={load} />
                       ))}
                     </ul>
                   ) : <p className="ac-muted">No files stored right now. Files you upload or convert will appear here.</p>}

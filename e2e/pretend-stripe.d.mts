@@ -4,5 +4,6 @@ export function pretendStripe(options?: { payUrl?: string }): {
   state: { prices: any[]; customers: any[]; subscriptions: any[]; sessions: any[]; calls: string[]; down: boolean };
   handle(request: Request): Promise<Response>;
   pay(sessionId: string, over?: object): any;
+  change(): any;
   event(type: string, object: object): string;
 };

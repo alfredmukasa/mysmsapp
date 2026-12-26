@@ -27,6 +27,11 @@ export async function sweep(env: Env, now = Date.now()): Promise<void> {
     for (const upload of results) await deleteUpload(env, upload);
     await env.DB.prepare(`DELETE FROM uploads WHERE status = 'deleted' AND expires_at < ?`).bind(now - DAY_MS).run();
   });
+  // A file that never finished arriving must not hold on to somebody's storage for a month.
+  await step('unfinished', async () => {
+    const { results } = await env.DB.prepare(`SELECT * FROM uploads WHERE purpose = 'keep' AND status = 'open' AND created_at < ? LIMIT 100`).bind(now - DAY_MS).all<Upload>();
+    for (const upload of results) await deleteUpload(env, upload);
+  });
   await step('jobs', async () => {
     const { results } = await env.DB.prepare(`SELECT * FROM jobs WHERE expires_at < ? AND status NOT IN ('queued','running') LIMIT 200`).bind(now).all<Job>();
     const keys = results.map((j) => j.result_key).filter((k): k is string => Boolean(k));

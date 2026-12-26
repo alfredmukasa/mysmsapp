@@ -7,7 +7,7 @@ import { isAdmin, providers, requireFresh, type User } from './auth.ts';
 import { removeUserData } from './account.ts';
 import { endPlan, paymentsReady } from './billing.ts';
 import { ApiError, int, json, readJson, str } from './http.ts';
-import { PLAN, personOf } from './plan.ts';
+import { PLAN, TIERS, personOf } from './plan.ts';
 import { isSettingKey, maintenanceOn, putSetting, serviceOn, settingKind, settingsView } from './settings.ts';
 import { cfSecretsStatus, cfSetSecret, isCfSecretKey } from './cloudflare.ts';
 
@@ -28,20 +28,21 @@ async function record(env: Env, actor: User, action: string, target: string | nu
 
 async function overview(env: Env): Promise<Response> {
   const now = Date.now();
-  const [users, paying, comp, freeUsed, running, conv] = await Promise.all([
+  const [users, paying, comp, freeUsed, running, conv, revenue] = await Promise.all([
     env.DB.prepare('SELECT COUNT(*) AS n FROM "user"').first<{ n: number }>(),
     env.DB.prepare(`SELECT COUNT(*) AS n FROM subscriptions WHERE paid_until > ?1 AND customer_id IS NOT NULL AND status != 'comp'`).bind(now).first<{ n: number }>(),
     env.DB.prepare(`SELECT COUNT(*) AS n FROM subscriptions WHERE paid_until > ?1 AND status = 'comp'`).bind(now).first<{ n: number }>(),
     env.DB.prepare('SELECT COUNT(*) AS n FROM free_tries WHERE use_id IS NOT NULL').first<{ n: number }>(),
     env.DB.prepare(`SELECT COUNT(*) AS n FROM jobs WHERE status IN ('queued','running')`).first<{ n: number }>(),
     env.DB.prepare(`SELECT COALESCE(SUM(u.count),0) AS n FROM usage_daily u JOIN "user" US ON US.id = u.user_id WHERE u.day = ?1 AND u.kind IN ('convert','media','transcribe','share')`).bind(today()).first<{ n: number }>(),
+    env.DB.prepare(`SELECT COALESCE(SUM(CASE tier WHEN 'max' THEN ${TIERS.max.cents} ELSE ${TIERS.monthly.cents} END), 0) AS n FROM subscriptions WHERE paid_until > ?1 AND customer_id IS NOT NULL AND status != 'comp'`).bind(now).first<{ n: number }>(),
   ]);
   const { results: recent } = await env.DB.prepare('SELECT email, createdAt FROM "user" ORDER BY createdAt DESC LIMIT 8').all<{ email: string; createdAt: string }>();
   const since = new Date(now - 13 * DAY).toISOString();
   const { results: series } = await env.DB.prepare(`SELECT substr(createdAt,1,10) AS day, COUNT(*) AS n FROM "user" WHERE createdAt >= ?1 GROUP BY day ORDER BY day`).bind(since).all<{ day: string; n: number }>();
   return json({
     users: n(users), paying: n(paying), comp: n(comp), freeUsed: n(freeUsed), running: n(running), conversionsToday: n(conv),
-    priceCents: PLAN.cents, mrrCents: n(paying) * PLAN.cents,
+    priceCents: PLAN.cents, mrrCents: n(revenue),
     recent: recent.map((r) => ({ email: r.email, at: r.createdAt })),
     signups: series,
   });
@@ -97,13 +98,13 @@ async function usage(env: Env): Promise<Response> {
 
 async function payments(env: Env): Promise<Response> {
   const now = Date.now();
-  const { results: subs } = await env.DB.prepare(`SELECT US.email, s.status, s.paid_until, s.customer_id, s.cancel_at_end, s.updated_at
+  const { results: subs } = await env.DB.prepare(`SELECT US.email, s.status, s.paid_until, s.customer_id, s.cancel_at_end, s.updated_at, s.tier
      FROM subscriptions s JOIN "user" US ON US.id = s.user_id WHERE s.paid_until > 0 OR s.status != 'none' ORDER BY s.paid_until DESC LIMIT 100`)
-    .all<{ email: string; status: string; paid_until: number; customer_id: string | null; cancel_at_end: number; updated_at: number }>();
+    .all<{ email: string; status: string; paid_until: number; customer_id: string | null; cancel_at_end: number; updated_at: number; tier: string }>();
   const active = subs.filter((s) => s.paid_until > now);
   const paying = active.filter((s) => s.customer_id && s.status !== 'comp');
   return json({
-    counts: { active: active.length, paying: paying.length, comp: active.length - paying.length, mrrCents: paying.length * PLAN.cents },
+    counts: { active: active.length, paying: paying.length, comp: active.length - paying.length, mrrCents: paying.reduce((sum, p) => sum + (p.tier === 'max' ? TIERS.max.cents : TIERS.monthly.cents), 0) },
     stripeLive: paymentsReady(env),
     rows: subs.map((s) => ({ email: s.email, status: s.status, paidUntil: s.paid_until, comp: s.status === 'comp', viaStripe: Boolean(s.customer_id), cancelAtEnd: Boolean(s.cancel_at_end), updated: s.updated_at })),
   });
@@ -178,7 +179,7 @@ async function grantPlan(env: Env, actor: User, request: Request): Promise<Respo
   if (existing?.customer_id && existing.paid_until > Date.now() && existing.status !== 'comp') throw new ApiError(409, 'This person has an active Stripe subscription; manage it in Stripe.', 'has_stripe');
   const until = Date.now() + days * DAY;
   await env.DB.prepare(`INSERT INTO subscriptions (user_id, status, paid_until, updated_at) VALUES (?1, 'comp', ?2, ?3)
-     ON CONFLICT (user_id) DO UPDATE SET status = 'comp', paid_until = ?2, updated_at = ?3`).bind(id, until, Date.now()).run();
+     ON CONFLICT (user_id) DO UPDATE SET status = 'comp', tier = 'monthly', paid_until = ?2, updated_at = ?3`).bind(id, until, Date.now()).run();
   await record(env, actor, 'grant_plan', id, `${days}d`);
   return json({ ok: true });
 }

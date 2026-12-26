@@ -220,6 +220,40 @@ describe('the monthly plan', () => {
     expect([stripe.state.customers.length, stripe.state.sessions.length, stripe.state.prices.length]).toEqual([1, 1, 1]);
   });
 
+  it('can be Max, which holds more', async () => {
+    const app = await freeApp(keys);
+    await app.post('/api/billing/checkout', { plan: 'max' }, free);
+    expect(stripe.state.prices).toMatchObject([{ unit_amount: 1500, currency: 'usd', interval: 'month' }]);
+    await tell(app, 'customer.subscription.created', stripe.pay(last()));
+    expect(await plan(app)).toMatchObject({ paid: true, tier: 'max', storage: { limit: 15 * 1024 * MB, keepHours: 720 }, plan: { cents: 1500 } });
+    expect((await app.post('/api/uploads', { purpose: 'convert', name: 'big.docx', size: 1024 * MB }, free)).status).toBe(201);
+    expect((await app.post('/api/uploads', { purpose: 'convert', name: 'big.docx', size: 101 * MB })).status).toBe(413); // the monthly plan
+    expect((await buy(app)).code).toBe('has_plan');
+  });
+
+  it('changes from Monthly to Max on Stripe’s own page, without a second subscription', async () => {
+    const app = await freeApp(keys);
+    await buy(app);
+    await tell(app, 'customer.subscription.created', stripe.pay(last()));
+    expect(await plan(app)).toMatchObject({ tier: 'monthly', plan: { cents: 600 } });
+    const sessions = stripe.state.sessions.length;
+    const { url } = await body(app.post('/api/billing/checkout', { plan: 'max' }, free));
+    expect(url).toContain('/change/');
+    expect(await plan(app)).toMatchObject({ tier: 'monthly' }); // opening the page changes nothing
+    await tell(app, 'customer.subscription.updated', stripe.change());
+    expect(await plan(app)).toMatchObject({ paid: true, tier: 'max' });
+    expect([stripe.state.sessions.length, stripe.state.subscriptions.length]).toEqual([sessions, 1]);
+  });
+
+  it('lets somebody pick the other plan before paying, and only one can be paid', async () => {
+    const app = await freeApp(keys);
+    const monthly = await buy(app);
+    const max = await body(app.post('/api/billing/checkout', { plan: 'max' }, free));
+    expect(max.url).not.toBe(monthly.url);
+    expect(stripe.state.sessions.map((s) => s.status)).toEqual(['expired', 'open']);
+    expect((await body(app.post('/api/billing/checkout', { plan: 'max' }, free))).url).toBe(max.url);
+  });
+
   it('is private: nobody can open or change somebody else’s', async () => {
     const app = await freeApp(keys);
     await buy(app);

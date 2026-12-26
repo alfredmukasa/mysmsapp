@@ -21,7 +21,7 @@ describe('protective headers', () => {
   it('keep the site to its own scripts and connections', () => {
     const policy = PAGE_HEADERS['Content-Security-Policy'];
     expect(policy).toContain("script-src 'self' 'wasm-unsafe-eval';");
-    expect(policy).toContain("connect-src 'self' blob: data:;");
+    expect(policy).toContain("connect-src 'self' blob: data: https://www.googleapis.com;");
     expect(policy).not.toMatch(/'unsafe-eval'|\*/);
     // Cloudflare ignores lines over 2000 characters.
     for (const line of headersFile().split('\n')) expect(line.length).toBeLessThan(2000);

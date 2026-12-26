@@ -57,12 +57,23 @@
 .ac-kinds b { font-size: 1.05rem; font-variant-numeric: tabular-nums; }
 .ac-sub { margin-top: 10px !important; font-size: 15px; font-weight: 600; }
 
-.ac-rows li { display: flex; align-items: center; gap: 14px; padding: 14px 0; border-top: 1px solid var(--line); }
-.ac-rows li:first-child { padding-top: 0; border-top: 0; }
-.ac-rows li:last-child { padding-bottom: 0; }
-.ac-rows svg { flex: none; color: var(--muted); }
-.ac-rows div { flex: 1; min-width: 0; }
-.ac-rows li > span { flex: none; max-width: 42%; color: var(--muted); font-size: 14px; text-align: right; font-variant-numeric: tabular-nums; }
+.ac-rows > li { border-top: 1px solid var(--line); }
+.ac-rows > li:first-child { border-top: 0; }
+.ac-folder svg { flex: none; }
+.ac-folder > button { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 60px; padding: 10px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ac-folder > button:hover b { text-decoration: underline; text-underline-offset: 3px; }
+.ac-folder > button > svg { color: var(--muted); }
+.ac-folder > button > span, .ac-folder ul span { flex: 1; min-width: 0; }
+.ac-folder em { flex: none; color: var(--muted); font-size: 14px; font-style: normal; font-variant-numeric: tabular-nums; }
+.ac-folder > p { padding: 0 0 14px 33px; }
+.ac-folder ul { max-height: 340px; padding: 0 0 10px 33px !important; overflow-y: auto; }
+.ac-folder ul li { display: flex; align-items: center; gap: 2px; padding: 4px 0; }
+.ac-folder ul b { display: block; font-size: 14px; overflow-wrap: anywhere; }
+.ac-folder ul :is(a, button) { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border: 0; border-radius: 9px; background: none; color: var(--muted); cursor: pointer; }
+.ac-folder ul :is(a, button):hover { background: var(--hover); color: var(--ink); }
+.ac-folder ul a:focus-visible { outline: 2px solid var(--ink); }
+
+.ac-saving { z-index: 54; width: auto; max-width: min(460px, calc(100vw - 24px)); }
 
 .ac-buttons { display: flex; flex-wrap: wrap; gap: 10px; }
 .ac-buttons a { text-decoration: none; }

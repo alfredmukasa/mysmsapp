@@ -26,6 +26,8 @@ const home = (request: Request, env: Env) => {
   if (isLocal(request, env)) return origin;
   return origin === env.PUBLIC_ORIGIN && origin.startsWith('https://') ? origin : '';
 };
+/** Where this app lives, for links that come back to it. */
+export const homeOrigin = home;
 export const accountsReady = (request: Request, env: Env) =>
   Boolean(home(request, env)) && (isLocal(request, env) || (env.AUTH_SECRET.length >= 32 && Boolean(env.MAIL_FROM && env.EMAIL)));
 export const providers = (env: Env) => ({ google: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET), apple: Boolean(env.APPLE_CLIENT_ID && env.APPLE_CLIENT_SECRET), facebook: Boolean(env.FACEBOOK_CLIENT_ID && env.FACEBOOK_CLIENT_SECRET) });

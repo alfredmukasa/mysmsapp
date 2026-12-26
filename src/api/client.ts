@@ -3,20 +3,20 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { API_BASE_URL } from '../apiConfig';
 
 /** Storage and size limits of one plan. Absent until the server supports kept files and the Max plan. */
-export type PlanTier = { cents: number; storageBytes: number; keepHours: number; fileBytes: number };
+export type PlanTier = { cents: number; storageBytes: number; keepHours: number; fileBytes: number; convertBytes: number };
 
 export type AppConfig = {
   hosted: boolean;
   signIn?: boolean;
   providers?: { google: boolean; apple: boolean; facebook: boolean };
-  user: { email: string; name?: string; admin: boolean; paid?: boolean; freeLeft?: boolean } | null;
+  user: { email: string; name?: string; admin: boolean; paid?: boolean; freeLeft?: boolean; saveTo?: 'app' | 'device' | 'drive' } | null;
   plan?: { cents: number; onSale: boolean; freeBytes: number; freeSeconds: number; tiers?: Record<'free' | 'monthly' | 'max', PlanTier> };
   uploads: { sessions: boolean; directMaxBytes?: number; maxTranscribeBytes: number; maxConvertBytes: number };
   supportEmail?: string;
 };
 
 /** A value that components can follow. */
-function store<T>(value: T) {
+export function store<T>(value: T) {
   const listeners = new Set<() => void>();
   return {
     get: () => value,
@@ -97,7 +97,7 @@ export const isAbort = (e: unknown) => e instanceof DOMException && e.name === '
 /** Dropped connections and server hiccups are worth another try; a clear "no" is not. */
 export const temporary = (e: unknown) => !isAbort(e) && (!(e instanceof ApiProblem) || e.status >= 500);
 
-async function retry<T>(work: () => Promise<T>, signal?: AbortSignal, tries = 5): Promise<T> {
+export async function retry<T>(work: () => Promise<T>, signal?: AbortSignal, tries = 5): Promise<T> {
   for (let n = 1; ; n += 1) {
     try { return await work(); } catch (e) {
       if (!temporary(e) || n >= tries) throw e;
@@ -131,7 +131,7 @@ const remember = {
  * Upload in parts and return the upload id. If an earlier attempt with the same file was
  * interrupted, only the missing parts are sent. Aborting removes what was uploaded.
  */
-export async function uploadFile(file: File, purpose: 'transcribe' | 'convert', opts: { signal?: AbortSignal; keepOnAbort?: () => boolean; onProgress?: (pct: number) => void } = {}): Promise<string> {
+export async function uploadFile(file: File, purpose: 'transcribe' | 'convert' | 'keep', opts: { signal?: AbortSignal; keepOnAbort?: () => boolean; onProgress?: (pct: number) => void } = {}): Promise<string> {
   const { signal, onProgress } = opts;
   const key = resumeKey(file, purpose);
   let session: Session | null = null;

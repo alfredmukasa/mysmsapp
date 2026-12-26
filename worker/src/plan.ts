@@ -6,9 +6,17 @@
 import type { User } from './auth.ts';
 import { ApiError, countUse, int, network, secretOf, sha256 } from './http.ts';
 
-export const PLAN = { cents: 600, currency: 'usd' } as const;
-const PRICE = `$${PLAN.cents / 100}`;
 const MB = 1024 * 1024;
+const GB = 1024 * MB;
+export type Tier = 'free' | 'monthly' | 'max';
+/** What each plan costs and holds. `fileBytes` is the largest single file that can be kept. */
+export const TIERS: Record<Tier, { cents: number; storageBytes: number; keepHours: number; fileBytes: number }> = {
+  free: { cents: 0, storageBytes: 50 * MB, keepHours: 24, fileBytes: 25 * MB },
+  monthly: { cents: 600, storageBytes: 3 * GB, keepHours: 7 * 24, fileBytes: GB },
+  max: { cents: 1500, storageBytes: 15 * GB, keepHours: 30 * 24, fileBytes: GB },
+};
+export const PLAN = { cents: TIERS.monthly.cents, currency: 'usd' } as const;
+const PRICE = `$${PLAN.cents / 100}`;
 /** Failed work gives the try back, but not for ever: a file made to fail must not be a way to keep going. */
 const MAX_RETURNS = 3;
 /** Free tries started from one connection in a day. Offices and phone networks share one. */
@@ -30,6 +38,13 @@ export async function standing(env: Env, user: User): Promise<Standing> {
   const row = await env.DB.prepare('SELECT (SELECT paid_until FROM subscriptions WHERE user_id = ?1) AS until, (SELECT use_id FROM free_tries WHERE person = ?2) AS used')
     .bind(user.id, await personOf(env, user.email)).first<{ until: number | null; used: string | null }>();
   return { paid: user.admin || (row?.until ?? 0) > Date.now(), freeLeft: !row?.used };
+}
+
+/** The plan somebody has right now. Administrators get everything. */
+export async function tierOf(env: Env, user: User): Promise<Tier> {
+  if (user.admin) return 'max';
+  const row = await env.DB.prepare('SELECT tier FROM subscriptions WHERE user_id = ? AND paid_until > ?').bind(user.id, Date.now()).first<{ tier: string }>();
+  return !row ? 'free' : row.tier === 'max' ? 'max' : 'monthly';
 }
 
 const planNeeded = (message: string, code = 'plan_needed') => new ApiError(402, message, code);

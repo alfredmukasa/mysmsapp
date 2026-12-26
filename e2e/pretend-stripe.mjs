@@ -26,14 +26,19 @@ export function pretendStripe({ payUrl = 'https://checkout.stripe.com/c/pay' } =
     if (kind === 'prices') return method === 'GET' ? list(s.prices.filter((p) => p.lookup_key === q.get('lookup_keys[0]'))) : make(s.prices, { id: id('price'), object: 'price', lookup_key: q.get('lookup_key'), unit_amount: Number(q.get('unit_amount')), currency: q.get('currency'), interval: q.get('recurring[interval]'), product: { id: id('prod'), object: 'product', tax_code: q.get('product_data[tax_code]') } });
     if (kind === 'products') return Object.assign(s.prices.find((p) => p.product.id === key).product, { tax_code: q.get('tax_code') });
     if (kind === 'customers') return make(s.customers, { id: id('cus'), object: 'customer', email: q.get('email') });
+    if (kind === 'subscriptions' && method === 'GET' && key) return get(s.subscriptions, key);
     if (kind === 'subscriptions' && method === 'GET') return list(s.subscriptions.filter((x) => x.customer === q.get('customer')));
     if (kind === 'subscriptions') return Object.assign(get(s.subscriptions, key), { status: 'canceled' });
     if (kind === 'checkout/sessions' && !key) {
-      const made = { id: id('cs'), object: 'checkout.session', status: 'open', customer: q.get('customer'), price: q.get('line_items[0][price]'), success_url: q.get('success_url'), cancel_url: q.get('cancel_url'), metadata: { app: q.get('subscription_data[metadata][app]'), user_id: q.get('subscription_data[metadata][user_id]') } };
+      const made = { id: id('cs'), object: 'checkout.session', status: 'open', customer: q.get('customer'), price: q.get('line_items[0][price]'), success_url: q.get('success_url'), cancel_url: q.get('cancel_url'), metadata: { tier: q.get('metadata[tier]') }, plan: { app: q.get('subscription_data[metadata][app]'), user_id: q.get('subscription_data[metadata][user_id]') } };
       return make(s.sessions, { ...made, url: `${payUrl}/${made.id}` });
     }
     if (kind === 'checkout/sessions') return action === 'expire' ? Object.assign(get(s.sessions, key), { status: 'expired', url: null }) : get(s.sessions, key);
-    if (kind === 'billing_portal/configurations') return method === 'GET' ? list(s.portals) : make(s.portals, { id: id('bpc'), object: 'billing_portal.configuration', metadata: { app: q.get('metadata[app]') } });
+    if (kind === 'billing_portal/configurations') return method === 'GET' ? list(s.portals) : make(s.portals, { id: id('bpc'), object: 'billing_portal.configuration', metadata: { app: q.get('metadata[app]'), version: q.get('metadata[version]') } });
+    if (kind === 'billing_portal/sessions' && q.get('flow_data[type]')) {
+      s.change = { subscription: q.get('flow_data[subscription_update_confirm][subscription]'), price: q.get('flow_data[subscription_update_confirm][items][0][price]') };
+      return { id: id('bps'), object: 'billing_portal.session', url: `${payUrl.replace(/\/[^/]*$/, '/change')}/${q.get('customer')}?back=${encodeURIComponent(q.get('flow_data[after_completion][redirect][return_url]'))}` };
+    }
     if (kind === 'billing_portal/sessions') return { id: id('bps'), object: 'billing_portal.session', url: `${payUrl.replace(/\/[^/]*$/, '/manage')}/${q.get('customer')}?back=${encodeURIComponent(q.get('return_url'))}` };
     return null;
   }
@@ -58,8 +63,14 @@ export function pretendStripe({ payUrl = 'https://checkout.stripe.com/c/pay' } =
       const session = get(s.sessions, sessionId);
       if (session?.status !== 'open') throw new Error('That checkout is closed.');
       Object.assign(session, { status: 'complete', url: null });
-      const sub = { id: id('sub'), object: 'subscription', customer: session.customer, status: 'active', created: now(), cancel_at_period_end: false, cancel_at: null, metadata: session.metadata, items: list([{ id: id('si'), price: session.price, current_period_start: now(), current_period_end: now() + 30 * 86400 }]), ...over };
+      const sub = { id: id('sub'), object: 'subscription', customer: session.customer, status: 'active', created: now(), cancel_at_period_end: false, cancel_at: null, metadata: session.plan, items: list([{ id: id('si'), price: get(s.prices, session.price), current_period_start: now(), current_period_end: now() + 30 * 86400 }]), ...over };
       s.subscriptions.push(sub);
+      return sub;
+    },
+    /** Agreeing to the change on Stripe's page. */
+    change() {
+      const sub = get(s.subscriptions, s.change.subscription);
+      sub.items.data[0].price = get(s.prices, s.change.price);
       return sub;
     },
     event: (type, object) => JSON.stringify({ id: id('evt'), object: 'event', type, created: now(), data: { object } }),

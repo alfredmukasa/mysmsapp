@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
+import { saveFinished } from '../api/saving';
 import JSZip from 'jszip';
 import {
   Archive,
@@ -363,6 +364,7 @@ const HomePage = () => {
           patch(id, { status: 'error', progress: 0, error: result.failures[0], result: undefined });
         } else {
           patch(id, { status: 'done', progress: 100, result });
+          void saveFinished(result.outputs);
         }
       } catch (e) {
         await settle();
@@ -443,6 +445,7 @@ const HomePage = () => {
       const action = actions.find((a) => a.id === groupSpec.actionId)!;
       const result = await action.run(groupSpec.files, { options: optionsFor({ id: '', label: '', actionId: '' }) });
       setGroup({ key: groupSpec.key, running: false, progress: 100, result });
+      void saveFinished(result.outputs);
     } catch (e) {
       setGroup({ key: groupSpec.key, running: false, progress: 0, error: e instanceof Error ? e.message : 'Failed.' });
     } finally {

@@ -104,6 +104,7 @@ export default defineConfig(({ mode }) => {
         FREE_SITE_DAILY: bindings.text(setting('FREE_SITE_DAILY', '200')),
         MAX_TRANSCRIBE_MB: bindings.text(setting('MAX_TRANSCRIBE_MB', '1024')),
         MAX_CONVERT_MB: bindings.text(setting('MAX_CONVERT_MB', '100')),
+        MAX_PLAN_CONVERT_MB: bindings.text(setting('MAX_PLAN_CONVERT_MB', '1024')), // people on Max
         // Shared messages a day, everyone together. Each can hold a 1 MB picture for a day.
         SHARE_SITE_DAILY: bindings.text(setting('SHARE_SITE_DAILY', '2000')),
         // Runtime switches the admin panel can flip (stored in D1, overlaid at runtime). Empty means on.

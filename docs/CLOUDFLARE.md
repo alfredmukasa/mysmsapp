@@ -14,6 +14,7 @@ privately; a Queue feeds long jobs to a container that runs the existing Node ba
 | --- | --- |
 | App only, as before | `npm run dev` (and `npm start` in `backend/` for the tools) |
 | Everything on this machine, simulated (needs Docker) | `npm run cf:dev` |
+| Accounts, storage and plans on this machine, **no Docker** (pretend payments and email) | `npm run dev:full`, then open `http://localhost:5188` |
 | Create an account locally | use the sign-up page; the confirmation email is printed in the terminal |
 | The whole app with a pretend inbox and payment page | `node e2e/stack.mjs`, inbox at `http://localhost:5189/mail` |
 | The same against Stripe's sandbox | put `STRIPE_SECRET_KEY=sk_test_…` in `.env.stripe.local`, then `node --env-file=.env.stripe.local e2e/stack.mjs` |
@@ -38,6 +39,9 @@ privately; a Queue feeds long jobs to a container that runs the existing Node ba
    *Continue with Apple*; until a provider's keys are set, its button asks the person to use email instead.
    - **Google.** In Google Cloud, make an OAuth client of type *Web application* with the redirect
      address `https://<your host>/api/auth/callback/google`.
+     For *Save to Google Drive*, use the same client: add a second redirect address,
+     `https://<your host>/api/connections/google-drive/callback`, turn on the *Google Drive API*, and add
+     the `drive.file` scope to the consent screen. Until the keys are set, *Connect* says it isn’t set up.
    - **Apple — not finished yet.** The *Continue with Apple* button appears, and with keys set the flow
      starts, but Apple's web sign-in returns by a cross-site form POST that the app still refuses, so it
      cannot complete a sign-in until that callback is finished and tested. Google works today; use it until
@@ -51,7 +55,7 @@ privately; a Queue feeds long jobs to a container that runs the existing Node ba
    - Add a webhook to `https://<your host>/api/billing/webhook` for `checkout.session.completed`,
      `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`,
      `invoice.paid` and `invoice.payment_failed`. Its signing secret is `STRIPE_WEBHOOK_SECRET`.
-   - The app creates the $6 product and price by itself, as online software, which is the tax category
+   - The app creates the $6 Monthly and $15 Max products and prices by itself, as online software, which is the tax category
      Stripe needs. Sales tax is added on Stripe's page where the law asks for it.
 
    **Settings.** Export these before deploying (none are secret):

@@ -39,9 +39,17 @@ const DocsPage = () => (
           how it works before deciding. Larger files and more work need the monthly plan.
         </p>
 
-        <h2>The monthly plan</h2>
+        <h2>Saving your files</h2>
         <p>
-          The plan is $6 a month and is handled by Stripe, so your card details never touch
+          Finished files stay on your device unless you choose otherwise on your{' '}
+          <Link to="/account">account</Link> page. Pick Cloud to keep them here for a while: 50 MB for
+          24 hours for free, 3 GB for 7 days on Monthly, or 15 GB for 30 days on Max. They are deleted
+          when the time is up. Or connect Google Drive to have them saved there.
+        </p>
+
+        <h2>Plans</h2>
+        <p>
+          Monthly is $6 a month and Max, with more storage and larger files, is $15. Payments are handled by Stripe, so your card details never touch
           this app. You can change your card or cancel any time from your{' '}
           <Link to="/account">account</Link>. See <Link to="/pricing">pricing</Link> for what
           is included.
@@ -49,8 +57,8 @@ const DocsPage = () => (
 
         <h2>Your account &amp; privacy</h2>
         <p>
-          Sign in with email, Google or Apple. Uploaded files and transcripts are kept only as
-          long as a job needs them and are then removed. For questions, start on the{' '}
+          Sign in with email, Google or Apple. Uploaded files are kept only as
+          long as a job needs them and are then removed, apart from finished files you choose to save. For questions, start on the{' '}
           <Link to="/about">about</Link> page.
         </p>
       </div>
