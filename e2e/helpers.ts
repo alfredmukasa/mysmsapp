@@ -43,6 +43,12 @@ export async function mailedLink(page: Page, to: string, subject: RegExp): Promi
   return link;
 }
 
+/** On the sign-in and sign-up pages the email form is hidden behind a button; reveal it. */
+export async function emailForm(page: Page) {
+  const btn = page.getByRole('button', { name: 'Continue with email' });
+  if (await btn.count()) await btn.click();
+}
+
 /** Make an account and sign in with it, on the monthly plan unless told otherwise. */
 export async function signIn(page: Page, { plan = true, email = newEmail() } = {}) {
   if (page.url() === 'about:blank') await page.goto('/about');

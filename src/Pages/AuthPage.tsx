@@ -1,4 +1,4 @@
-import { Eye, EyeOff, LoaderCircle, MailCheck } from 'lucide-react';
+import { Eye, EyeOff, LoaderCircle, Mail, MailCheck } from 'lucide-react';
 import React, { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { FaApple } from 'react-icons/fa';
 import { FcGoogle } from 'react-icons/fc';
@@ -61,6 +61,7 @@ export default function AuthPage({ view }: { view: View }) {
   const [info, setInfo] = useState('');
   const [sent, setSent] = useState(false);
   const [done, setDone] = useState(false);
+  const [showEmail, setShowEmail] = useState(false);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
@@ -115,14 +116,13 @@ export default function AuthPage({ view }: { view: View }) {
   else body = (
     <>
       {(view === 'signin' || view === 'signup') && (
-        <>
-          <div className="acc-social">
-            <button type="button" className="ws-btn acc-oauth" disabled={busy} onClick={() => social('google')}><FcGoogle size={20} aria-hidden="true" /> Continue with Google</button>
-            <button type="button" className="ws-btn acc-oauth" disabled={busy} onClick={() => social('apple')}><FaApple size={20} aria-hidden="true" /> Continue with Apple</button>
-          </div>
-          <span className="acc-or">OR</span>
-        </>
+        <div className="acc-social">
+          <button type="button" className="ws-btn acc-oauth" disabled={busy} onClick={() => social('google')}><FcGoogle size={20} aria-hidden="true" /> Continue with Google</button>
+          <button type="button" className="ws-btn acc-oauth" disabled={busy} onClick={() => social('apple')}><FaApple size={20} aria-hidden="true" /> Continue with Apple</button>
+          {!showEmail && <button type="button" className="ws-btn acc-oauth" disabled={busy} onClick={() => setShowEmail(true)}><Mail size={20} strokeWidth={1.8} aria-hidden="true" /> Continue with email</button>}
+        </div>
       )}
+      {(showEmail || (view !== 'signin' && view !== 'signup')) && (
       <form className="acc-form" onSubmit={submit}>
         {view === 'signup' && <Field label="Your name" name="name" autoComplete="name" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />}
         {view !== 'confirm' && view !== 'reset' && <Field label="Email" type="email" name="email" autoComplete={view === 'signin' ? 'username' : 'email'} inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} />}
@@ -133,6 +133,7 @@ export default function AuthPage({ view }: { view: View }) {
         {view === 'confirm' && <p className="acc-text">Press the button to confirm that this address is yours.</p>}
         <Submit busy={busy || config === undefined}>{{ signin: 'Sign in', signup: 'Create account', confirm: 'Confirm my email', forgot: 'Email me a link', reset: 'Save new password' }[view]}</Submit>
       </form>
+      )}
     </>
   );
 
@@ -144,14 +145,14 @@ export default function AuthPage({ view }: { view: View }) {
         {error && <p className="ws-notice" role="alert">{error}</p>}
         {info && <p className="ws-notice is-info" role="status">{info}</p>}
         {body}
-        {!off && (
-          <p className="acc-more">
-            {view === 'signin' && <><Link to="/forgot-password" state={{ email }}>Forgot your password?</Link><span>New here? <Link to={withNext('/signup', next)} state={{ email }}>Create an account</Link></span></>}
-            {view === 'signup' && <span>Already have an account? <Link to={withNext('/signin', next)} state={{ email }}>Sign in</Link></span>}
-            {(view === 'forgot' || (view === 'reset' && !done)) && <Link to="/signin" state={{ email }}>Back to sign in</Link>}
-          </p>
-        )}
       </section>
+      {!off && (
+        <p className="acc-more">
+          {view === 'signin' && <><Link to="/forgot-password" state={{ email }}>Forgot your password?</Link><span>New here? <Link to={withNext('/signup', next)} state={{ email }}>Create an account</Link></span></>}
+          {view === 'signup' && <span>Already have an account? <Link to={withNext('/signin', next)} state={{ email }}>Sign in</Link></span>}
+          {(view === 'forgot' || (view === 'reset' && !done)) && <Link to="/signin" state={{ email }}>Back to sign in</Link>}
+        </p>
+      )}
     </main>
   );
 }

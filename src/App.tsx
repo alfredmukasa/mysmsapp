@@ -1,8 +1,8 @@
 import React, { Suspense, lazy } from 'react';
-import { Link, Navigate, Route, BrowserRouter as Router, Routes } from 'react-router-dom';
+import { Link, Navigate, Route, BrowserRouter as Router, Routes, useLocation } from 'react-router-dom';
 import HomePage from './Pages/HomePage';
 import AboutPage from './Pages/AboutPage';
-import { AppNav, Footer, TopBar } from './workspace/Chrome';
+import { AppNav, AuthHeader, Footer, TopBar } from './workspace/Chrome';
 import { AccountPrompt } from './workspace/AccountPrompt';
 import './Styles/workspace.css';
 
@@ -35,11 +35,14 @@ const NotFound = () => (
   </main>
 );
 
-const App = () => (
-  <Router>
-    <div className="app-shell">
-      <AppNav />
-      <TopBar />
+const AUTH_PATHS = new Set(['/signin', '/signup', '/forgot-password', '/reset-password', '/confirm-email']);
+
+const Shell = () => {
+  const { pathname } = useLocation();
+  const isAuth = AUTH_PATHS.has(pathname);
+  return (
+    <div className={isAuth ? 'app-shell is-auth' : 'app-shell'}>
+      {isAuth ? <AuthHeader /> : <><AppNav /><TopBar /></>}
       <div className="app-content" id="workspace-start" tabIndex={-1}>
         <Suspense fallback={<RouteFallback />}>
         <Routes>
@@ -69,10 +72,16 @@ const App = () => (
           <Route path="*" element={<NotFound />} />
         </Routes>
         </Suspense>
-        <Footer />
+        {!isAuth && <Footer />}
       </div>
       <AccountPrompt />
     </div>
+  );
+};
+
+const App = () => (
+  <Router>
+    <Shell />
   </Router>
 );
 

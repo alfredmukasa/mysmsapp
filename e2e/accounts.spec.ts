@@ -1,4 +1,4 @@
-import { PASSWORD, connection, expect, mailedLink, newEmail, signIn, test } from './helpers';
+import { PASSWORD, connection, emailForm, expect, mailedLink, newEmail, signIn, test } from './helpers';
 
 const session = (page: import('@playwright/test').Page) => page.getByRole('navigation', { name: 'Pricing and account' }).getByRole('link', { name: /^(Sign in|Account)$/ });
 const button = (page: import('@playwright/test').Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
@@ -7,14 +7,17 @@ test.describe('accounts', () => {
   // A refused sign-in is an error to the browser's console, and a normal answer to us.
   test.use({ allow: [[/Failed to load resource: the server responded with a status of 40[0-3]/], { scope: 'test' }] });
 
-  test('the sign-in page offers Google, Apple and email, and nothing else', async ({ page }) => {
+  test('the sign-in page offers Google, Apple and email, with the email form behind a button', async ({ page }) => {
     await page.goto('/signin');
     await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Continue with Apple' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Continue with email' })).toBeVisible();
     await expect(page.getByText('Facebook')).toHaveCount(0);
     await expect(page.getByText(/Continue with phone/i)).toHaveCount(0);
+    await expect(page.getByLabel('Email')).toHaveCount(0); // hidden until you choose email
+    await page.getByRole('button', { name: 'Continue with email' }).click();
     await expect(page.getByLabel('Email')).toBeVisible();
-    // Neither provider has keys on this copy, so a click points the person to email instead.
+    // A provider with no keys points the person to email instead.
     await page.getByRole('button', { name: 'Continue with Apple' }).click();
     await expect(page.getByRole('status')).toContainText('Apple sign-in isn’t set up yet');
     await expect(page).toHaveURL(/\/signin$/);
@@ -26,6 +29,7 @@ test.describe('accounts', () => {
     await session(page).click();
     await expect(page).toHaveURL('/signin?next=%2Fvideo-downloader');
     await page.getByRole('link', { name: 'Create an account' }).click();
+    await emailForm(page);
     await page.getByLabel('Your name').fill('Ana');
     await page.getByLabel('Email').fill(email);
     await page.getByLabel(/^Password/).fill('password123');
@@ -36,6 +40,7 @@ test.describe('accounts', () => {
     await expect(page.getByRole('status')).toContainText(email);
 
     await page.goto('/signin?next=/video-downloader');
+    await emailForm(page);
     await page.getByLabel('Email').fill(email);
     await page.getByLabel(/^Password/).fill(PASSWORD);
     await button(page, 'Sign in').click();
@@ -46,6 +51,7 @@ test.describe('accounts', () => {
     await button(page, 'Confirm my email').click();
     await expect(page.getByRole('status')).toContainText('confirmed');
     await page.goto('/signin?next=/video-downloader');
+    await emailForm(page);
     await page.getByLabel('Email').fill(email);
     await page.getByLabel(/^Password/).fill('not the password');
     await button(page, 'Sign in').click();
@@ -74,6 +80,7 @@ test.describe('accounts', () => {
     await button(elsewhere, 'Save new password').click();
     await elsewhere.getByRole('status').waitFor();
     await elsewhere.locator('.acc-card').getByRole('link', { name: 'Sign in' }).click();
+    await emailForm(elsewhere);
     await elsewhere.getByLabel('Email').fill(email);
     await elsewhere.getByLabel(/^Password/).fill('a much better secret');
     await button(elsewhere, 'Sign in').click();
@@ -92,6 +99,7 @@ test.describe('accounts', () => {
     const email = await signIn(page, { plan: false });
     await page.request.post('/api/auth/sign-out', { data: {}, headers: { origin: new URL(page.url()).origin } });
     await page.goto('/signin?next=https://evil.example/');
+    await emailForm(page);
     await page.getByLabel('Email').fill(email);
     await page.getByLabel(/^Password/).fill(PASSWORD);
     await button(page, 'Sign in').click();

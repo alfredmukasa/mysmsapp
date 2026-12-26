@@ -1,13 +1,13 @@
 import React from 'react';
-import { Link, NavLink, useLocation } from 'react-router-dom';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { withNext } from './account';
 import { useConfig } from '../api/client';
 import {
+  ArrowLeft,
   CirclePlay,
   CircleUserRound,
   Info,
   LayoutGrid,
-  LogIn,
   type LucideIcon,
   MessageSquareText,
   PenLine,
@@ -28,7 +28,6 @@ const links: NavItem[] = [
 
 export function AppNav() {
   const config = useConfig();
-  const { pathname } = useLocation();
   return (
     <header className="ws-shell-header">
       <a className="ws-skip" href="#workspace-start">
@@ -55,16 +54,12 @@ export function AppNav() {
       <NavLink className="ws-rail-about" to="/about">
         <Info size={17} strokeWidth={1.7} /> About
       </NavLink>
-      {/* Only a copy with accounts switched on has anything to show here. */}
-      {config?.signIn && (config.user ? (
+      {/* Signed-in people reach their account here; sign-in lives in the top bar. */}
+      {config?.signIn && config.user && (
         <NavLink className="ws-rail-about ws-rail-session" to="/account" title={config.user.email}>
           <CircleUserRound size={17} strokeWidth={1.7} /> Account
         </NavLink>
-      ) : (
-        <NavLink className="ws-rail-about ws-rail-session" to={withNext('/signin', pathname)}>
-          <LogIn size={17} strokeWidth={1.7} /> Sign in
-        </NavLink>
-      ))}
+      )}
     </header>
   );
 }
@@ -83,6 +78,22 @@ export function TopBar() {
         </>
       ))}
     </nav>
+  );
+}
+
+/** The only chrome on the sign-in pages: a back button and the brand, nothing else. */
+export function AuthHeader() {
+  const navigate = useNavigate();
+  return (
+    <header className="auth-header">
+      <button type="button" className="auth-back" aria-label="Go back" onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/'))}>
+        <ArrowLeft size={18} strokeWidth={1.8} />
+      </button>
+      <NavLink className="ws-brand" to="/" end>
+        <span className="ws-brand-icon"><MessageSquareText size={17} strokeWidth={1.8} /></span>
+        <span>My SMS App<small className="ws-brand-caption">Everyday tools</small></span>
+      </NavLink>
+    </header>
   );
 }
 
