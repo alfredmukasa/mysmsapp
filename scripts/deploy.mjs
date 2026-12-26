@@ -7,10 +7,11 @@
  *   node scripts/deploy.mjs staging            deploy
  *   CONFIRM_PRODUCTION=yes node scripts/deploy.mjs production
  *
- * Settings come from the environment (see docs/CLOUDFLARE.md). The app
- * itself needs no secrets.
+ * Settings come from the environment, and secret keys from `.secrets.<environment>`, a file
+ * git ignores (see docs/CLOUDFLARE.md). Key values are never printed.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -44,8 +45,33 @@ if (check) {
 if (!plan) {
   if (production && env.CONFIRM_PRODUCTION !== 'yes') fail('Production needs CONFIRM_PRODUCTION=yes.');
   if (production && git('status', '--porcelain')) fail('Commit your changes first, so the release can be traced and rolled back.');
-  if (!env.ACCESS_TEAM_DOMAIN || !env.ACCESS_AUD) console.warn('\n! ACCESS_TEAM_DOMAIN and ACCESS_AUD are not set: video and server conversion will stay switched off.');
-  if (production && !/^https:\/\/[^/]+$/.test(env.PUBLIC_ORIGIN ?? '')) fail('Production needs PUBLIC_ORIGIN, like https://app.example.com (no trailing slash).');
+  if ((production || env.MAIL_FROM) && !/^https:\/\/[^/]+$/.test(env.PUBLIC_ORIGIN ?? '')) fail('Production, and accounts anywhere, need PUBLIC_ORIGIN, like https://app.example.com (no trailing slash).');
+  if (!env.MAIL_FROM) console.warn('\n! MAIL_FROM is not set: accounts, video and server conversion will stay switched off.');
+}
+
+/** The secret keys this deployment needs, by name. Refuses to go on without one, before anything changes. */
+const secretsFile = `.secrets.${environment}`;
+const on = (key) => env[key] === 'on';
+const needed = [
+  ...(env.MAIL_FROM ? ['AUTH_SECRET'] : []),
+  ...(on('GOOGLE_SIGN_IN') ? ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'] : []),
+  ...(on('APPLE_SIGN_IN') ? ['APPLE_CLIENT_ID', 'APPLE_CLIENT_SECRET'] : []),
+  ...(on('FACEBOOK_SIGN_IN') ? ['FACEBOOK_CLIENT_ID', 'FACEBOOK_CLIENT_SECRET'] : []),
+  ...(on('PAYMENTS') ? ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET'] : []),
+];
+if (needed.length && !plan) {
+  const text = () => (fs.existsSync(secretsFile) ? fs.readFileSync(secretsFile, 'utf8') : '');
+  const value = (key) => new RegExp(`^${key}=(.+)$`, 'm').exec(text())?.[1].trim() ?? '';
+  if (needed.includes('AUTH_SECRET') && !value('AUTH_SECRET')) {
+    // Signs sessions. Keep the file: a new value signs everybody out.
+    fs.appendFileSync(secretsFile, `${text() && !text().endsWith('\n') ? '\n' : ''}AUTH_SECRET=${randomBytes(32).toString('hex')}\n`, { mode: 0o600 });
+    console.log(`\n  A new AUTH_SECRET was made and saved in ${secretsFile}. Keep that file safe.`);
+  }
+  if (fs.existsSync(secretsFile)) fs.chmodSync(secretsFile, 0o600);
+  const missing = needed.filter((key) => !value(key));
+  if (missing.length) fail(`${secretsFile} has no ${missing.join(', ')}. Add a line like NAME=value for each.`);
+  if (!production && /^(sk|rk)_live_/.test(value('STRIPE_SECRET_KEY'))) fail('That is a live Stripe key. Staging uses test keys only.');
+  if (production && /^(sk|rk)_test_/.test(value('STRIPE_SECRET_KEY'))) fail('That is a Stripe test key. On the live site anybody could get a plan with Stripe’s public test card. Use the live key.');
 }
 
 step('Checking resources');
@@ -62,10 +88,12 @@ const queues = read(['queues', 'list']);
 ensure('queue', queues.some((q) => q.queue_name === name('jobs')), ['queues', 'create', '--queue-name', name('jobs')]);
 if (plan) { console.log('\nPlan only. Nothing was changed.'); process.exit(0); }
 
-// The Worker deletes files itself; these rules catch anything it misses.
+// The Worker deletes files itself; these rules catch anything it misses. Files people keep are under
+// uploads/ and stay for up to 30 days (TIERS in worker/src/plan.ts), so that rule must be longer.
 const age = (days) => ({ condition: { type: 'Age', maxAge: days * 86400 } });
 run(['r2', 'buckets', 'lifecycle', 'replace', name('files'), '--force', '--rules', JSON.stringify([
-  { id: 'expire-everything', enabled: true, conditions: { prefix: '' }, deleteObjectsTransition: age(3), abortMultipartUploadsTransition: age(2) },
+  ...['results/', 'shares/'].map((prefix) => ({ id: `expire-${prefix.slice(0, -1)}`, enabled: true, conditions: { prefix }, deleteObjectsTransition: age(3) })),
+  { id: 'expire-everything', enabled: true, conditions: { prefix: '' }, deleteObjectsTransition: age(32), abortMultipartUploadsTransition: age(2) },
 ])]);
 
 const db = database();
@@ -77,5 +105,5 @@ step('Applying migrations');
 run(['d1', 'migrations', 'apply', db.uuid, '--mode', environment]);
 
 step(`Deploying ${environment}`);
-run(['deploy', '--mode', environment, '--message', `${git('rev-parse', '--short', 'HEAD')}${git('status', '--porcelain') ? ' + local changes' : ''}`]);
+run(['deploy', '--mode', environment, ...(needed.length ? ['--secrets-file', secretsFile] : []), '--message', `${git('rev-parse', '--short', 'HEAD')}${git('status', '--porcelain') ? ' + local changes' : ''}`]);
 console.log(`\n✔ Deployed. Now check it:\n  npm run smoke -- ${env.PUBLIC_ORIGIN || 'https://<the address printed above>'}`);

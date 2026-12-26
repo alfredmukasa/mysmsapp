@@ -243,7 +243,7 @@ describe('container supervisor', () => {
       Object.assign(o, {
         env: app.env,
         inner: async (r: Request) => {
-          calls.push(`${r.method} ${new URL(r.url).pathname.split('/')[2]}`);
+          calls.push(`${r.method} ${new URL(r.url).pathname.split('/')[2]}${new URL(r.url).search}`);
           if (r.method === 'DELETE') return Response.json({});
           const next = replies.shift();
           if (next === 'down') throw new Error('connection refused');
@@ -272,6 +272,66 @@ describe('container supervisor', () => {
     await sweep(app.env);
     expect((await app.env.FILES.list()).objects).toEqual([]);
     expect((await app.call(`/api/jobs/${id}`)).status).toBe(404);
+  });
+
+  describe('transcript parts', () => {
+    const line = (n: number) => [{ start: n * 30, end: n * 30 + 5, text: `line ${n}` }];
+    const running = (done: number, parts: unknown[]) => ({ status: 'running', progress: { phase: 'transcribe', done, total: 4 }, parts });
+    const stored = async (app: App) => (await app.env.DB.prepare('SELECT part FROM job_parts ORDER BY part').all<{ part: number }>()).results.map((r) => r.part);
+    /** The numbers of the `part` events on a stream that has ended. */
+    const shown = (events: string) => [...events.matchAll(/event: part\ndata: \{"part":(\d+)/g)].map((m) => Number(m[1]));
+
+    it('copies each part once, and a failed job still shows what it managed', async () => {
+      const app = setup();
+      const { id } = await start(app, LINK);
+      const calls = await supervise(app, id, [running(0, []), running(2, [line(0), line(1)]), 'down', running(2, []), { status: 'failed', error: 'It broke.', progress: { phase: 'transcribe', done: 3, total: 4 }, parts: [line(2)] }]);
+      expect(calls.filter((c) => c.startsWith('GET'))).toEqual(['GET jobs?from=0', 'GET jobs?from=0', 'GET jobs?from=2', 'GET jobs?from=2', 'GET jobs?from=2']);
+      const events = await (await app.call(`/api/jobs/${id}/events`)).text();
+      expect(shown(events)).toEqual([0, 1, 2]);
+      expect(events).toContain('data: {"part":2,"segments":[{"start":60,"end":65,"text":"line 2"}]}');
+      expect(events.indexOf('event: failed')).toBeGreaterThan(events.lastIndexOf('event: part'));
+      expect((await app.call(`/api/jobs/${id}/events`, BEN)).status).toBe(404);
+      await app.env.DB.prepare('UPDATE jobs SET expires_at = 1').run();
+      await sweep(app.env);
+      expect(await stored(app)).toEqual([]);
+    });
+
+    it('arrive on an open stream while the job runs, and again after reconnecting', async () => {
+      const app = setup();
+      const { id } = await start(app, LINK);
+      const job = (await claim(app.env, id, 'media-0'))!;
+      const beat = (done: number, parts: unknown[], from: number) => heartbeat(app.env, id, 'media-0', job.attempts, { phase: 'transcribe', done, total: 4 }, parts, from);
+      await beat(1, [line(0)], 0);
+      /** Follow a stream until it has shown this many parts, then leave. */
+      const follow = async (count: number, meanwhile?: () => Promise<unknown>) => {
+        const reader = (await app.call(`/api/jobs/${id}/events`)).body!.getReader();
+        let text = '';
+        while (shown(text).length < count) { text += new TextDecoder().decode((await reader.read()).value); if (shown(text).length === 1) { await meanwhile?.(); meanwhile = undefined; } }
+        await reader.cancel();
+        return shown(text);
+      };
+      expect(await follow(3, () => beat(3, [line(1), line(2)], 1))).toEqual([0, 1, 2]);
+      // Starting over in another container sends the same parts again without repeating any.
+      await requeue(app.env, id, job.attempts);
+      const again = (await claim(app.env, id, 'media-0'))!;
+      expect(await beat(4, [line(3)], 3)).toBe(false); // the old attempt can no longer add any
+      await heartbeat(app.env, id, 'media-0', again.attempts, { phase: 'transcribe', done: 1, total: 4 }, [line(0)], 0);
+      expect(await follow(3)).toEqual([0, 1, 2]);
+    });
+
+    it('are deleted once the full result is stored, and when cancelled', async () => {
+      const app = setup();
+      const a = await start(app, LINK);
+      await supervise(app, a.id, [running(1, [line(0)]), { status: 'done', result: { text: 'all of it' }, parts: [line(1)] }]);
+      expect(await stored(app)).toEqual([]);
+      expect(shown(await (await app.call(`/api/jobs/${a.id}/events`)).text())).toEqual([]);
+      const b = await start(app, LINK);
+      const job = (await claim(app.env, b.id, 'media-0'))!;
+      await heartbeat(app.env, b.id, 'media-0', job.attempts, {}, [line(0)]);
+      expect(await stored(app)).toEqual([0]);
+      await app.call(`/api/jobs/${b.id}`, { method: 'DELETE' });
+      expect(await stored(app)).toEqual([]);
+    });
   });
 
   it('requeues a job the container forgot after a restart', async () => {

@@ -39,3 +39,13 @@ test('a name that resolves to a private address is refused', async () => {
   dns.promises.lookup = async () => [{ address: '93.184.216.34', family: 4 }, { address: '10.0.0.5', family: 4 }];
   try { await assert.rejects(guardedGet('https://rebind.example.com/', {}), { code: 'EBLOCKED' }); } finally { dns.promises.lookup = real; }
 });
+
+test('a slow connection gets the whole time it is allowed', async (t) => {
+  const before = process.env.EGRESS_TEST_HOSTS;
+  process.env.EGRESS_TEST_HOSTS = '10.255.255.1:80'; // nothing answers here
+  t.after(() => { process.env.EGRESS_TEST_HOSTS = before ?? ''; });
+  const from = Date.now();
+  const error = await guardedGet('http://10.255.255.1/', {}, { timeoutMs: 6500 }).then(() => null, (e) => e);
+  if (!/timed out/.test(error?.message)) return t.skip(`this network answers at once: ${error?.message}`);
+  assert.ok(Date.now() - from >= 6400, `gave up after ${Date.now() - from} ms`);
+});

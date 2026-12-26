@@ -1,6 +1,7 @@
 /**
  * The whole app on this machine for browser tests: the Worker, D1, R2 and Queues
- * (simulated), the real Linux container, and a host for test videos.
+ * (simulated), the real Linux container, and stand-ins for the outside world: a host for test
+ * videos, an inbox and a payment service.
  *
  *   node e2e/stack.mjs           PORT=5188, mocks on PORT+1
  */
@@ -9,15 +10,19 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SIGNING, standIns } from './stand-ins.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const port = Number(process.env.PORT) || 5188;
 const mocks = `http://localhost:${port + 1}`;
 const fixtures = path.join(root, 'backend/test/fixtures');
 
+const outside = standIns({ app: () => `http://localhost:${port}`, self: mocks });
+
 /* ---- fixture videos ---- */
 http.createServer(async (req, res) => {
   const url = new URL(req.url, mocks);
+  if (await outside(req, res, url).catch((e) => { console.error(e); res.writeHead(500); res.end(); return true; })) return undefined;
   if (url.pathname === '/to-internal.mp4') { res.writeHead(302, { location: 'http://169.254.169.254/latest/meta-data' }); return res.end(); }
   const file = path.join(fixtures, path.basename(url.pathname));
   if (!fs.existsSync(file)) { res.writeHead(404); return res.end(); }
@@ -31,8 +36,11 @@ http.createServer(async (req, res) => {
 }).listen(port + 1);
 
 const env = {
-  ...process.env, MYSMS_CF: '1', EGRESS_FIXTURE_ORIGIN: mocks, ADMIN_EMAILS: 'admin@example.test',
-  JOBS_USER_DAILY: '50',
+  ...process.env, MYSMS_CF: '1', EGRESS_FIXTURE_ORIGIN: mocks, ADMIN_EMAILS: process.env.ADMIN_EMAILS || 'admin@example.test', CONFIRM_EMAIL: process.env.CONFIRM_EMAIL || '',
+  LOCAL_MAIL: mocks, STRIPE_WEBHOOK_SECRET: SIGNING,
+  // With a sandbox key in the environment, the real Stripe is used instead of the stand-in.
+  ...(process.env.STRIPE_SECRET_KEY ? {} : { LOCAL_PAYMENTS: mocks, STRIPE_SECRET_KEY: 'sk_test_only_for_this_machine' }),
+  JOBS_USER_DAILY: '50', FREE_MAX_SECONDS: '60',
 };
 const cf = path.join(root, 'node_modules/.bin/cf');
 const migrated = spawnSync(cf, ['d1', 'migrations', 'apply', '00000000-0000-4000-8000-000000000002', '--local', '--mode', 'test'], { cwd: root, env, stdio: 'inherit' });

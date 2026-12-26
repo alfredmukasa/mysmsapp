@@ -4,7 +4,9 @@
  * owner, size and type are fixed when the session is created.
  */
 import type { User } from './auth.ts';
-import { ApiError, DAY_MS, int, json, readJson, str } from './http.ts';
+import { ApiError, DAY_MS, countUse, int, json, readJson, str } from './http.ts';
+import { cleanName, kindOf } from './files.ts';
+import { TIERS, allow, tierOf } from './plan.ts';
 
 export type Upload = {
   id: string; user_id: string; purpose: string; file_name: string; size: number; part_size: number;
@@ -23,7 +25,11 @@ const CONVERT_EXT = /\.(docx?|docm|dotx?|odt|rtf|txt|md|csv|xlsx?|xlsm|ods|pptx?
 export const limits = (env: Env) => ({
   transcribe: int(env.MAX_TRANSCRIBE_MB, 1024) * MB,
   convert: int(env.MAX_CONVERT_MB, 100) * MB,
+  /** The same for people on Max. */
+  convertMax: Math.max(int(env.MAX_CONVERT_MB, 100), int(env.MAX_PLAN_CONVERT_MB, 1024)) * MB,
 });
+/** The largest document this person may convert on the server. */
+export const convertLimit = async (env: Env, user: User) => ((await tierOf(env, user)) === 'max' ? limits(env).convertMax : limits(env).convert);
 
 const partCount = (u: Upload) => Math.ceil(u.size / u.part_size);
 const partLength = (u: Upload, n: number) => (n < partCount(u) ? u.part_size : u.size - (partCount(u) - 1) * u.part_size);
@@ -31,13 +37,16 @@ const partLength = (u: Upload, n: number) => (n < partCount(u) ? u.part_size : u
 export async function createUpload(request: Request, env: Env, user: User): Promise<Response> {
   const input = await readJson(request);
   const purpose = str(input.purpose);
-  const name = str(input.name).replace(/[\\/\p{Cc}]/gu, '_').slice(-200);
+  const name = cleanName(input.name);
   const size = Number(input.size);
-  const max = purpose === 'transcribe' ? limits(env).transcribe : purpose === 'convert' ? limits(env).convert : 0;
+  if (purpose === 'keep') return createKept(env, user, name, size);
+  const max = purpose === 'transcribe' ? limits(env).transcribe : purpose === 'convert' ? await convertLimit(env, user) : 0;
   if (!max) throw new ApiError(400, 'Unknown upload purpose.', 'bad_purpose');
   if (!Number.isSafeInteger(size) || size <= 0) throw new ApiError(400, 'That file is empty.', 'bad_size');
   if (size > max) throw new ApiError(413, `Files can be up to ${Math.round(max / MB)} MB.`, 'too_large');
   if (!(purpose === 'transcribe' ? MEDIA_EXT : CONVERT_EXT).test(name)) throw new ApiError(415, 'This file type is not supported.', 'bad_type');
+
+  await allow(env, user, size);
 
   const id = crypto.randomUUID();
   const key = `uploads/${id}`;
@@ -46,13 +55,38 @@ export async function createUpload(request: Request, env: Env, user: User): Prom
   const reserved = await env.DB.prepare(
     `INSERT INTO uploads (id, user_id, purpose, file_name, size, part_size, r2_key, r2_upload_id, status, created_at, expires_at)
      SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, '', 'open', ?8, ?9
-     WHERE (SELECT COUNT(*) FROM uploads WHERE user_id = ?2 AND status != 'deleted') < ?10
-       AND (SELECT COALESCE(SUM(size), 0) FROM uploads WHERE user_id = ?2 AND status != 'deleted') + ?5 <= ?11`,
+     WHERE (SELECT COUNT(*) FROM uploads WHERE user_id = ?2 AND purpose != 'keep' AND status != 'deleted') < ?10
+       AND (SELECT COALESCE(SUM(size), 0) FROM uploads WHERE user_id = ?2 AND purpose != 'keep' AND status != 'deleted') + ?5 <= ?11`,
   ).bind(id, user.id, purpose, name, size, PART_SIZE, key, now, now + TTL_MS, MAX_OPEN, MAX_STORED).run();
   if (!reserved.meta.changes) throw new ApiError(429, 'You have too many unfinished uploads. Cancel one or wait a while.', 'upload_quota');
+  return openMultipart(env, id, key, size, now + TTL_MS);
+}
+
+async function openMultipart(env: Env, id: string, key: string, size: number, expiresAt: number): Promise<Response> {
   const multipart = await env.FILES.createMultipartUpload(key, { httpMetadata: { contentType: 'application/octet-stream' } });
   await env.DB.prepare('UPDATE uploads SET r2_upload_id = ? WHERE id = ?').bind(multipart.uploadId, id).run();
-  return json({ id, partSize: PART_SIZE, parts: Math.ceil(size / PART_SIZE), expiresAt: now + TTL_MS }, 201);
+  return json({ id, partSize: PART_SIZE, parts: Math.ceil(size / PART_SIZE), expiresAt }, 201);
+}
+
+/** A finished file somebody wants kept in their storage. Room is taken in the same statement that checks for it. */
+async function createKept(env: Env, user: User, name: string, size: number): Promise<Response> {
+  const tier = TIERS[await tierOf(env, user)];
+  if (!Number.isSafeInteger(size) || size <= 0) throw new ApiError(400, 'That file is empty.', 'bad_size');
+  if (!kindOf(name)) throw new ApiError(415, 'This file type cannot be stored.', 'bad_type');
+  if (size > tier.fileBytes) throw new ApiError(413, `On your plan, a stored file can be up to ${Math.round(tier.fileBytes / MB)} MB.`, 'too_large');
+  await countUse(env, user.id, 'keep', 500, 'You have saved a lot of files today. Try again tomorrow.');
+  const id = crypto.randomUUID();
+  const key = `uploads/${id}`;
+  const now = Date.now();
+  const expires = now + tier.keepHours * 60 * 60_000;
+  const reserved = await env.DB.prepare(
+    `INSERT INTO uploads (id, user_id, purpose, file_name, size, part_size, r2_key, r2_upload_id, status, created_at, expires_at)
+     SELECT ?1, ?2, 'keep', ?3, ?4, ?5, ?6, '', 'open', ?7, ?8
+     WHERE (SELECT COALESCE(SUM(size), 0) FROM uploads WHERE user_id = ?2 AND purpose = 'keep' AND status != 'deleted' AND expires_at > ?7) + ?4 <= ?9
+       AND (SELECT COUNT(*) FROM uploads WHERE user_id = ?2 AND purpose = 'keep' AND status != 'deleted') < 2000`,
+  ).bind(id, user.id, name, size, PART_SIZE, key, now, expires, tier.storageBytes).run();
+  if (!reserved.meta.changes) throw new ApiError(413, 'Your storage is full. Delete some files on your account page, or upgrade.', 'storage_full');
+  return openMultipart(env, id, key, size, expires);
 }
 
 export async function ownedUpload(env: Env, user: User, id: string, status?: string): Promise<Upload> {

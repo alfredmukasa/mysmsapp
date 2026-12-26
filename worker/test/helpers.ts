@@ -1,8 +1,33 @@
 import { env as realEnv } from 'cloudflare:workers';
 import { vi } from 'vitest';
+import { secretOf } from '../src/http.ts';
 import worker from '../src/index.ts';
 
 export const ORIGIN = 'http://localhost';
+
+type Mail = { to: string; from: { email: string }; subject: string; text: string; html: string };
+export type Person = { id: string; email: string; cookie: string };
+
+/** A cookie value signed the way better-auth signs its own. */
+export async function signCookieValue(value: string, secret: string): Promise<string> {
+  const bytes = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', bytes.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const mac = await crypto.subtle.sign('HMAC', key, bytes.encode(value));
+  return encodeURIComponent(`${value}.${btoa(String.fromCharCode(...new Uint8Array(mac)))}`);
+}
+
+/** Somebody with a confirmed account who is signed in. On the monthly plan unless told otherwise. */
+export async function person(env: Env, email: string, { plan = true, confirmed = true, signedInAt = Date.now() } = {}): Promise<Person> {
+  const now = new Date().toISOString();
+  const known = await env.DB.prepare('SELECT id FROM user WHERE email = ?').bind(email).first<{ id: string }>();
+  const id = known?.id ?? crypto.randomUUID();
+  if (!known) await env.DB.prepare('INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES (?1, ?2, ?3, ?4, ?5, ?5)').bind(id, email.split('@')[0], email, confirmed ? 1 : 0, now).run();
+  if (plan) await env.DB.prepare(`INSERT OR IGNORE INTO subscriptions (user_id, status, paid_until, updated_at) VALUES (?1, 'active', ?2, ?3)`).bind(id, Date.now() + 86_400_000, Date.now()).run();
+  const token = crypto.randomUUID();
+  const at = new Date(signedInAt).toISOString();
+  await env.DB.prepare('INSERT INTO session (id, expiresAt, token, createdAt, updatedAt, userId) VALUES (?1, ?2, ?3, ?4, ?4, ?5)').bind(crypto.randomUUID(), new Date(Date.now() + 86_400_000).toISOString(), token, at, id).run();
+  return { id, email, cookie: `mysms.session_token=${await signCookieValue(token, secretOf(env) || 'none')}` };
+}
 
 export type FakeRunner = { fetch: ReturnType<typeof vi.fn>; startJob: ReturnType<typeof vi.fn>; cancelJob: ReturnType<typeof vi.fn> };
 
@@ -15,7 +40,8 @@ export function setup(overrides: Partial<Record<keyof Env, string>> = {}) {
     startJob: vi.fn(async () => 'started'),
     cancelJob: vi.fn(async () => undefined),
   };
-  const env = { ...realEnv, ...overrides, JOBS: { send: async (m: { jobId: string }) => { queued.push(m.jobId); } } } as unknown as Env;
+  const mails: Mail[] = [];
+  const env = { ...realEnv, ...overrides, EMAIL: { send: async (m: Mail) => { mails.push(m); } }, JOBS: { send: async (m: { jobId: string }) => { queued.push(m.jobId); } } } as unknown as Env;
   const names: string[] = [];
   const ctx = {
     waitUntil: (p: Promise<unknown>) => { pending.push(p); },
@@ -24,16 +50,22 @@ export function setup(overrides: Partial<Record<keyof Env, string>> = {}) {
   } as unknown as ExecutionContext;
   const settle = async () => { while (pending.length) await pending.shift(); };
 
-  const call = (path: string, init: RequestInit & { user?: string | null; origin?: string } = {}) => {
+  /** Signed-in people by address, made the first time a test mentions them. */
+  const people = new Map<string, Promise<Person>>();
+  const who = (email: string, options?: Parameters<typeof person>[2]) => {
+    if (!people.has(email)) people.set(email, person(env, email, options));
+    return people.get(email)!;
+  };
+  const call = async (path: string, init: RequestInit & { user?: string | null; origin?: string } = {}) => {
     const { user = 'ana@example.test', origin = ORIGIN, ...rest } = init;
     const headers = new Headers(rest.headers);
-    if (user) headers.set('cookie', `mysms_local_user=${encodeURIComponent(user)}`);
+    if (user) headers.set('cookie', (await who(user)).cookie);
     if (!headers.has('origin') && rest.method && rest.method !== 'GET') headers.set('origin', origin);
     return worker.fetch!(new Request(origin + path, { ...rest, headers }) as Parameters<NonNullable<typeof worker.fetch>>[0], env, ctx) as Promise<Response>;
   };
   const post = (path: string, body: unknown, init: Parameters<typeof call>[1] = {}) =>
     call(path, { method: 'POST', body: JSON.stringify(body), ...init, headers: { 'content-type': 'application/json', ...(init.headers as Record<string, string>) } });
-  return { env, ctx, call, post, runner, queued, names, settle };
+  return { env, ctx, call, post, runner, queued, names, settle, who, mails };
 }
 
 export const body = async <T = Record<string, any>>(r: Response | Promise<Response>) => (await (await r).json()) as T; // eslint-disable-line @typescript-eslint/no-explicit-any

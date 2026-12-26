@@ -8,8 +8,9 @@ npm ci
 npm run dev
 ```
 
-The video, transcription and server conversion tools also need the backend: in `backend/`, run
-`npm ci`, `npm run setup:model` once, then `npm start`.
+That runs the whole app at `http://localhost:5173`: accounts, storage, plans and the media tools. Payments and
+email are stand-ins, so nothing is charged or sent. The media tools need `npm ci` once in `backend/`; Office
+files also need LibreOffice, and photo formats ImageMagick. Only the website: `npm run dev:web`.
 
 To run the whole Cloudflare version on your machine, or to deploy it, follow
 [docs/CLOUDFLARE.md](docs/CLOUDFLARE.md).

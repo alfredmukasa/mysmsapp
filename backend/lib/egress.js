@@ -162,10 +162,11 @@ async function guardedGet(rawUrl, headers, { signal, hops = 5, timeoutMs = 30000
   const response = await new Promise((resolve, reject) => {
     const req = (secure ? https : http).request({
       host: address, port, path: url.pathname + url.search, method: 'GET', signal, ca,
+      timeout: timeoutMs, // set here, not later: Node's own pool gives up on connecting after 5 seconds
       servername: secure && !net.isIP(host) ? host : undefined,
       headers: { ...headers, host: url.host },
     }, resolve);
-    req.setTimeout(timeoutMs, () => req.destroy(new Error('The video source timed out.')));
+    req.on('timeout', () => req.destroy(new Error('The video source timed out.')));
     req.on('error', reject);
     req.end();
   });

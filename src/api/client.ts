@@ -1,13 +1,37 @@
 /** Talks to the API: who is signed in, what is available, large uploads and background jobs. */
-import { useEffect, useState } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { API_BASE_URL } from '../apiConfig';
+
+/** Storage and size limits of one plan. Absent until the server supports kept files and the Max plan. */
+export type PlanTier = { cents: number; storageBytes: number; keepHours: number; fileBytes: number; convertBytes: number };
 
 export type AppConfig = {
   hosted: boolean;
   signIn?: boolean;
-  user: { email: string; admin: boolean } | null;
+  providers?: { google: boolean; apple: boolean; facebook: boolean };
+  user: { email: string; name?: string; admin: boolean; paid?: boolean; freeLeft?: boolean; tier?: 'free' | 'monthly' | 'max'; saveTo?: 'app' | 'device' | 'drive' } | null;
+  plan?: { cents: number; onSale: boolean; freeBytes: number; freeSeconds: number; tiers?: Record<'free' | 'monthly' | 'max', PlanTier> };
   uploads: { sessions: boolean; directMaxBytes?: number; maxTranscribeBytes: number; maxConvertBytes: number };
+  supportEmail?: string;
 };
+
+/** A value that components can follow. */
+export function store<T>(value: T) {
+  const listeners = new Set<() => void>();
+  return {
+    get: () => value,
+    set: (next: T) => { value = next; listeners.forEach((l) => l()); },
+    subscribe: (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; },
+  };
+}
+
+/** Set when a tool was refused because it needs an account or the plan. Shown by AccountPrompt. */
+const need = store<{ code: string; message: string } | null>(null);
+const NEEDS_ACCOUNT = new Set(['signin', 'plan_needed', 'plan_size']);
+export const useNeed = () => useSyncExternalStore(need.subscribe, need.get);
+export const clearNeed = () => need.set(null);
+/** The prompt already says it, so a page need not repeat it. */
+export const needsAccount = (e: unknown) => e instanceof ApiProblem && NEEDS_ACCOUNT.has(e.code);
 
 export class ApiProblem extends Error {
   constructor(message: string, readonly status: number, readonly code = '', readonly data: Record<string, unknown> = {}) { super(message); }
@@ -16,6 +40,7 @@ export class ApiProblem extends Error {
 /** Turn a failed reply into an error carrying the server's own explanation. */
 export async function problem(res: Response, fallback: string): Promise<ApiProblem> {
   const data = (await res.json().catch(() => ({}))) as { message?: string; code?: string };
+  if (data.code && NEEDS_ACCOUNT.has(data.code)) { need.set({ code: data.code, message: data.message || fallback }); void refreshConfig(); }
   return new ApiProblem(data.message || fallback, res.status, data.code, data);
 }
 
@@ -26,8 +51,8 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
   return (await res.json()) as T;
 }
 
-export const signInUrl = () => `${API_BASE_URL}/auth/login?return=${encodeURIComponent(window.location.pathname)}`;
-export const signOutUrl = () => `${API_BASE_URL}/auth/logout`;
+const money = (cents: number) => `$${cents % 100 ? (cents / 100).toFixed(2) : cents / 100}`;
+export const priceOf = (config: AppConfig | null | undefined) => money(config?.plan?.cents ?? 600);
 
 /** True when the API is served same-origin by the Cloudflare Worker — shared links work then.
  *  In the plain `npm run dev` web build the API base is an absolute URL to the old backend. */
@@ -41,21 +66,23 @@ export async function createShare(form: FormData): Promise<{ id: string; url: st
 /* ---- configuration ---- */
 
 let pending: Promise<AppConfig | null> | null = null;
+const known = store<AppConfig | null | undefined>(undefined);
 /** What this deployment offers. Null when there is no API to ask. */
 export const getConfig = (): Promise<AppConfig | null> => {
-  pending ??= api<AppConfig>('/config').then((c) => (c?.uploads ? c : null)).catch(() => { pending = null; return null; });
+  if (!pending) {
+    const asked = api<AppConfig>('/config').then((c) => (c?.uploads ? c : null)).catch(() => { if (pending === asked) pending = null; return null; })
+      .then((c) => { if (pending === asked || !pending) known.set(c); return c; }); // a newer question gives the newer answer
+    pending = asked;
+  }
   return pending;
 };
+/** Ask again after signing in or out, paying, or using the free try. */
+export const refreshConfig = () => { pending = null; return getConfig(); };
 
 /** `undefined` while loading. */
 export function useConfig(): AppConfig | null | undefined {
-  const [config, setConfig] = useState<AppConfig | null>();
-  useEffect(() => {
-    let live = true;
-    void getConfig().then((c) => { if (live) setConfig(c); });
-    return () => { live = false; };
-  }, []);
-  return config;
+  useEffect(() => { void getConfig(); }, []);
+  return useSyncExternalStore(known.subscribe, known.get);
 }
 
 /* ---- waiting and retrying ---- */
@@ -68,9 +95,9 @@ const pause = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, 
 });
 export const isAbort = (e: unknown) => e instanceof DOMException && e.name === 'AbortError';
 /** Dropped connections and server hiccups are worth another try; a clear "no" is not. */
-const temporary = (e: unknown) => !isAbort(e) && (!(e instanceof ApiProblem) || e.status >= 500);
+export const temporary = (e: unknown) => !isAbort(e) && (!(e instanceof ApiProblem) || e.status >= 500);
 
-async function retry<T>(work: () => Promise<T>, signal?: AbortSignal, tries = 5): Promise<T> {
+export async function retry<T>(work: () => Promise<T>, signal?: AbortSignal, tries = 5): Promise<T> {
   for (let n = 1; ; n += 1) {
     try { return await work(); } catch (e) {
       if (!temporary(e) || n >= tries) throw e;
@@ -104,7 +131,7 @@ const remember = {
  * Upload in parts and return the upload id. If an earlier attempt with the same file was
  * interrupted, only the missing parts are sent. Aborting removes what was uploaded.
  */
-export async function uploadFile(file: File, purpose: 'transcribe' | 'convert', opts: { signal?: AbortSignal; keepOnAbort?: () => boolean; onProgress?: (pct: number) => void } = {}): Promise<string> {
+export async function uploadFile(file: File, purpose: 'transcribe' | 'convert' | 'keep', opts: { signal?: AbortSignal; keepOnAbort?: () => boolean; onProgress?: (pct: number) => void } = {}): Promise<string> {
   const { signal, onProgress } = opts;
   const key = resumeKey(file, purpose);
   let session: Session | null = null;
@@ -148,8 +175,10 @@ export async function uploadFile(file: File, purpose: 'transcribe' | 'convert', 
 
 /* ---- transcription events ---- */
 
-export type Progress = { phase: string; pct?: number };
-type Handlers<T> = { onJob?: (id: string) => void; onProgress: (p: Progress) => void; result?: T };
+/** `done` of `total` counts the parts, up to 30 seconds each, that a recording is transcribed in. */
+export type Progress = { phase: string; pct?: number; done?: number; total?: number };
+/** `onPart` gets each finished part. After a reconnect the earlier ones are sent again. */
+type Handlers<T> = { onJob?: (id: string) => void; onProgress: (p: Progress) => void; onPart?: (part: number, segments: unknown[]) => void; result?: T };
 
 /** Read one event stream. Returns the result, or null if it ended without one. */
 async function readEvents<T>(res: Response, on: Handlers<T>): Promise<T | null> {
@@ -169,6 +198,7 @@ async function readEvents<T>(res: Response, on: Handlers<T>): Promise<T | null> 
       try { data = JSON.parse(line); } catch { continue; }
       if (event === 'job') on.onJob?.((data as { id: string }).id);
       else if (event === 'progress') on.onProgress(data as Progress);
+      else if (event === 'part') { const p = data as { part: number; segments: unknown[] }; on.onPart?.(p.part, p.segments); }
       else if (event === 'done') return data as T;
       else if (event === 'failed') throw new ApiProblem((data as { message?: string }).message || 'Transcription failed.', 422, 'failed');
     }
@@ -185,8 +215,8 @@ export async function transcribe<T>(start: { init: RequestInit } | { jobId: stri
     try {
       const result = await readEvents(res, handlers);
       if (result) return result;
-    } catch (e) { if (!jobId || !temporary(e)) throw e; }
-    if (!jobId) throw new Error('The connection was lost before the transcript was ready.');
+    } catch (e) { if (!jobId || !temporary(e)) throw e; on.onProgress({ phase: 'reconnect' }); }
+    if (!jobId) throw new Error('The connection was lost.');
   }
   for (let failures = 0; ;) {
     try {
@@ -195,8 +225,10 @@ export async function transcribe<T>(start: { init: RequestInit } | { jobId: stri
       const result = await readEvents(res, { ...handlers, onProgress: (p) => { failures = 0; on.onProgress(p); } });
       if (result) return result;
     } catch (e) {
+      if (signal.aborted) throw e;
       failures += 1;
       if (!temporary(e) || failures > 8) throw e;
+      on.onProgress({ phase: 'reconnect' });
     }
     await pause(Math.min(10_000, 1000 * 2 ** failures), signal);
   }
@@ -205,9 +237,47 @@ export const cancelJob = (id: string) => api(`/jobs/${id}`, { method: 'DELETE' }
 
 /* ---- server conversion ---- */
 
+/** Say what is missing before sending a whole file that would be refused. The server checks again. */
+function refuseEarly(config: AppConfig | null, size: number) {
+  if (!config?.signIn) return;
+  const { user, plan } = config;
+  const stop = (code: string, message: string) => { need.set({ code, message }); throw new ApiProblem(message, code === 'signin' ? 401 : 402, code); };
+  if (!user) stop('signin', 'Sign in to convert this kind of file. Your first one is free.');
+  else if (!user.paid && !user.freeLeft) stop('plan_needed', `You have used your free try. The monthly plan is ${priceOf(config)}.`);
+  else if (!user.paid && plan && size > plan.freeBytes) stop('plan_size', `The free try is for files up to ${Math.round(plan.freeBytes / 1024 / 1024)} MB. Larger files need the monthly plan (${priceOf(config)}).`);
+}
+
+/* ---- admin panel ---- */
+
+export type AdminOverview = { users: number; paying: number; comp: number; freeUsed: number; running: number; conversionsToday: number; priceCents: number; mrrCents: number; recent: { email: string; at: string }[]; signups: { day: string; n: number }[] };
+export type AdminUser = { id: string; email: string; name: string; joined: string; suspended: boolean; admin: boolean; plan: 'paid' | 'comp' | 'free' | 'free-used' | 'suspended'; paidUntil: number; cancelAtEnd: boolean };
+export type AdminUsage = { day: string; kinds: { kind: string; n: number }[]; topUsers: { email: string; n: number }[]; running: { id: string; email: string; status: string; progress: string; created_at: number }[] };
+export type AdminPayments = { counts: { active: number; paying: number; comp: number; mrrCents: number }; stripeLive: boolean; rows: { email: string; status: string; paidUntil: number; comp: boolean; viaStripe: boolean; cancelAtEnd: boolean; updated: number }[] };
+export type AdminServices = { maintenance: boolean; services: { convert: boolean; video: boolean; messages: boolean } };
+export type AdminSecretKey = 'GOOGLE_CLIENT_ID' | 'GOOGLE_CLIENT_SECRET' | 'APPLE_CLIENT_ID' | 'APPLE_CLIENT_SECRET' | 'FACEBOOK_CLIENT_ID' | 'FACEBOOK_CLIENT_SECRET' | 'STRIPE_SECRET_KEY' | 'STRIPE_WEBHOOK_SECRET';
+export type AdminSecrets = { connected: boolean; error?: boolean; secrets: { key: AdminSecretKey; set: boolean }[]; providers: { google: boolean; apple: boolean; facebook: boolean }; paymentsReady: boolean; features: string };
+export type AdminSetting = { key: string; kind: 'number' | 'flag' | 'text'; value: string; overridden: boolean };
+
+export const adminOverview = () => api<AdminOverview>('/admin/overview', {}, 'Could not load the overview.');
+export const adminUsers = (q = '', status = '', page = 0) => api<{ rows: AdminUser[]; page: number; more: boolean }>(`/admin/users?q=${encodeURIComponent(q)}&status=${status}&page=${page}`, {}, 'Could not load the people.');
+export const adminUsage = () => api<AdminUsage>('/admin/usage', {}, 'Could not load usage.');
+export const adminPayments = () => api<AdminPayments>('/admin/payments', {}, 'Could not load payments.');
+export const adminServices = () => api<AdminServices>('/admin/services', {}, 'Could not load the services.');
+export const adminSecrets = () => api<AdminSecrets>('/admin/secrets', {}, 'Could not load the secrets.');
+export const adminSettings = () => api<{ settings: AdminSetting[] }>('/admin/settings', {}, 'Could not load the settings.');
+export const adminContainer = () => api<{ ok?: boolean; status?: string }>('/health/container', {}, 'The media service did not answer.');
+
+export const adminGrant = (userId: string, days: number) => api('/admin/plan/grant', { method: 'POST', json: { userId, days } }, 'Could not grant the plan.');
+export const adminRevoke = (userId: string) => api('/admin/plan/revoke', { method: 'POST', json: { userId } }, 'Could not end the plan.');
+export const adminSuspend = (userId: string, suspended: boolean) => api('/admin/suspend', { method: 'POST', json: { userId, suspended } }, 'Could not change the account.');
+export const adminDelete = (userId: string) => api('/admin/delete', { method: 'POST', json: { userId } }, 'Could not delete the account.');
+export const adminPutSetting = (key: string, value: string) => api('/admin/settings', { method: 'POST', json: { key, value } }, 'Could not save the setting.');
+export const adminSetSecret = (key: AdminSecretKey, value: string) => api('/admin/secrets', { method: 'POST', json: { key, value } }, 'Could not set the secret.');
+
 export async function convertOnServer(file: File, options: { format: string; quality: string; width?: string }): Promise<Blob> {
   const config = await getConfig();
   const max = config?.uploads.maxConvertBytes;
+  refuseEarly(config, file.size);
   if (max && file.size > max) throw new Error(`files can be up to ${Math.round(max / 1024 / 1024)} MB.`);
   let init: RequestInit;
   try {

@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import { VIDEO, expect, fixture, signIn, test } from './helpers';
 
-test.describe.configure({ timeout: 240_000 });
-const DONE = { timeout: 200_000 };
+// One container does all the work here, so a job may first wait for the recordings of other tests.
+test.describe.configure({ timeout: 420_000 });
+const DONE = { timeout: 300_000 };
 const job = async (page: import('@playwright/test').Page) => (await (await page.request.get('/api/jobs')).json()).jobs[0];
 
 // Being asked to wait is normal when several people use one container.
@@ -28,22 +29,28 @@ test('a link can be read, played, downloaded and transcribed', async ({ page }) 
   expect(fs.readFileSync(await saved.path()).subarray(4, 8).toString()).toBe('ftyp');
 
   await page.getByRole('button', { name: 'Transcribe', exact: true }).click();
-  await expect(page.locator('.vt-prog')).toBeVisible();
+  await expect(page.locator('.vt-prog[data-state=running]')).toBeVisible(); // beside the finished download
   await expect(page.getByRole('region', { name: 'Transcript' })).toContainText(/quick brown fox jumps over the lazy dog/i, DONE);
 });
 });
 
-test('an uploaded file is transcribed, surviving a refresh, and its upload is removed', async ({ page }) => {
+test('an uploaded recording appears part by part, surviving a refresh, and its upload is removed', async ({ page }) => {
   await signIn(page);
   await page.goto('/video-downloader');
-  await page.locator('input[type=file]').setInputFiles(fixture('speech.mp4'));
+  await page.locator('input[type=file]').setInputFiles(fixture('speech-long.mp4')); // 67 seconds: three parts
   await expect(page.getByText('Uploaded privately and deleted after transcribing.')).toBeVisible();
   await page.getByRole('button', { name: 'Transcribe', exact: true }).click();
   await expect.poll(async () => (await job(page))?.status, DONE).toMatch(/queued|running/);
   const { id } = await job(page);
+  const transcript = page.getByRole('region', { name: 'Transcript' });
+  await expect(transcript.getByText('Part 1', { exact: true })).toBeVisible(DONE);
+  await expect(transcript).toContainText(/lazy dog/i);
+  expect((await job(page)).status).toBe('running'); // the text is there before the end
   await page.reload();
   await expect(page.locator('.vt-prog')).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Transcript' })).toContainText(/lazy dog/i, DONE);
+  await expect(transcript.getByText('Part 1', { exact: true })).toBeVisible();
+  await expect(page.locator('.vt-prog[data-state=done]')).toContainText('Transcript ready', DONE);
+  await expect(transcript.locator('.vt-part')).toHaveText(['Part 1', 'Part 2', 'Part 3']);
   expect((await job(page)).id).toBe(id); // the same job, not a new one
   expect((await page.request.get(`/api/jobs/${id}/result`)).status()).toBe(200);
 });
@@ -61,6 +68,31 @@ test('leaving the page keeps the job, Cancel ends it', async ({ page }) => {
   await page.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.locator('.vt-prog')).toBeHidden();
   await expect.poll(async () => (await job(page)).status).toBe('cancelled');
+});
+
+test.describe('without the plan', () => {
+  // Being told the plan is needed is an error to the browser's console, and a normal answer to us.
+  test.use({ allow: [[/status of 402/], { scope: 'test' }] });
+  test('the free try: too long is refused and given back, a short one works, the next needs the plan', async ({ page }) => {
+    await signIn(page, { plan: false });
+    const freeLeft = async () => (await (await page.request.get('/api/account')).json()).freeLeft;
+    const upload = async (name: string) => {
+      await page.goto('/video-downloader');
+      await page.locator('input[type=file]').setInputFiles(fixture(name));
+      await page.getByRole('button', { name: 'Transcribe', exact: true }).click();
+    };
+    await upload('speech-long.mp4'); // 67 seconds; the limit here is one minute
+    await expect(page.locator('.vt-prog[data-state=error]')).toContainText('The free try is for recordings up to 1 minute', DONE);
+    expect(await freeLeft()).toBe(true);
+    await upload('speech.mp4');
+    await expect(page.getByRole('region', { name: 'Transcript' })).toContainText(/lazy dog/i, DONE);
+    expect(await freeLeft()).toBe(false);
+    await upload('speech.mp4');
+    const prompt = page.locator('.acc-prompt');
+    await expect(prompt).toContainText('monthly plan');
+    await prompt.getByRole('link', { name: 'See the plan' }).click();
+    await expect(page.getByRole('button', { name: 'Get the monthly plan' })).toBeVisible();
+  });
 });
 
 test('a spreadsheet is converted to PDF by the server', async ({ page }) => {

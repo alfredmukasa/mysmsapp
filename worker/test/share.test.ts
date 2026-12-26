@@ -71,6 +71,24 @@ describe('shares', () => {
     expect(res.headers.get('content-type')).toContain('text/html');
   });
 
+  it('counts a whole IPv6 connection as one visitor, and other visitors separately', async () => {
+    const { call, env } = setup();
+    const from = (ip: string) => call('/api/share', { method: 'POST', user: null, body: shareForm(), headers: { 'cf-connecting-ip': ip } }).then((r) => r.status);
+    expect(await from('2001:db8:1:200::1')).toBe(201);
+    await env.DB.prepare(`UPDATE usage_daily SET count = 50 WHERE user_id LIKE 'ip:%'`).run(); // that visitor is now at the limit
+    expect(await from('2001:db8:1:200::2')).toBe(429); // another address
+    expect(await from('2001:db8:1:2ff:abcd::9')).toBe(429); // another network of the same connection
+    expect(await from('2001:db8:1:300::1')).toBe(201); // somebody else
+    expect(await from('203.0.113.9')).toBe(201);
+  });
+
+  it('stops at the limit for the whole site, however many visitors there are', async () => {
+    const { call } = setup({ SHARE_SITE_DAILY: '3' });
+    const statuses = [];
+    for (let i = 1; i <= 5; i += 1) statuses.push((await call('/api/share', { method: 'POST', user: null, body: shareForm(), headers: { 'cf-connecting-ip': `198.51.100.${i}` } })).status);
+    expect(statuses).toEqual([201, 201, 201, 429, 429]);
+  });
+
   it('sweeps expired shares: the page is gone (410) and the R2 object is deleted', async () => {
     const { call, env } = setup();
     const res = await call('/api/share', { method: 'POST', body: shareForm(), user: null });

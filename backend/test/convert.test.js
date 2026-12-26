@@ -62,6 +62,16 @@ test('documents cannot load remote content', async (t) => {
   assert.equal(hits, 0);
 });
 
+test('a document that is really an unreadable or oversized archive is refused, not opened', async (t) => {
+  if (!needs(t, 'office')) return;
+  // A file named like a document but whose ZIP has no valid directory: the converter must fail closed
+  // rather than hand it to LibreOffice. (Real zip bombs are caught the same way, by their size.)
+  const junkZip = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(300, 9)]);
+  const res = await convert('secret.docx', junkZip, { format: 'png' });
+  assert.equal(res.status, 422);
+  assert.match((await res.json()).message, /large|compress|convert/i);
+});
+
 test('unsupported, malformed, empty and oversized inputs get clear errors', async (t) => {
   assert.equal((await convert('a.exe', 'MZ', {})).status, 415);
   assert.equal((await convert('a.svg', '<svg/>', {})).status, 415);

@@ -18,6 +18,13 @@ import * as pdfjsLib from 'pdfjs-dist';
 import mammoth from 'mammoth';
 import { jsPDF } from 'jspdf';
 import { convertOnServer } from '../api/client';
+// Text recognition runs from this site's own files, never from another server.
+import ocrWorker from 'tesseract.js/dist/worker.min.js?url';
+import ocrCore from 'tesseract.js-core/tesseract-core-simd-lstm.wasm.js?url';
+import ocrCorePlain from 'tesseract.js-core/tesseract-core-lstm.wasm.js?url';
+
+/** A tiny program that only browsers with the faster (SIMD) instructions accept. */
+const hasSimd = () => WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]));
 
 /* One worker, set once, reused by every pdfjs call. */
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
@@ -151,7 +158,7 @@ const renderPageCanvas = async (
 /* Shared preview: render the first PDF page to a data URL + page count.
    getDocument detaches the buffer it is given, so each call reads a fresh one. */
 export const pdfPreview = async (file: File): Promise<{ src: string; pages: number }> => {
-  const doc = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+  const doc = await pdfjsLib.getDocument({ isEvalSupported: false, data: await file.arrayBuffer() }).promise;
   const page = await doc.getPage(1);
   const canvas = await renderPageCanvas(page, 1.3);
   return { src: canvas.toDataURL('image/png'), pages: doc.numPages };
@@ -166,7 +173,7 @@ export const docxPreview = async (file: File): Promise<string> => {
 /* ---- option controls ---- */
 
 const PageControl: React.FC<ControlProps> = ({ options, set }) => (
-  <label className="tw-field">
+  <label className="tw-field is-wide">
     <span>Pages (blank = all)</span>
     <input
       className="form-control"
@@ -178,10 +185,11 @@ const PageControl: React.FC<ControlProps> = ({ options, set }) => (
 );
 
 const QualityControl: React.FC<ControlProps> = ({ options, set }) => (
-  <label className="tw-field">
-    <span>Quality · {Math.round(options.quality * 100)}%</span>
+  <label className="tw-field is-wide">
+    <span>Quality <b>{Math.round(options.quality * 100)}%</b></span>
     <input
       className="form-range"
+      style={{ '--fill': `${((options.quality - 0.1) / 0.9) * 100}%` } as React.CSSProperties}
       type="range"
       min={0.1}
       max={1}
@@ -194,7 +202,7 @@ const QualityControl: React.FC<ControlProps> = ({ options, set }) => (
 
 const WidthControl: React.FC<ControlProps> = ({ options, set }) => (
   <label className="tw-field">
-    <span>New width in pixels</span>
+    <span>Width in pixels</span>
     <input
       className="form-control"
       type="number"
@@ -207,7 +215,7 @@ const WidthControl: React.FC<ControlProps> = ({ options, set }) => (
 );
 
 const AngleControl: React.FC<ControlProps> = ({ options, set }) => (
-  <label className="tw-field">
+  <label className="tw-field is-wide is-line">
     <span>Rotate by</span>
     <select
       className="form-select"
@@ -223,7 +231,7 @@ const AngleControl: React.FC<ControlProps> = ({ options, set }) => (
 
 const HeightControl: React.FC<ControlProps> = ({ options, set }) => (
   <label className="tw-field">
-    <span>Height in pixels (optional)</span>
+    <span>Height in pixels</span>
     <input
       className="form-control"
       type="number"
@@ -236,8 +244,8 @@ const HeightControl: React.FC<ControlProps> = ({ options, set }) => (
 );
 
 const FitControl: React.FC<ControlProps> = ({ options, set }) => (
-  <label className="tw-field">
-    <span>When width and height are both set</span>
+  <label className="tw-field is-wide is-line">
+    <span>Fit to that size</span>
     <select
       className="form-select"
       value={options.fit}
@@ -251,8 +259,8 @@ const FitControl: React.FC<ControlProps> = ({ options, set }) => (
 );
 
 const BackgroundControl: React.FC<ControlProps> = ({ options, set }) => (
-  <label className="tw-field">
-    <span>Background for transparent areas (JPG)</span>
+  <label className="tw-field is-wide is-line">
+    <span>Colour behind transparent areas</span>
     <input
       className="form-control form-control-color"
       type="color"
@@ -262,12 +270,15 @@ const BackgroundControl: React.FC<ControlProps> = ({ options, set }) => (
   </label>
 );
 
+/* How to fit the picture only matters once both sides are given. */
+const bothSet = ({ options }: ControlProps) => Number(options.width) > 0 && Number(options.height) > 0;
+
 const ConvertControls: React.FC<ControlProps> = (props) => (
   <>
     {props.options.format !== 'image/png' && <QualityControl {...props} />}
     <WidthControl {...props} />
     <HeightControl {...props} />
-    <FitControl {...props} />
+    {bothSet(props) && <FitControl {...props} />}
     {props.options.format === 'image/jpeg' && <BackgroundControl {...props} />}
   </>
 );
@@ -276,7 +287,7 @@ const ResizeControls: React.FC<ControlProps> = (props) => (
   <>
     <WidthControl {...props} />
     <HeightControl {...props} />
-    <FitControl {...props} />
+    {bothSet(props) && <FitControl {...props} />}
     <BackgroundControl {...props} />
   </>
 );
@@ -502,7 +513,7 @@ export const actions: ToolAction[] = [
     Icon: FileText,
     run: async (files, { onProgress }) => {
       const buffer = await files[0].arrayBuffer();
-      const doc = await pdfjsLib.getDocument({ data: buffer.slice(0) }).promise;
+      const doc = await pdfjsLib.getDocument({ isEvalSupported: false, data: buffer.slice(0) }).promise;
       const sections: string[] = [];
       for (let n = 1; n <= doc.numPages; n += 1) {
         const page = await doc.getPage(n);
@@ -527,7 +538,7 @@ export const actions: ToolAction[] = [
     Icon: FileType,
     run: async (files) => {
       const buffer = await files[0].arrayBuffer();
-      const doc = await pdfjsLib.getDocument({ data: buffer.slice(0) }).promise;
+      const doc = await pdfjsLib.getDocument({ isEvalSupported: false, data: buffer.slice(0) }).promise;
       const sections: string[] = [];
       for (let n = 1; n <= doc.numPages; n += 1) {
         const page = await doc.getPage(n);
@@ -741,6 +752,10 @@ export const actions: ToolAction[] = [
     run: async (files, { onProgress }) => {
       const { createWorker } = await import('tesseract.js');
       const worker = await createWorker('eng', 1, {
+        workerPath: ocrWorker,
+        workerBlobURL: false,
+        corePath: hasSimd() ? ocrCore : ocrCorePlain,
+        langPath: `${import.meta.env.BASE_URL}ocr`, // see vite.config.ts
         logger: (m) => {
           if (m.status === 'recognizing text') onProgress?.(Math.round(m.progress * 100));
         },
@@ -773,7 +788,7 @@ export const detectKind = (file: File): FileKind | null => {
 /* ---- file info for the preview side ---- */
 
 export const pdfPageCount = async (file: File): Promise<number> => {
-  const doc = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+  const doc = await pdfjsLib.getDocument({ isEvalSupported: false, data: await file.arrayBuffer() }).promise;
   const n = doc.numPages;
   void doc.destroy();
   return n;
@@ -786,7 +801,7 @@ export const pdfThumbs = async (
   onThumb: (src: string, page: number) => void,
   isCancelled: () => boolean,
 ): Promise<void> => {
-  const doc = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+  const doc = await pdfjsLib.getDocument({ isEvalSupported: false, data: await file.arrayBuffer() }).promise;
   const last = Math.min(doc.numPages, max);
   for (let n = 1; n <= last; n += 1) {
     if (isCancelled()) break;

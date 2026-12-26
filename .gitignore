@@ -44,3 +44,4 @@ playwright-report/
 
 # Local copies of earlier edits
 .local-backup/
+build-preview

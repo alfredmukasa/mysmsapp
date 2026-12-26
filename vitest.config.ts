@@ -18,6 +18,7 @@ export default defineConfig(async () => {
         },
       }),
     ],
-    test: { include: ['worker/test/**/*.test.ts'], setupFiles: ['./worker/test/setup.ts'] },
+    // Passwords are slow to check on purpose, and some tests try dozens. A busy machine needs longer than the usual 5 seconds.
+    test: { include: ['worker/test/**/*.test.ts'], setupFiles: ['./worker/test/setup.ts'], testTimeout: 30_000 },
   };
 });

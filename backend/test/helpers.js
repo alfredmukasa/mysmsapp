@@ -17,7 +17,10 @@ async function startOrigin() {
     hits.push({ url: req.url, range: req.headers.range || '' });
     if (req.url === '/to-metadata') { res.writeHead(302, { location: 'http://169.254.169.254/latest/meta-data/' }); return res.end(); }
     if (req.url === '/to-private') { res.writeHead(302, { location: 'http://10.0.0.1/video.mp4' }); return res.end(); }
-    if (req.url !== '/speech.mp4') { res.writeHead(404); return res.end(); }
+    // A site having a bad moment: the first request for this address is dropped.
+    if (req.url === '/hiccup/speech.mp4' && hits.filter((h) => h.url === req.url).length === 1) return req.socket.destroy();
+    if (req.url === '/down/speech.mp4') return req.socket.destroy();
+    if (!req.url.endsWith('/speech.mp4')) { res.writeHead(404); return res.end(); }
     const data = fs.readFileSync(fixture('speech.mp4'));
     const m = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || '');
     const from = m ? Number(m[1]) : 0;
