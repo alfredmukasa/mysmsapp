@@ -15,6 +15,9 @@ const ocrData = (): PluginOption => ({
   generateBundle() { this.emitFile({ type: 'asset', fileName: 'ocr/eng.traineddata.gz', source: fs.readFileSync(ENGLISH) }); },
 });
 
+/** Marks a copy served by the development server, which workspace.css colours green. A built site has no mark and is blue. */
+const localCopy = (): PluginOption => ({ name: 'local-copy', apply: 'serve', transformIndexHtml: (html) => html.replace('<html ', '<html data-copy="local" ') });
+
 // `npm run dev` runs the whole app on this machine (scripts/local.mjs). `npm run dev:web` is only the
 // website, and `npm run build` is the plain web app, as before.
 // The cf:* and deploy:* scripts set MYSMS_CF=1 to add the Cloudflare Worker.
@@ -24,7 +27,7 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
   const full = command === 'serve' && !isPreview && mode === 'development' && process.env.MYSMS_CF !== '1';
   const local = full ? await (await import('./scripts/local.mjs')).prepare() : null;
   const cloudflareBuild = full || process.env.MYSMS_CF === '1' || Boolean(process.env.CLOUDFLARE_VITE_FORCE_BUILD_OUTPUT);
-  const plugins: PluginOption[] = [react(), ocrData(), local];
+  const plugins: PluginOption[] = [react(), ocrData(), localCopy(), local];
   if (cloudflareBuild) {
     const { cloudflare } = await import('@cloudflare/vite-plugin');
     plugins.push(cloudflare());
