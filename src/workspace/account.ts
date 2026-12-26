@@ -8,7 +8,7 @@ export const withNext = (to: string, next: string) => (next !== '/' && RETURN_TO
 
 const SAYS: Record<string, string> = {
   INVALID_EMAIL_OR_PASSWORD: 'That email and password don’t match.',
-  USER_ALREADY_EXISTS: 'That email already has an account. Sign in instead.',
+  USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL: 'That email already has an account. Sign in instead.',
   EMAIL_NOT_VERIFIED: 'Confirm your email address first. We’ve sent you a new link.',
   INVALID_TOKEN: 'This link has expired or was already used.',
   TOKEN_EXPIRED: 'This link has expired or was already used.',

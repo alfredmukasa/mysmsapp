@@ -60,6 +60,7 @@ export default function AuthPage({ view }: { view: View }) {
   const [error, setError] = useState(() => (new URLSearchParams(search).has('error') ? 'That sign-in did not finish. Try again, or use your email.' : ''));
   const [info, setInfo] = useState('');
   const [sent, setSent] = useState(false);
+  const [confirmMode, setConfirmMode] = useState(false);
   const [done, setDone] = useState(false);
   const [showEmail, setShowEmail] = useState(false);
   const alive = useRef(true);
@@ -73,7 +74,7 @@ export default function AuthPage({ view }: { view: View }) {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     void run(async () => {
-      if (view === 'signin') { await post('sign-in/email', { email, password }); const fresh = await refreshConfig(); if (fresh?.user) navigate(next, { replace: true }); else setError('Confirm your email address first — open the link we emailed you.'); }
+      if (view === 'signin') { await post('sign-in/email', { email, password }); const fresh = await refreshConfig(); if (fresh?.user) navigate(next, { replace: true }); else { await post('send-verification-email', { email }); setConfirmMode(true); setSent(true); } }
       if (view === 'signup') { await post('sign-up/email', { name, email, password }); setPassword(''); const fresh = await refreshConfig(); if (fresh?.user) navigate(next, { replace: true }); else setSent(true); }
       if (view === 'forgot') { await post('request-password-reset', { email }); setSent(true); }
       if (view === 'reset') { await post('reset-password', { token, newPassword: password }); setPassword(''); setDone(true); void refreshConfig(); }
@@ -93,6 +94,7 @@ export default function AuthPage({ view }: { view: View }) {
   const off = config !== undefined && !config?.signIn;
   const linkBroken = (view === 'confirm' || view === 'reset') && !token;
 
+  const confirming = view === 'signup' || confirmMode;
   let body: ReactNode;
   if (off) body = <p className="acc-text">Accounts aren’t switched on yet. Messages, image and PDF tools work without one.</p>;
   else if (done) body = (
@@ -103,8 +105,8 @@ export default function AuthPage({ view }: { view: View }) {
   );
   else if (sent) body = (
     <>
-      <p className="acc-text" role="status"><MailCheck size={20} strokeWidth={1.7} aria-hidden="true" /><span>Check <strong>{email}</strong>. {view === 'signup' ? 'We’ve sent a link to confirm your address. It works for one day.' : 'If it has an account, a link is on its way. It works for 30 minutes.'}</span></p>
-      <p className="acc-small">Nothing there? Look in your spam folder{view === 'signup' && <>, or <button type="button" className="acc-link" disabled={busy} onClick={() => run(async () => { await post('send-verification-email', { email }); setInfo('Sent again.'); })}>send it again</button></>}.</p>
+      <p className="acc-text" role="status"><MailCheck size={20} strokeWidth={1.7} aria-hidden="true" /><span>Check <strong>{email}</strong>. {confirming ? 'We’ve sent a link to confirm your address. It works for one day.' : 'If it has an account, a link is on its way. It works for 30 minutes.'}</span></p>
+      <p className="acc-small">Nothing there? Look in your spam folder{confirming && <>, or <button type="button" className="acc-link" disabled={busy} onClick={() => run(async () => { await post('send-verification-email', { email }); setInfo('Sent again.'); })}>send it again</button></>}.</p>
     </>
   );
   else if (linkBroken) body = (

@@ -154,7 +154,17 @@ describe('accounts', () => {
     it('turns a returning address away instead of signing it in afresh', async () => {
       const app = off();
       expect((await signUp(app, JOE)).status).toBe(200);
-      expect((await signUp(app, JOE)).status).not.toBe(200);
+      const again = await signUp(app, JOE);
+      expect(again.status).toBe(422);
+      expect((await body(again)).code).toBe('USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL');
+    });
+
+    it('lets an owner ask for a fresh confirm link', async () => {
+      const app = off();
+      await signUp(app, 'admin@example.test');
+      await mail(app, /Confirm/);
+      expect((await app.post('/api/auth/send-verification-email', { email: 'admin@example.test' }, anyone)).status).toBe(200);
+      await mail(app, /Confirm/, 2);
     });
   });
 
