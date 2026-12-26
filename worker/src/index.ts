@@ -8,7 +8,7 @@ import { cancelJob, claim, createJob, dispatchNext, jobEvents, jobResult, jobVie
 import { deleteFiles, downloadFile, listFiles } from './files.ts';
 import { disconnectDrive, driveUpload, finishDrive, savingView, setSaving, startDrive } from './saving.ts';
 import { cancelUpload, completeUpload, convertLimit, createUpload, deleteUpload, getUpload, limits, ownedUpload, putPart, type Upload } from './uploads.ts';
-import { PLAN, TIERS, freeLimits, giveBack, spend, standing } from './plan.ts';
+import { PLAN, TIERS, freeLimits, giveBack, spend, standing, tierOf } from './plan.ts';
 import { createShare, shareCard, sharePage } from './share.ts';
 import { sweep } from './sweep.ts';
 import { adminRoutes, requireAdmin } from './admin.ts';
@@ -61,7 +61,7 @@ async function config(request: Request, env: Env): Promise<Response> {
     hosted: true,
     signIn,
     providers: signIn ? providers(env) : { google: false, apple: false, facebook: false },
-    user: user && now ? { email: user.email, name: user.name, admin: user.admin, ...now, saveTo: (await savingView(env, user.id)).to } : null,
+    user: user && now ? { email: user.email, name: user.name, admin: user.admin, ...now, tier: await tierOf(env, user), saveTo: (await savingView(env, user.id)).to } : null,
     plan: { cents: PLAN.cents, onSale: paymentsReady(env), freeBytes: free.bytes, freeSeconds: free.seconds, tiers: Object.fromEntries((['free', 'monthly', 'max'] as const).map((t) => [t, { ...TIERS[t], convertBytes: convertBytes[t] }])) },
     uploads: { sessions: true, directMaxBytes: DIRECT_MAX, maxTranscribeBytes: max.transcribe, maxConvertBytes: user ? await convertLimit(env, user) : max.convert },
     // Shown on the About/Contact page. Falls back to the sending address once email is set up.

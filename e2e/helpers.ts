@@ -46,6 +46,7 @@ export async function mailedLink(page: Page, to: string, subject: RegExp): Promi
 /** On the sign-in and sign-up pages the email form is hidden behind a button; reveal it. */
 export async function emailForm(page: Page) {
   const btn = page.getByRole('button', { name: 'Continue with email' });
+  await expect(btn.or(page.getByLabel('Email')).first()).toBeVisible(); // the page may still be opening
   if (await btn.count()) await btn.click();
 }
 

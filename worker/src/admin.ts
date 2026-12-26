@@ -60,7 +60,8 @@ async function users(env: Env, request: Request): Promise<Response> {
   const binds: Array<string | number> = [];
   let sql = `SELECT u.id, u.email, u.name, u.createdAt, u.suspended, s.paid_until, s.status AS sub, s.customer_id, s.cancel_at_end
              FROM "user" u LEFT JOIN subscriptions s ON s.user_id = u.id WHERE 1 = 1`;
-  if (search) { sql += ` AND (LOWER(u.email) LIKE ?${binds.push(`%${search}%`)} OR LOWER(u.name) LIKE ?${binds.length})`; }
+  // Not LIKE: D1 refuses patterns over 50 bytes, which a long address is, and % and _ would match anything.
+  if (search) { sql += ` AND (INSTR(LOWER(u.email), ?${binds.push(search)}) > 0 OR INSTR(LOWER(u.name), ?${binds.length}) > 0)`; }
   if (status === 'paid') { sql += ` AND COALESCE(s.paid_until, 0) > ?${binds.push(now)}`; }
   else if (status === 'free') { sql += ` AND COALESCE(s.paid_until, 0) <= ?${binds.push(now)} AND u.suspended = 0`; }
   else if (status === 'suspended') sql += ' AND u.suspended = 1';

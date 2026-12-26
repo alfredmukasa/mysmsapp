@@ -284,6 +284,39 @@ describe('the monthly plan', () => {
     expect((await app.call('/api/jobs', free)).status).toBe(401);
   });
 
+  it('leaves a plan the owner gave alone until a paid one takes over', async () => {
+    const app = await freeApp({ ...keys, ADMIN_EMAILS: 'owner@example.test' });
+    await buy(app); // opened the payment page once, so Stripe knows this person
+    const { id } = await app.who(FREE);
+    expect((await app.post('/api/admin/plan/grant', { userId: id, days: '30' }, { user: 'owner@example.test' })).status).toBe(200);
+    expect((await body(app.post('/api/billing/refresh', {}, free))).active).toBe(true);
+    expect((await app.post('/api/billing/checkout', { plan: 'max' }, free)).status).toBe(200);
+    await tell(app, 'invoice.paid', { id: 'in_1', customer: stripe.state.customers[0].id });
+    expect(await plan(app)).toMatchObject({ paid: true, tier: 'monthly', plan: { status: 'comp' } });
+    await tell(app, 'customer.subscription.created', stripe.pay(last()));
+    expect(await plan(app)).toMatchObject({ paid: true, tier: 'max', plan: { status: 'active' } });
+  });
+
+  it('takes only test money on a test site, and only real money on the live one', async () => {
+    const live = 'https://app.example.com';
+    const onSale = async (over: object) => (await body(setup({ ...keys, PUBLIC_ORIGIN: live, ...over }).call('/api/config', { user: null, origin: live }))).plan.onSale;
+    expect(await onSale({ ENVIRONMENT: 'production' })).toBe(false); // anybody can "pay" with Stripe's public test card
+    expect(await onSale({ ENVIRONMENT: 'production', STRIPE_SECRET_KEY: 'rk_test_x' })).toBe(false);
+    expect(await onSale({ ENVIRONMENT: 'production', STRIPE_SECRET_KEY: 'sk_live_x' })).toBe(true);
+    expect(await onSale({ ENVIRONMENT: 'staging', STRIPE_SECRET_KEY: 'sk_live_x' })).toBe(false);
+    expect(await onSale({ ENVIRONMENT: 'staging' })).toBe(true);
+  });
+
+  it('cannot be used to flood Stripe', async () => {
+    const app = await freeApp(keys);
+    await buy(app); // the first of the 200
+    const codes: number[] = [];
+    for (let n = 0; n < 210; n += 1) codes.push((await app.post('/api/billing/refresh', {}, free)).status);
+    expect(codes.slice(0, 199).every((c) => c === 200)).toBe(true);
+    expect(codes.slice(199).every((c) => c === 429)).toBe(true);
+    expect((await app.post('/api/billing/checkout', {}, free)).status).toBe(429);
+  });
+
   it('stays closed without keys, and refuses a real key outside the live site', async () => {
     for (const over of [{}, { STRIPE_SECRET_KEY: 'sk_test_x' }, { ...keys, STRIPE_SECRET_KEY: 'sk_live_x' }]) {
       const app = await freeApp(over);

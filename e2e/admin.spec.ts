@@ -42,7 +42,7 @@ test.describe('admin panel', () => {
     await expect(page.getByRole('link', { name: 'Keys & sign-in' })).toBeVisible();
     // The owner reaches the panel from the account page too (its only route on a phone).
     await page.goto('/account');
-    await expect(page.locator('.acc-head-acts').getByRole('link', { name: 'Admin' })).toBeVisible();
+    await expect(page.getByRole('main').getByRole('link', { name: 'Admin' })).toBeVisible();
     // A key input is write-only: it never shows back a stored value.
     await page.goto('/settings/secrets');
     const key = page.getByLabel('GOOGLE_CLIENT_ID');

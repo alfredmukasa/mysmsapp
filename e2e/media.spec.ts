@@ -70,25 +70,29 @@ test('leaving the page keeps the job, Cancel ends it', async ({ page }) => {
   await expect.poll(async () => (await job(page)).status).toBe('cancelled');
 });
 
-test('the free try: too long is refused and given back, a short one works, the next needs the plan', async ({ page }) => {
-  await signIn(page, { plan: false });
-  const freeLeft = async () => (await (await page.request.get('/api/account')).json()).freeLeft;
-  const upload = async (name: string) => {
-    await page.goto('/video-downloader');
-    await page.locator('input[type=file]').setInputFiles(fixture(name));
-    await page.getByRole('button', { name: 'Transcribe', exact: true }).click();
-  };
-  await upload('speech-long.mp4'); // 67 seconds; the limit here is one minute
-  await expect(page.locator('.vt-prog[data-state=error]')).toContainText('The free try is for recordings up to 1 minute', DONE);
-  expect(await freeLeft()).toBe(true);
-  await upload('speech.mp4');
-  await expect(page.getByRole('region', { name: 'Transcript' })).toContainText(/lazy dog/i, DONE);
-  expect(await freeLeft()).toBe(false);
-  await upload('speech.mp4');
-  const prompt = page.locator('.acc-prompt');
-  await expect(prompt).toContainText('monthly plan');
-  await prompt.getByRole('link', { name: 'See the plan' }).click();
-  await expect(page.getByRole('button', { name: 'Get the monthly plan' })).toBeVisible();
+test.describe('without the plan', () => {
+  // Being told the plan is needed is an error to the browser's console, and a normal answer to us.
+  test.use({ allow: [[/status of 402/], { scope: 'test' }] });
+  test('the free try: too long is refused and given back, a short one works, the next needs the plan', async ({ page }) => {
+    await signIn(page, { plan: false });
+    const freeLeft = async () => (await (await page.request.get('/api/account')).json()).freeLeft;
+    const upload = async (name: string) => {
+      await page.goto('/video-downloader');
+      await page.locator('input[type=file]').setInputFiles(fixture(name));
+      await page.getByRole('button', { name: 'Transcribe', exact: true }).click();
+    };
+    await upload('speech-long.mp4'); // 67 seconds; the limit here is one minute
+    await expect(page.locator('.vt-prog[data-state=error]')).toContainText('The free try is for recordings up to 1 minute', DONE);
+    expect(await freeLeft()).toBe(true);
+    await upload('speech.mp4');
+    await expect(page.getByRole('region', { name: 'Transcript' })).toContainText(/lazy dog/i, DONE);
+    expect(await freeLeft()).toBe(false);
+    await upload('speech.mp4');
+    const prompt = page.locator('.acc-prompt');
+    await expect(prompt).toContainText('monthly plan');
+    await prompt.getByRole('link', { name: 'See the plan' }).click();
+    await expect(page.getByRole('button', { name: 'Get the monthly plan' })).toBeVisible();
+  });
 });
 
 test('a spreadsheet is converted to PDF by the server', async ({ page }) => {

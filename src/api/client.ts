@@ -9,7 +9,7 @@ export type AppConfig = {
   hosted: boolean;
   signIn?: boolean;
   providers?: { google: boolean; apple: boolean; facebook: boolean };
-  user: { email: string; name?: string; admin: boolean; paid?: boolean; freeLeft?: boolean; saveTo?: 'app' | 'device' | 'drive' } | null;
+  user: { email: string; name?: string; admin: boolean; paid?: boolean; freeLeft?: boolean; tier?: 'free' | 'monthly' | 'max'; saveTo?: 'app' | 'device' | 'drive' } | null;
   plan?: { cents: number; onSale: boolean; freeBytes: number; freeSeconds: number; tiers?: Record<'free' | 'monthly' | 'max', PlanTier> };
   uploads: { sessions: boolean; directMaxBytes?: number; maxTranscribeBytes: number; maxConvertBytes: number };
   supportEmail?: string;

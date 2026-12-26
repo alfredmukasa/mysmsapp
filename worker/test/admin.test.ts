@@ -58,6 +58,19 @@ describe('admin overview and users', () => {
   });
 });
 
+describe('admin search', () => {
+  it('finds people by part of a name or address, however long', async () => {
+    const app = setup();
+    const long = `${'a.very.long.address.'.repeat(3)}of_somebody@example.test`;
+    for (const user of [ADMIN, long, 'ben@example.test']) await app.who(user);
+    const find = async (q: string) => (await body(app.call(`/api/admin/users?q=${encodeURIComponent(q)}`, { user: ADMIN }))).rows.map((r: { email: string }) => r.email);
+    expect(await find(long.toUpperCase())).toEqual([long]);
+    expect(await find('of_some')).toEqual([long]);
+    expect(await find('BEN')).toEqual(['ben@example.test']);
+    expect(await find('%')).toEqual([]);
+  });
+});
+
 describe('admin plan actions', () => {
   it('grants and revokes a complimentary plan', async () => {
     const s = setup();

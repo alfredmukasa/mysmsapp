@@ -88,7 +88,9 @@ function build(env: Env, origin: string) {
       // more work before it can sign anyone in. Google is the provider that works end to end today.
       ...(has.apple ? { apple: social(env.APPLE_CLIENT_ID, env.APPLE_CLIENT_SECRET) } : {}),
     },
-    account: { encryptOAuthTokens: true, accountLinking: { enabled: true, trustedProviders: [] } },
+    // Google never opens an account that was made with a password. While confirmation is off, whoever made it
+    // may not own the address, and would share the account with the person who does. A password reset proves it.
+    account: { encryptOAuthTokens: true, accountLinking: { enabled: false } },
     session: { expiresIn: 30 * DAY_S, updateAge: DAY_S, freshAge: 15 * 60 },
     verification: { storeIdentifier: 'hashed' },
     user: { deleteUser: { enabled: true, beforeDelete: async (user) => { await removeUserData(env, user.id); }, afterDelete: async (user) => later(sendMail(env, user.email, mails.deleted())) } },

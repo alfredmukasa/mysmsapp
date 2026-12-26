@@ -71,7 +71,7 @@ if (needed.length && !plan) {
   const missing = needed.filter((key) => !value(key));
   if (missing.length) fail(`${secretsFile} has no ${missing.join(', ')}. Add a line like NAME=value for each.`);
   if (!production && /^(sk|rk)_live_/.test(value('STRIPE_SECRET_KEY'))) fail('That is a live Stripe key. Staging uses test keys only.');
-  if (production && /^(sk|rk)_test_/.test(value('STRIPE_SECRET_KEY'))) console.warn('\n! This is a Stripe test key: nobody can really pay.');
+  if (production && /^(sk|rk)_test_/.test(value('STRIPE_SECRET_KEY'))) fail('That is a Stripe test key. On the live site anybody could get a plan with Stripe’s public test card. Use the live key.');
 }
 
 step('Checking resources');
@@ -88,10 +88,12 @@ const queues = read(['queues', 'list']);
 ensure('queue', queues.some((q) => q.queue_name === name('jobs')), ['queues', 'create', '--queue-name', name('jobs')]);
 if (plan) { console.log('\nPlan only. Nothing was changed.'); process.exit(0); }
 
-// The Worker deletes files itself; these rules catch anything it misses.
+// The Worker deletes files itself; these rules catch anything it misses. Files people keep are under
+// uploads/ and stay for up to 30 days (TIERS in worker/src/plan.ts), so that rule must be longer.
 const age = (days) => ({ condition: { type: 'Age', maxAge: days * 86400 } });
 run(['r2', 'buckets', 'lifecycle', 'replace', name('files'), '--force', '--rules', JSON.stringify([
-  { id: 'expire-everything', enabled: true, conditions: { prefix: '' }, deleteObjectsTransition: age(3), abortMultipartUploadsTransition: age(2) },
+  ...['results/', 'shares/'].map((prefix) => ({ id: `expire-${prefix.slice(0, -1)}`, enabled: true, conditions: { prefix }, deleteObjectsTransition: age(3) })),
+  { id: 'expire-everything', enabled: true, conditions: { prefix: '' }, deleteObjectsTransition: age(32), abortMultipartUploadsTransition: age(2) },
 ])]);
 
 const db = database();

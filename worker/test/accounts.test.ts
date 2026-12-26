@@ -54,7 +54,7 @@ describe('accounts', () => {
     const entered = await signIn(app);
     const cookie = cookies(entered);
     expect(entered.headers.get('set-cookie')).toMatch(/HttpOnly.*SameSite=Lax/i);
-    expect((await body(app.call('/api/config', { ...anyone, headers: { cookie } }))).user).toEqual({ email: ANA, name: 'Ana', admin: false, paid: false, freeLeft: true, saveTo: 'device' });
+    expect((await body(app.call('/api/config', { ...anyone, headers: { cookie } }))).user).toEqual({ email: ANA, name: 'Ana', admin: false, paid: false, freeLeft: true, tier: 'free', saveTo: 'device' });
     expect(await seen(app, cookie)).toBe(200);
     expect((await app.post('/api/auth/sign-out', {}, { ...anyone, headers: { cookie } })).status).toBe(200);
     expect(await seen(app, cookie)).toBe(401); // a copy of the cookie is worthless too
@@ -322,6 +322,17 @@ describe('Google sign-in', () => {
     const attacker = await signIn(app, ANA, 'the attacker knows');
     expect(attacker.status, 'the attacker must not get in').not.toBe(200);
     if (cookie.includes('session_token')) expect(await seen(app, cookie)).toBe(200);
+  });
+
+  it('never puts somebody into an account that a stranger made with their address', async () => {
+    const app = setup({ ...on, CONFIRM_EMAIL: 'off' }); // nobody proved the address is theirs
+    const stranger = cookies(await signUp(app, ANA, { password: 'the stranger knows' }));
+    expect(await seen(app, stranger)).toBe(200);
+    const { back, state } = await google(app, { email: ANA });
+    const r = await back(state);
+    expect(cookies(r)).not.toContain('session_token');
+    expect(r.headers.get('location')).toContain('/signin?error=account_not_linked');
+    expect((await app.env.DB.prepare('SELECT providerId FROM account').all()).results).toEqual([{ providerId: 'credential' }]);
   });
 });
 

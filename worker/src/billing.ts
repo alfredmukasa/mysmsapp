@@ -5,7 +5,7 @@
  */
 import Stripe from 'stripe';
 import type { User } from './auth.ts';
-import { ApiError, DAY_MS, json, log, readText } from './http.ts';
+import { ApiError, DAY_MS, countUse, json, log, readText } from './http.ts';
 import { PLAN, TIERS } from './plan.ts';
 
 const APP = 'mysmsapp';
@@ -21,8 +21,13 @@ type Row = { user_id: string; customer_id: string | null; subscription_id: strin
 const rowOf = (env: Env, userId: string) => env.DB.prepare('SELECT * FROM subscriptions WHERE user_id = ?').bind(userId).first<Row>();
 
 export const paymentsReady = (env: Env) => Boolean(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET)
-  // Real money only in production, whatever key was typed in elsewhere.
-  && (env.ENVIRONMENT === 'production' || !/^(sk|rk)_live_/.test(env.STRIPE_SECRET_KEY));
+  // Real money only in production, whatever key was typed in elsewhere. And only real money there: with
+  // a test key anybody could "buy" a plan with the card number Stripe publishes for testing.
+  && !(env.ENVIRONMENT === 'production' ? /^(sk|rk)_test_/ : /^(sk|rk)_live_/).test(env.STRIPE_SECRET_KEY);
+
+/** Each of these asks Stripe something. One person must not be able to use up what Stripe allows everyone. */
+const DAILY = 200;
+const counted = (env: Env, user: User) => countUse(env, user.id, 'billing', DAILY, 'You have opened the payment pages many times today. Try again tomorrow.');
 
 function stripeFor(env: Env): Stripe {
   if (!paymentsReady(env)) throw new ApiError(503, 'The monthly plan is not on sale yet.', 'payments_unavailable');
@@ -64,13 +69,13 @@ function paidUntil(s: Stripe.Subscription): number {
   return 0;
 }
 
-/** Read this person's plan from Stripe and remember it. */
+/** Read this person's plan from Stripe and remember it. A plan the owner gave them stays until it ends or a paid one replaces it. */
 async function sync(env: Env, stripe: Stripe, customerId: string): Promise<void> {
   const { data } = await stripe.subscriptions.list({ customer: customerId, status: 'all', limit: 20 });
   const ours = data.filter((s) => s.metadata.app === APP).sort((a, b) => paidUntil(b) - paidUntil(a) || b.created - a.created);
   const best = ours[0];
-  await env.DB.prepare('UPDATE subscriptions SET subscription_id = ?2, status = ?3, paid_until = ?4, cancel_at_end = ?5, updated_at = ?6, tier = ?7 WHERE customer_id = ?1')
-    .bind(customerId, best?.id ?? null, best?.status ?? 'none', best ? paidUntil(best) : 0, best && (best.cancel_at_period_end || best.cancel_at) ? 1 : 0, Date.now(), best?.items.data[0]?.price.lookup_key === LOOKUP.max ? 'max' : 'monthly').run();
+  await env.DB.prepare(`UPDATE subscriptions SET subscription_id = ?2, status = ?3, paid_until = ?4, cancel_at_end = ?5, updated_at = ?6, tier = ?7 WHERE customer_id = ?1 AND NOT (status = 'comp' AND paid_until > ?6 AND ?4 <= ?6)`)
+    .bind(customerId, best?.id ?? null, best?.status ?? 'none', best ? paidUntil(best) : 0, best && (best.cancel_at_period_end || best.cancel_at) ? 1 : 0, Date.now(), best?.items.data[0]?.price.lookup_key?.startsWith('mysms_max_') ? 'max' : 'monthly').run(); // also at an older price
   if (ours.filter((s) => paidUntil(s) > Date.now()).length > 1) log('billing.two_plans', { status: best.status });
 }
 
@@ -87,6 +92,7 @@ async function withStripe<T>(work: () => Promise<T>): Promise<T> {
 export const checkout = (env: Env, user: User, origin: string, wanted: unknown) => withStripe(async () => {
   const tier: Paid = wanted === 'max' ? 'max' : 'monthly';
   const stripe = stripeFor(env);
+  await counted(env, user);
   const customerId = await customer(env, stripe, user);
   await sync(env, stripe, customerId);
   const row = (await rowOf(env, user.id))!;
@@ -144,6 +150,7 @@ export const portal = (env: Env, user: User, origin: string) => withStripe(async
   const stripe = stripeFor(env);
   const row = await rowOf(env, user.id);
   if (!row?.customer_id) throw new ApiError(404, 'You do not have a plan yet.', 'no_plan');
+  await counted(env, user);
   const configuration = await portalSettings(stripe);
   const session = await stripe.billingPortal.sessions.create({ customer: row.customer_id, configuration, return_url: `${origin}/account` });
   return json({ url: session.url });
@@ -152,7 +159,7 @@ export const portal = (env: Env, user: User, origin: string) => withStripe(async
 /** Just back from paying: ask Stripe now instead of waiting for its message. */
 export const refresh = (env: Env, user: User) => withStripe(async () => {
   const row = await rowOf(env, user.id);
-  if (row?.customer_id) await sync(env, stripeFor(env), row.customer_id);
+  if (row?.customer_id) { await counted(env, user); await sync(env, stripeFor(env), row.customer_id); }
   return json(await planView(env, user.id));
 });
 

@@ -56,7 +56,8 @@ export default function PricingPage() {
             <p className="acc-price"><strong>{money(max.cents)}</strong> a month</p>
             <Points items={maxPoints(config)} />
             {!closed && (!user ? <Link className="ws-btn acc-go is-quiet" to={withNext('/signup', '/pricing')}>Get Max</Link>
-              : config?.plan?.onSale ? <Submit type="button" className="ws-btn acc-go is-quiet" busy={busy === 'max'} onClick={() => buy('max')}>Get Max</Submit> : notYet)}
+              : user.tier === 'max' ? <Link className="ws-btn acc-go is-quiet" to="/account">See your plan</Link>
+                : config?.plan?.onSale ? <Submit type="button" className="ws-btn acc-go is-quiet" busy={busy === 'max'} onClick={() => buy('max')}>Get Max</Submit> : notYet)}
           </section>
         )}
       </div>

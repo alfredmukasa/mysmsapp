@@ -3,10 +3,12 @@
 One Worker serves the app and `/api/*`. D1 stores jobs and usage; R2 stores files
 privately; a Queue feeds long jobs to a container that runs the existing Node backend.
 
-> **Status (25 December 2026):** staging and production are live on their `workers.dev` addresses,
-> deployed with `MEDIA_CONTAINER=off` and without accounts, so video links, downloads, transcription
-> and server conversion are switched off. See [the test evidence](CLOUDFLARE-EVIDENCE.md), written
-> before accounts replaced Cloudflare Access.
+> **Status (26 December 2026):** staging and production are live on their `workers.dev` addresses,
+> deployed with `MEDIA_CONTAINER=off` and without accounts, so sign-in, plans, video links, downloads,
+> transcription and server conversion are switched off. Accounts and payments are finished and tested
+> against Stripe's sandbox; to turn them on they need a domain that can send email (step 3) and live
+> Stripe keys, and the media tools need Workers Paid. See [the test evidence](CLOUDFLARE-EVIDENCE.md),
+> written before accounts replaced Cloudflare Access.
 
 ## Everyday commands
 
@@ -51,7 +53,8 @@ privately; a Queue feeds long jobs to a container that runs the existing Node ba
    - Facebook works like Google (`/api/auth/callback/facebook`), but Meta must approve the app first; it
      is not shown on the sign-in pages.
 5. **Payments (optional).** In Stripe:
-   - Use test keys for staging. The Worker refuses live keys anywhere but production.
+   - Use test keys for staging and live keys for production. The Worker refuses each in the other place: with a
+     test key on the live site, anybody could get a plan with Stripe's public test card.
    - Add a webhook to `https://<your host>/api/billing/webhook` for `checkout.session.completed`,
      `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`,
      `invoice.paid` and `invoice.payment_failed`. Its signing secret is `STRIPE_WEBHOOK_SECRET`.
@@ -139,7 +142,8 @@ browsers do not remember it. To bring the Vercel site back, remove `redirects`.
 | Daily usage counts | 7 days |
 | Accounts | Until the person deletes theirs; sign-ups nobody confirmed, 7 days |
 | That an email address has used its free try (a hash, not the address) | Kept, so deleting an account does not give a new one |
-| Anything left in the bucket | 3 days (bucket rule set by the deploy script) |
+| Files kept in Cloud storage | 24 hours, 7 days (Monthly) or 30 days (Max) |
+| Anything left in the bucket | 3 days, or 32 for uploads (bucket rules set by the deploy script) |
 
 ## Limits and cost
 

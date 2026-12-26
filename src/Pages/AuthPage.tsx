@@ -57,7 +57,11 @@ export default function AuthPage({ view }: { view: View }) {
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(() => (new URLSearchParams(search).has('error') ? 'That sign-in did not finish. Try again, or use your email.' : ''));
+  const [error, setError] = useState(() => {
+    const why = new URLSearchParams(search).get('error');
+    if (why === 'account_not_linked') return 'That address already has an account with a password. Sign in with your email, or choose “Forgot your password?”.';
+    return why === null ? '' : 'That sign-in did not finish. Try again, or use your email.';
+  });
   const [info, setInfo] = useState('');
   const [sent, setSent] = useState(false);
   const [confirmMode, setConfirmMode] = useState(false);
