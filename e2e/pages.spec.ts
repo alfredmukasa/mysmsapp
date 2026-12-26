@@ -73,6 +73,17 @@ test('image conversion stays in the browser', async ({ page }) => {
   expect(sent).toEqual([]);
 });
 
+test('files that cannot be converted are refused in plain words, and never sent', async ({ page }) => {
+  const sent: string[] = [];
+  page.on('request', (r) => { if (r.method() !== 'GET') sent.push(r.url()); });
+  await page.goto('/');
+  await page.locator('input[type=file]').first().setInputFiles([{ name: 'app.private-key.pem', mimeType: 'application/x-pem-file', buffer: Buffer.from('x') }, { name: 'setup.exe', mimeType: 'application/octet-stream', buffer: Buffer.from('x') }]);
+  await expect(page.getByRole('alert')).toContainText('app.private-key.pem looks like a private key');
+  await expect(page.getByRole('alert')).toContainText('setup.exe can’t be converted here');
+  await expect(page.locator('.ws-file')).toHaveCount(0);
+  expect(sent).toEqual([]);
+});
+
 test('a long file name keeps every control on the screen, and a bad file shows a cross', async ({ page }) => {
   await page.goto('/');
   const name = `${'a very long file name that keeps going '.repeat(4)}.png`;

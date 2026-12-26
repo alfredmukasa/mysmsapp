@@ -29,14 +29,23 @@ const EPS_MAX_PIXELS = 5000; // longest side, before resolution is reduced to fi
 
 const fail = (status, message) => Object.assign(new Error(message), { status, expose: true });
 
-const binCache = new Map();
+/** For the person: plain words. For whoever runs the server: what to install. */
+const missing = (what, program, brew) => {
+  console.error(`[convert] ${program} is not installed, so converting ${what} is off. On a Mac: brew install ${brew}`);
+  return fail(501, `Converting ${what} isn’t available right now. Try again later.`);
+};
+
+// On a Mac these are not always on the PATH, and LibreOffice may have been added by hand.
+if (process.platform === 'darwin') process.env.PATH = [process.env.PATH, '/opt/homebrew/bin', '/usr/local/bin', '/Applications/LibreOffice.app/Contents/MacOS'].filter(Boolean).join(path.delimiter);
+
+const found = new Set(); // only what is there: a program installed later is noticed at once
 async function has(bin) {
-  if (binCache.has(bin)) return binCache.get(bin);
-  const found = (process.env.PATH || '').split(path.delimiter).some((dir) => {
+  if (found.has(bin)) return true;
+  const there = (process.env.PATH || '').split(path.delimiter).some((dir) => {
     try { fs.accessSync(path.join(dir, bin), fs.constants.X_OK); return true; } catch { return false; }
   });
-  binCache.set(bin, found);
-  return found;
+  if (there) found.add(bin);
+  return there;
 }
 
 // ImageMagick 7 ships `magick`; ImageMagick 6 (Debian/Ubuntu) ships `convert`.
@@ -88,14 +97,14 @@ async function rasterise(input, out, { format, quality, width }, dir, signal) {
     return;
   }
   if (process.platform === 'darwin' && await has('sips')) {
-    if (format === 'webp') throw fail(501, 'WebP output needs ImageMagick (brew install imagemagick).');
+    if (format === 'webp') throw missing('to WebP', 'ImageMagick', 'imagemagick');
     const args = ['-s', 'format', format, '-s', 'formatOptions', String(quality)];
     if (width) args.push('--resampleWidth', String(width));
     args.push(input, '--out', out);
     await run('sips', args, { signal });
     return;
   }
-  throw fail(501, 'No image converter found. Install ImageMagick (brew install imagemagick).');
+  throw missing('images', 'ImageMagick', 'imagemagick');
 }
 
 /** Convert `source` (already on disk) and return { file, ext }. Everything stays inside `dir`. */
@@ -116,7 +125,7 @@ async function convert(source, originalName, options, dir, signal) {
 
   try {
     if (OFFICE.has(ext)) {
-      if (!(await has('soffice'))) throw fail(501, 'Office conversion needs LibreOffice on the server (brew install --cask libreoffice).');
+      if (!(await has('soffice'))) throw missing('Office files', 'LibreOffice', '--cask libreoffice');
       // Office files are ZIPs; judge by content, not the name, and refuse one we cannot read or that
       // expands without bound. The memory cap below is the real backstop; this is a cheap early reject.
       const head = Buffer.alloc(4);
@@ -137,11 +146,11 @@ async function convert(source, originalName, options, dir, signal) {
     }
 
     if (OFFICE.has(ext) || ext === 'pdf' || ext === 'ai') {
-      if (!(await has('pdftoppm'))) throw fail(501, 'Page rendering needs poppler on the server (brew install poppler).');
+      if (!(await has('pdftoppm'))) throw missing('documents to images', 'Poppler', 'poppler');
       await run('pdftoppm', ['-png', '-r', '150', '-f', '1', '-l', '1', '-singlefile', input, path.join(dir, 'page')], { signal });
       input = path.join(dir, 'page.png');
     } else if (ext === 'eps') {
-      if (!(await has('gs'))) throw fail(501, 'EPS conversion needs Ghostscript on the server (brew install ghostscript).');
+      if (!(await has('gs'))) throw missing('EPS files', 'Ghostscript', 'ghostscript');
       const box = epsBox(input);
       if (box && (box.w > EPS_MAX_POINTS || box.h > EPS_MAX_POINTS)) throw fail(422, 'This EPS is too large to convert.');
       // Reduce the resolution so the raster stays bounded for a very large drawing.

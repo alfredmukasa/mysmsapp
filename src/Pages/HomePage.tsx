@@ -42,6 +42,17 @@ import {
 import { FileIcon, ServiceIcon, StatusMark, type MarkStatus } from '../workspace/fileVisuals';
 import { saveSession, loadSession, clearSession, onSessionReset } from '../workspace/session';
 
+/** Why some files were not added. Keys get their own words: people should know not to pass them around. */
+const refusal = (names: string[]) => {
+  if (!names.length) return '';
+  const secret = names.filter((n) => /\.(pem|ppk|p12|pfx|jks|keystore)$/i.test(n));
+  const other = names.filter((n) => !secret.includes(n));
+  return [
+    secret.length ? `${secret.join(', ')} looks like a private key, not a document, so it was not added. It never left your device. Keep it private.` : '',
+    other.length ? `${other.join(', ')} can’t be converted here. Use PDF, Word, Excel, PowerPoint, text or image files.` : '',
+  ].filter(Boolean).join(' ');
+};
+
 /* ---------- types & helpers ---------- */
 
 type Item = {
@@ -186,7 +197,7 @@ const HomePage = () => {
           progress: 0,
         });
       }
-      setNotice(skipped.length ? `Not supported: ${skipped.join(', ')}` : '');
+      setNotice(refusal(skipped));
       if (!fresh.length) return;
       setItems((prev) => [...prev, ...fresh]);
       setSelectedId((cur) => cur || fresh[0].id);

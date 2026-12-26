@@ -31,6 +31,11 @@ function start() {
     console.warn('\n  Video, transcripts and Office files are off. Run `npm ci` in backend/ to add them.\n');
     return;
   }
+  if (process.platform === 'darwin') {
+    const dirs = [...(process.env.PATH ?? '').split(':'), '/opt/homebrew/bin', '/usr/local/bin', '/Applications/LibreOffice.app/Contents/MacOS'];
+    const wanted = [['soffice', '--cask libreoffice', 'Word, Excel and PowerPoint'], ['pdftoppm', 'poppler', 'documents to images'], ['magick', 'imagemagick', 'WebP and photo formats']];
+    for (const [bin, brew, what] of wanted) if (!dirs.some((d) => fs.existsSync(path.join(d, bin)))) console.warn(`  Off until installed: ${what}. Run: brew install ${brew}`);
+  }
   const media = spawn(process.execPath, ['server.js'], { cwd: path.join(root, 'backend'), stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, PORT: String(MEDIA), HOST: '127.0.0.1', INTERNAL_TOKEN: running.token, MAX_CONVERT_MB: '1024' } });
   media.on('error', (e) => console.error(`The media service could not start: ${e.message}`));
   process.on('exit', () => media.kill());
