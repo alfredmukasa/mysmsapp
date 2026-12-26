@@ -5,6 +5,7 @@ import AboutPage from './Pages/AboutPage';
 import { AppNav, AuthHeader, Footer, TopBar } from './workspace/Chrome';
 import { AccountPrompt } from './workspace/AccountPrompt';
 import './Styles/workspace.css';
+import './Styles/account.css';
 
 // Heavy routes are code-split so their deps (Lottie, jsPDF, react-player)
 // load only when the user opens them.

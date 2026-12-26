@@ -8,6 +8,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
+    "preview:account": "vite --config preview/vite.config.ts",
     "lint": "eslint .",
     "typecheck": "tsc -b && cf workers types --mode localdev && tsc -p tsconfig.worker.json",
     "cf:migrate:local": "cf d1 migrations apply 00000000-0000-4000-8000-000000000001 --local --mode localdev",

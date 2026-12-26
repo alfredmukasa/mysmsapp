@@ -2,12 +2,15 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { API_BASE_URL } from '../apiConfig';
 
+/** Storage and size limits of one plan. Absent until the server supports kept files and the Max plan. */
+export type PlanTier = { cents: number; storageBytes: number; keepHours: number; fileBytes: number };
+
 export type AppConfig = {
   hosted: boolean;
   signIn?: boolean;
   providers?: { google: boolean; apple: boolean; facebook: boolean };
   user: { email: string; name?: string; admin: boolean; paid?: boolean; freeLeft?: boolean } | null;
-  plan?: { cents: number; onSale: boolean; freeBytes: number; freeSeconds: number };
+  plan?: { cents: number; onSale: boolean; freeBytes: number; freeSeconds: number; tiers?: Record<'free' | 'monthly' | 'max', PlanTier> };
   uploads: { sessions: boolean; directMaxBytes?: number; maxTranscribeBytes: number; maxConvertBytes: number };
   supportEmail?: string;
 };

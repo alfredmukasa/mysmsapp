@@ -1,0 +1,6 @@
+.pv-bar { position: relative; z-index: 60; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 16px; background: #f4f4f5; color: #3f3f46; font-size: 13.5px; }
+.pv-bar span { margin-right: 6px; }
+.pv-bar button { min-height: 36px; padding: 6px 12px; border: 1px solid #a1a1aa; border-radius: 8px; background: transparent; color: #18181b; font: inherit; }
+.pv-bar button[aria-pressed="true"] { border-color: #18181b; background: #18181b; color: #fff; }
+.pv-bar button:focus-visible { outline: 2px solid #18181b; outline-offset: 2px; }
+@media (min-width: 1025px) { .pv-bar { position: relative; z-index: 60; margin-left: var(--rail-width); } }
