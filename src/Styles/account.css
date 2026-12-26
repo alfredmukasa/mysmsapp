@@ -36,6 +36,19 @@
 .ac-used { color: var(--muted); font-size: 15px; font-variant-numeric: tabular-nums; }
 .ac-used strong { color: var(--ink); font-size: 2.3rem; font-weight: 600; letter-spacing: -.04em; }
 .ac-used span { float: right; margin-top: 1.35em; }
+/* Usage on the left, folders in the right-hand corner; one above the other when there is no room */
+#storage .ac-body { container-type: inline-size; }
+.ac-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; }
+.ac-usage { display: grid; gap: 20px; align-content: start; min-width: 0; }
+.ac-folders { min-width: 0; }
+.ac-folders .ac-sub { margin: 0 0 14px !important; }
+@container (min-width: 600px) {
+  .ac-split { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 36px; }
+  .ac-folders { padding-left: 36px; border-left: 1px solid var(--line); }
+  .ac-split .ac-map { grid-template-columns: repeat(20, minmax(0, 1fr)); }
+  .ac-split .ac-kinds { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (min-width: 820px) { .ac-split .ac-kinds { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .ac-map { display: grid; grid-template-columns: repeat(40, minmax(0, 1fr)); gap: 4px; }
 .ac-map i { aspect-ratio: 1; border-radius: 3px; background: rgba(255,255,255,.09); }
 .ac-kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 14px 20px; }
@@ -65,7 +78,7 @@
 .ac-place label.is-off { cursor: default; }
 .ac-place input { width: 19px; height: 19px; margin: 0; accent-color: #fff; }
 .ac-place i { display: grid; place-items: center; color: var(--muted); }
-.ac-place small { margin: 0; text-align: right; }
+.ac-place small { flex: 0 1 auto; max-width: 46%; margin: 0; text-align: right; }
 
 .ac-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .ac-tiles.is-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -110,3 +123,4 @@
 /* Pricing with three plans */
 .price-grid.has-max { grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
 @media (max-width: 1180px) { .price-grid.has-max { grid-template-columns: minmax(0, 1fr); width: min(520px, 100%); } }
+@media (max-width: 359px) { .ac-tiles { gap: 6px; } .ac-tiles li { padding: 10px 7px; } .ac-tiles b { font-size: 12.5px; } }

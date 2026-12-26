@@ -206,21 +206,27 @@ export default function AccountPage() {
 
           {storage && (
             <Section id="storage" title="Storage" note={`Storage here is temporary. Files are deleted ${keptFor(storage.keepHours)} after you add them.`}>
-              <p className="ac-used"><strong>{size(storage.used)}</strong> of {size(storage.limit)} used <span>{size(Math.max(0, storage.limit - storage.used))} free</span></p>
-              <StorageMap storage={storage} />
-              <ul className="ac-kinds">
-                {storage.kinds.map((k) => <li key={k.id} style={{ '--dot': KIND[k.id].color } as CSSProperties}><span>{KIND[k.id].label}</span><b>{size(k.bytes)}</b><small>{files(k.files)}</small></li>)}
-              </ul>
-              <h3 className="ac-sub">Active folders</h3>
-              {storage.folders.length ? (
-                <ul className="ac-rows">
-                  {storage.folders.map((f) => (
-                    <li key={f.id}><Folder size={19} strokeWidth={1.6} aria-hidden="true" />
-                      <div><b>{f.name}</b><small>{files(f.files)}{f.nextDelete ? ` · next deletion in ${until(f.nextDelete)}` : ''}</small></div>
-                      <span>{size(f.bytes)}</span></li>
-                  ))}
-                </ul>
-              ) : <p className="ac-muted">No files stored right now. Files you upload or convert will appear here.</p>}
+              <div className="ac-split">
+                <div className="ac-usage">
+                  <p className="ac-used"><strong>{size(storage.used)}</strong> of {size(storage.limit)} used <span>{size(Math.max(0, storage.limit - storage.used))} free</span></p>
+                  <StorageMap storage={storage} />
+                  <ul className="ac-kinds">
+                    {storage.kinds.map((k) => <li key={k.id} style={{ '--dot': KIND[k.id].color } as CSSProperties}><span>{KIND[k.id].label}</span><b>{size(k.bytes)}</b><small>{files(k.files)}</small></li>)}
+                  </ul>
+                </div>
+                <div className="ac-folders">
+                  <h3 className="ac-sub">Active folders</h3>
+                  {storage.folders.length ? (
+                    <ul className="ac-rows">
+                      {storage.folders.map((f) => (
+                        <li key={f.id}><Folder size={19} strokeWidth={1.6} aria-hidden="true" />
+                          <div><b>{f.name}</b><small>{files(f.files)}{f.nextDelete ? ` · next deletion in ${until(f.nextDelete)}` : ''}</small></div>
+                          <span>{size(f.bytes)}</span></li>
+                      ))}
+                    </ul>
+                  ) : <p className="ac-muted">No files stored right now. Files you upload or convert will appear here.</p>}
+                </div>
+              </div>
             </Section>
           )}
 

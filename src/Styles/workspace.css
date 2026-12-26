@@ -2002,7 +2002,7 @@ option { background: #18181b; color: #f4f4f5; }
 /* tail at the bottom-left — a small rotated white square that points down */
 .msg-card::after { content: ''; position: absolute; left: 24px; bottom: -8px; width: 16px; height: 16px; background: #fff; border-bottom-right-radius: 3px; transform: rotate(45deg); }
 .msg-card:hover { transform: translateY(-3px); box-shadow: 0 4px 10px rgba(0,0,0,.26), 0 22px 46px rgba(0,0,0,.42); }
-.msg-text { flex: 1; margin: 0; font-size: 16px; line-height: 1.55; font-weight: 450; color: #1a1a1a; }
+.msg-text { min-width: 0; overflow-wrap: anywhere; flex: 1; margin: 0; font-size: 16px; line-height: 1.55; font-weight: 450; color: #1a1a1a; }
 .msg-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .msg-btn { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 5px 11px; border: 1px solid rgba(0,0,0,.2); border-radius: 999px; background: #fff; color: #1a1a1a; font-size: 12px; font-weight: 600; cursor: pointer; transition: all .15s; }
 .msg-btn:hover { background: #f2f2f0; }
