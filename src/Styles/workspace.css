@@ -2438,7 +2438,8 @@ option { background: #18181b; color: #f4f4f5; }
 :root { --bar: 84px; --edge: clamp(18px, 4vw, 44px); }
 .ws-topbar { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
 .ws-topbar-group { display: inline-flex; align-items: center; gap: 4px; }
-.ws-topbar a { display: inline-flex; align-items: center; min-height: 40px; padding: 8px 14px; border-radius: 10px; color: var(--muted); font-size: 14px; font-weight: 500; text-decoration: none; white-space: nowrap; transition: background-color .15s ease, color .15s ease; }
+.ws-topbar a { display: inline-flex; align-items: center; min-height: 40px; padding: 8px 13px; border-radius: 10px; color: var(--muted); font-size: 14px; font-weight: 500; letter-spacing: -0.006em; text-decoration: none; white-space: nowrap; transition: background-color .15s ease, color .15s ease; }
+.ws-topbar-group { gap: 2px; }
 .ws-topbar a:hover, .ws-topbar a[aria-current="page"] { background: var(--hover); color: var(--ink); }
 .ws-topbar a:focus-visible, .ws-foot a:focus-visible { outline: 2px solid var(--press-hover); outline-offset: 2px; border-radius: 10px; }
 .ws-topbar a.is-main { margin-left: 4px; color: var(--ink); font-weight: 600; }
@@ -2454,8 +2455,11 @@ option { background: #18181b; color: #f4f4f5; }
 
 @media (min-width: 1025px) {
   /* Starts where the sidebar ends. The extra space on top puts the links level with the sidebar's logo. */
-  .ws-topbar { position: sticky; z-index: 7; top: 0; height: var(--bar); margin-left: var(--rail-width); padding: 14px max(var(--edge), calc((100% - var(--rail-width) - 1180px) / 2 + var(--edge))) 0; background: transparent; pointer-events: none; }
+  .ws-topbar { position: sticky; z-index: 7; top: 0; height: var(--bar); margin-left: var(--rail-width); padding: 14px max(var(--edge), calc((100% - var(--rail-width) - 1180px) / 2 + var(--edge))) 0; background: transparent; pointer-events: none; transition: background .25s ease; }
   .ws-topbar a { pointer-events: auto; }
+  /* Once the page scrolls, a soft dark fade appears behind the bar so content dissolves under the
+     links rather than colliding with them. It fades to nothing at the bottom, so there is no band. */
+  .ws-topbar.is-scrolled { background: linear-gradient(to bottom, rgba(6,6,8,.97) 0%, rgba(6,6,8,.88) 50%, rgba(6,6,8,0) 100%); }
   .ws-side, .msg-rail { top: calc(var(--bar) + 12px); }
   .ws-side { max-height: calc(100vh - var(--bar) - 28px); }
 }

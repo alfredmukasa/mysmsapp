@@ -65,8 +65,17 @@ export function AppNav() {
 export function TopBar() {
   const config = useConfig();
   const { pathname } = useLocation();
+  // At the very top the bar is clear so the hero shows through; once the page scrolls, a soft
+  // fade appears behind it so content dissolves under the links instead of colliding with them.
+  const [scrolled, setScrolled] = React.useState(false);
+  React.useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 8);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
   return (
-    <nav className="ws-topbar" aria-label="Site navigation and account">
+    <nav className={`ws-topbar${scrolled ? ' is-scrolled' : ''}`} aria-label="Site navigation and account">
       <span className="ws-topbar-group ws-topbar-left">
         <NavLink to="/pricing">Pricing</NavLink>
         <NavLink className="ws-topbar-more" to="/about">About</NavLink>
