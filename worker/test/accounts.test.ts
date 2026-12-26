@@ -298,6 +298,17 @@ describe('Google sign-in', () => {
     expect(stored).not.toContain('secret-access-token');
   });
 
+  it('knows the same person when they come back', async () => {
+    const app = setup(on);
+    for (const visit of [1, 2]) {
+      const { back, state } = await google(app, { email: ANA });
+      const r = await back(state);
+      expect([r.status, r.headers.get('location')], `visit ${visit}`).toEqual([302, '/']);
+      expect(await seen(app, cookies(r)), `visit ${visit}`).toBe(200);
+    }
+    expect((await app.env.DB.prepare('SELECT COUNT(*) AS n FROM "user"').first<{ n: number }>())!.n).toBe(1);
+  });
+
   it('needs the browser that started, and works once', async () => {
     const app = setup(on);
     const { back, state } = await google(app, { email: ANA });
