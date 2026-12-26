@@ -1,6 +1,6 @@
 import { PASSWORD, connection, emailForm, expect, mailedLink, newEmail, signIn, test } from './helpers';
 
-const session = (page: import('@playwright/test').Page) => page.getByRole('navigation', { name: 'Pricing and account' }).getByRole('link', { name: /^(Sign in|Account)$/ });
+const session = (page: import('@playwright/test').Page) => page.getByRole('navigation', { name: 'Site navigation and account' }).getByRole('link', { name: /^(Sign in|Account)$/ });
 const button = (page: import('@playwright/test').Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
 
 test.describe('accounts', () => {

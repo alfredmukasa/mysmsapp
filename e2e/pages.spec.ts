@@ -92,7 +92,7 @@ test('a long file name keeps every control on the screen, and a bad file shows a
 test('the top bar lines up with the sidebar and stays; the footer rests at the bottom', async ({ page }) => {
   for (const path of ['/about', '/', '/messages', '/pricing']) {
     await page.goto(path);
-    const bar = page.getByRole('navigation', { name: 'Pricing and account' });
+    const bar = page.getByRole('navigation', { name: 'Site navigation and account' });
     await expect(bar.getByRole('link', { name: 'Pricing' })).toBeVisible();
     await expect(page.locator('h1').first()).toBeVisible();
     // Footer against the bottom of the screen, or against the tab bar on phones and tablets.
