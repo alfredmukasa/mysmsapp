@@ -72,6 +72,10 @@ export default defineConfig(({ mode }) => {
         // Accounts. Until MAIL_FROM is set, sign-in and every tool that needs it stay switched off.
         MAIL_FROM: bindings.text(mailFrom),
         AUTH_SECRET: secret('AUTH_SECRET', Boolean(mailFrom)),
+        // Email confirmation on sign-up. On unless CONFIRM_EMAIL is exactly "off" (beta runs it off to
+        // skip the step). The Worker still confirms any ADMIN_EMAILS address by email, so the owner
+        // account cannot be seized by registering its address. Not an admin-panel toggle: it gates access.
+        CONFIRM_EMAIL: bindings.text(setting('CONFIRM_EMAIL')),
         ...(mailFrom || local ? { EMAIL: bindings.sendEmail(mailFrom ? { allowedSenderAddresses: [mailFrom] } : {}) } : {}),
         MAIL_SITE_DAILY: bindings.text(setting('MAIL_SITE_DAILY', '1000')),
         // Where people reach support, shown on the About page. Defaults to MAIL_FROM when left unset.

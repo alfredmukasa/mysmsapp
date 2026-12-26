@@ -73,8 +73,8 @@ export default function AuthPage({ view }: { view: View }) {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     void run(async () => {
-      if (view === 'signin') { await post('sign-in/email', { email, password }); await refreshConfig(); navigate(next, { replace: true }); }
-      if (view === 'signup') { await post('sign-up/email', { name, email, password }); setPassword(''); setSent(true); }
+      if (view === 'signin') { await post('sign-in/email', { email, password }); const fresh = await refreshConfig(); if (fresh?.user) navigate(next, { replace: true }); else setError('Confirm your email address first — open the link we emailed you.'); }
+      if (view === 'signup') { await post('sign-up/email', { name, email, password }); setPassword(''); const fresh = await refreshConfig(); if (fresh?.user) navigate(next, { replace: true }); else setSent(true); }
       if (view === 'forgot') { await post('request-password-reset', { email }); setSent(true); }
       if (view === 'reset') { await post('reset-password', { token, newPassword: password }); setPassword(''); setDone(true); void refreshConfig(); }
       if (view === 'confirm') { await api(`/auth/verify-email?token=${encodeURIComponent(token)}`); setDone(true); }

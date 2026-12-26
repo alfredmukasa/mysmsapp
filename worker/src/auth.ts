@@ -47,10 +47,16 @@ const forgetTries = async (env: Env, email: string) => { await env.DB.prepare(`D
 function build(env: Env, origin: string) {
   const local = env.ENVIRONMENT === 'local';
   const has = providers(env);
+  // Email confirmation is on unless CONFIRM_EMAIL is exactly "off" (fail-closed: a missing or
+  // mistyped value still confirms). Beta runs it off to skip the step. An ADMIN_EMAILS address is
+  // never waved through, so the owner account cannot be seized by registering its address: it always
+  // confirms by email, and that link is still sent even while confirmation is off for everyone else.
+  const confirm = str(env.CONFIRM_EMAIL) !== 'off';
+  const needsLink = (email: string) => confirm || isAdmin(env, email);
   // The token goes after the #, which browsers never send to a server or to another site.
   const page = (path: string, token?: string) => `${origin}${path}${token ? `#token=${encodeURIComponent(token)}` : ''}`;
   const later = (work: Promise<unknown>) => { waitUntil(work); }; // not awaited, so the reply takes the same time whether or not the address is known
-  const social = (id: string, secret: string) => ({ clientId: id, clientSecret: secret, requireEmailVerification: true, disableIdTokenSignIn: true });
+  const social = (id: string, secret: string) => ({ clientId: id, clientSecret: secret, requireEmailVerification: confirm, disableIdTokenSignIn: true });
   return betterAuth({
     appName: 'My SMS App',
     baseURL: origin,
@@ -59,17 +65,18 @@ function build(env: Env, origin: string) {
     database: env.DB,
     trustedOrigins: [origin],
     emailAndPassword: {
-      enabled: true, requireEmailVerification: true, autoSignIn: false, minPasswordLength: 10, maxPasswordLength: 128,
+      enabled: true, requireEmailVerification: confirm, autoSignIn: !confirm, minPasswordLength: 10, maxPasswordLength: 128,
       revokeSessionsOnPasswordReset: true, resetPasswordTokenExpiresIn: 30 * 60,
       sendResetPassword: async ({ user, token }) => later(sendMail(env, user.email, mails.reset(page('/reset-password', token)))),
       onExistingUserSignUp: async ({ user }) => later(sendMail(env, user.email, mails.already(page('/signin')))),
       onPasswordReset: async ({ user }) => { await forgetTries(env, user.email); later(sendMail(env, user.email, mails.changed(page('/forgot-password')))); },
     },
     emailVerification: {
-      sendOnSignUp: true, sendOnSignIn: true, expiresIn: DAY_S,
+      sendOnSignUp: true, sendOnSignIn: confirm, expiresIn: DAY_S,
       // Confirming does not sign anyone in: otherwise a link could put someone into another person's account.
       autoSignInAfterVerification: false,
-      sendVerificationEmail: async ({ user, token }) => later(sendMail(env, user.email, mails.confirm(page('/confirm-email', token)))),
+      // With confirmation off, only an owner address still needs the link; everyone else is auto-confirmed.
+      sendVerificationEmail: async ({ user, token }) => { if (needsLink(user.email)) later(sendMail(env, user.email, mails.confirm(page('/confirm-email', token)))); },
     },
     socialProviders: {
       ...(has.google ? { google: { ...social(env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET), prompt: 'select_account' as const } } : {}),
@@ -83,7 +90,7 @@ function build(env: Env, origin: string) {
     session: { expiresIn: 30 * DAY_S, updateAge: DAY_S, freshAge: 15 * 60 },
     verification: { storeIdentifier: 'hashed' },
     user: { deleteUser: { enabled: true, beforeDelete: async (user) => { await removeUserData(env, user.id); }, afterDelete: async (user) => later(sendMail(env, user.email, mails.deleted())) } },
-    databaseHooks: { user: { create: { before: async (user) => ({ data: { ...user, name: str(user.name).replace(/\p{Cc}/gu, '').trim().slice(0, 80) || 'Friend', image: null } }) } } },
+    databaseHooks: { user: { create: { before: async (user) => ({ data: { ...user, emailVerified: needsLink(user.email) ? user.emailVerified : true, name: str(user.name).replace(/\p{Cc}/gu, '').trim().slice(0, 80) || 'Friend', image: null } }) } } },
     rateLimit: {
       enabled: true, storage: 'database', window: 60, max: 60,
       customRules: {

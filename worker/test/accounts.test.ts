@@ -104,6 +104,60 @@ describe('accounts', () => {
     expect(await use('too late for this one', late)).toBe(400);
   });
 
+  describe('with email confirmation off (beta)', () => {
+    const off = () => setup({ CONFIRM_EMAIL: 'off' });
+    const JOE = 'joe@example.test';
+
+    it('signs an ordinary person in at once, with no confirmation email', async () => {
+      const app = off();
+      const made = await signUp(app, JOE);
+      expect(made.status).toBe(200);
+      const cookie = cookies(made);
+      expect(cookie).not.toBe('');                 // auto-signed-in
+      expect(await seen(app, cookie)).toBe(200);   // can use a tool right away
+      await app.settle();
+      expect(app.mails.filter((m) => /Confirm/.test(m.subject))).toHaveLength(0);
+    });
+
+    it('still makes an owner address confirm by email before it can act', async () => {
+      const app = off();
+      const raw = cookies(await signUp(app, 'admin@example.test'));
+      // A session may be minted, but an unconfirmed owner reaches neither the admin panel nor any tool.
+      expect((await app.call('/api/admin/overview', { user: null, headers: { cookie: raw } })).status).not.toBe(200);
+      expect(await seen(app, raw)).toBe(401);
+      // The confirm link still goes out, even though confirmation is off for everyone else.
+      const message = await mail(app, /Confirm/);
+      expect(message.to).toBe('admin@example.test');
+      expect((await confirm(app, tokenIn(message))).status).toBe(200);
+      const entered = await signIn(app, 'admin@example.test');
+      expect(entered.status).toBe(200);
+      expect((await app.call('/api/admin/overview', { user: null, headers: { cookie: cookies(entered) } })).status).toBe(200);
+    });
+
+    it('keeps forgot-password working end to end', async () => {
+      const app = off();
+      const first = cookies(await signUp(app, JOE));
+      await app.post('/api/auth/request-password-reset', { email: JOE }, anyone);
+      const token = tokenIn(await mail(app, /new password/));
+      expect((await app.post('/api/auth/reset-password', { token, newPassword: 'a much better secret' }, anyone)).status).toBe(200);
+      expect(await seen(app, first)).toBe(401); // the reset signs other sessions out
+      expect((await signIn(app, JOE, 'a much better secret')).status).toBe(200);
+    });
+
+    it('a just-signed-up account survives the sweep', async () => {
+      const app = off();
+      const cookie = cookies(await signUp(app, JOE));
+      await sweep(app.env);
+      expect(await seen(app, cookie)).toBe(200);
+    });
+
+    it('turns a returning address away instead of signing it in afresh', async () => {
+      const app = off();
+      expect((await signUp(app, JOE)).status).toBe(200);
+      expect((await signUp(app, JOE)).status).not.toBe(200);
+    });
+  });
+
   it('refuses passwords that are short, common or the address itself', async () => {
     const app = setup();
     for (const password of ['short', 'password123', 'Password2024!', '1234567890', '1111111111', 'qwertyuiop', 'x'.repeat(129)]) expect((await signUp(app, ANA, { password })).status, password).toBe(400);

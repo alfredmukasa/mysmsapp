@@ -60,7 +60,7 @@ http.createServer(async (req, res) => {
 }).listen(port + 1);
 
 const env = {
-  ...process.env, MYSMS_CF: '1', EGRESS_FIXTURE_ORIGIN: mocks, ADMIN_EMAILS: 'admin@example.test',
+  ...process.env, MYSMS_CF: '1', EGRESS_FIXTURE_ORIGIN: mocks, ADMIN_EMAILS: process.env.ADMIN_EMAILS || 'admin@example.test', CONFIRM_EMAIL: process.env.CONFIRM_EMAIL || '',
   LOCAL_MAIL: mocks, STRIPE_WEBHOOK_SECRET: SIGNING,
   // With a sandbox key in the environment, the real Stripe is used instead of the stand-in.
   ...(process.env.STRIPE_SECRET_KEY ? {} : { LOCAL_PAYMENTS: mocks, STRIPE_SECRET_KEY: 'sk_test_only_for_this_machine' }),
