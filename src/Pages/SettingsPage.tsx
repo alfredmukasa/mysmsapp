@@ -162,6 +162,7 @@ function People() {
         <select value={status} onChange={(e) => { setStatus(e.target.value); setPage(0); }} aria-label="Filter by status">
           <option value="">All</option>
           <option value="paid">Paid</option>
+          <option value="free">Free</option>
           <option value="suspended">Suspended</option>
         </select>
       </form>
@@ -199,7 +200,7 @@ function People() {
           <div className="adm-modal-card">
             <button type="button" className="adm-modal-x" onClick={() => setConfirmDel(null)} aria-label="Close"><X size={18} /></button>
             <h3>Delete this account?</h3>
-            <p className="acc-text">This removes <strong>{confirmDel.email}</strong>, their files and transcripts, and ends any plan. It cannot be undone. Type the email to confirm.</p>
+            <p className="adm-modal-text">This removes <strong>{confirmDel.email}</strong>, their files and transcripts, and ends any plan. It cannot be undone. Type the email to confirm.</p>
             <input type="text" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={confirmDel.email} aria-label="Type the email to confirm" autoComplete="off" />
             <div className="adm-modal-acts">
               <button type="button" className="ws-ghost" onClick={() => setConfirmDel(null)}>Cancel</button>
@@ -227,8 +228,8 @@ function Payments() {
         <div className="adm-tile"><span className="adm-tile-n">{data.counts.comp}</span><span className="adm-tile-l">Complimentary</span></div>
         <div className="adm-tile"><span className="adm-tile-n">{data.counts.active}</span><span className="adm-tile-l">Active plans</span></div>
       </div>
-      <p className="acc-small">{data.stripeLive ? 'Stripe is live. ' : 'Stripe is in test mode. '}
-        For invoices and payouts, open your <a href="https://dashboard.stripe.com" target="_blank" rel="noreferrer">Stripe dashboard</a>.</p>
+      <p className="acc-small">{data.stripeLive ? 'Payments are connected. ' : 'Payments are not set up yet. '}
+        For invoices, payouts and whether you are in test or live mode, open your <a href="https://dashboard.stripe.com" target="_blank" rel="noreferrer">Stripe dashboard</a>.</p>
       <div className="adm-table" role="table">
         <div className="adm-tr adm-th adm-pay" role="row"><span>Person</span><span>Status</span><span>Through</span><span>Via</span></div>
         {data.rows.length === 0 && <p className="acc-small adm-empty">No subscriptions yet.</p>}

@@ -48,6 +48,13 @@ describe('admin overview and users', () => {
 
     const found = await body(await s.call('/api/admin/users?q=paid', AD));
     expect(found.rows.every((r: { email: string }) => r.email.includes('paid'))).toBe(true);
+
+    // The "free" filter is everyone not paying and not suspended (free and free-used both).
+    const freeOnly = await body(await s.call('/api/admin/users?status=free', AD));
+    const freeEmails = freeOnly.rows.map((r: { email: string }) => r.email);
+    expect(freeEmails).toContain('free@example.test');
+    expect(freeEmails).toContain('triedit@example.test');
+    expect(freeEmails).not.toContain('paid@example.test');
   });
 });
 

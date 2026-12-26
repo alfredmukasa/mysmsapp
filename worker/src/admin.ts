@@ -61,6 +61,7 @@ async function users(env: Env, request: Request): Promise<Response> {
              FROM "user" u LEFT JOIN subscriptions s ON s.user_id = u.id WHERE 1 = 1`;
   if (search) { sql += ` AND (LOWER(u.email) LIKE ?${binds.push(`%${search}%`)} OR LOWER(u.name) LIKE ?${binds.length})`; }
   if (status === 'paid') { sql += ` AND COALESCE(s.paid_until, 0) > ?${binds.push(now)}`; }
+  else if (status === 'free') { sql += ` AND COALESCE(s.paid_until, 0) <= ?${binds.push(now)} AND u.suspended = 0`; }
   else if (status === 'suspended') sql += ' AND u.suspended = 1';
   sql += ` ORDER BY u.createdAt DESC LIMIT ?${binds.push(SIZE + 1)} OFFSET ?${binds.push(page * SIZE)}`;
   const { results } = await env.DB.prepare(sql).bind(...binds).all<UserRow>();
