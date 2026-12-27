@@ -5,6 +5,8 @@ import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { API_BASE_URL } from '../apiConfig';
 import { api, priceOf, refreshConfig, useConfig } from '../api/client';
 import { say } from '../workspace/account';
+import { ActivityPanel } from '../workspace/ActivityPanel';
+import { clearActivity, useActivity } from '../workspace/activity';
 import { TIER_NAME, keptFor, money, size, type Tier } from '../workspace/plan';
 import { Field, Submit } from './AuthPage';
 
@@ -106,6 +108,7 @@ export default function AccountPage() {
   const [proof, setProof] = useState('');
   const notices = useRef<HTMLDivElement>(null);
   const signedIn = Boolean(config?.user);
+  const activity = useActivity(config?.user?.email ?? '');
   const justPaid = query.has('paid');
   const drivePart = query.get('drive');
 
@@ -166,7 +169,7 @@ export default function AccountPage() {
   };
   const deleteAccount = (e: FormEvent) => {
     e.preventDefault();
-    void run('delete', async () => { await post('/auth/delete-user', account?.password ? { password: proof } : {}); await leave(); });
+    void run('delete', async () => { await post('/auth/delete-user', account?.password ? { password: proof } : {}); if (config.user) clearActivity(config.user.email); await leave(); });
   };
   const deleteFiles = () => run('files', async () => { await post('/account/files/delete'); await load(); setAsk(''); setInfo('Your stored files are deleted.'); });
   const saveTo = (to: SaveTo) => run('saving', async () => {
@@ -232,6 +235,10 @@ export default function AccountPage() {
         {error && <p className="ws-notice" role="alert">{error}</p>}
         {info && <p className="ws-notice is-info" role="status">{info}</p>}
       </div>
+
+      <Section id="activity" title="Your activity" note="What you have done and used on this device. The list stays in this browser and is not sent to us.">
+        <ActivityPanel email={config.user.email} activity={activity} />
+      </Section>
 
       {account && plan && (
         <>

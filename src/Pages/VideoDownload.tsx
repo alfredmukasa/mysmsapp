@@ -15,6 +15,7 @@ import { Link } from 'react-router-dom';
 import { withNext } from '../workspace/account';
 import { ApiProblem, cancelJob, getConfig, needsAccount, postWhenFree, problem, temporary, transcribe, uploadFile, useConfig, type Progress } from '../api/client';
 import { saveFinished } from '../api/saving';
+import { noteDone } from '../workspace/activity';
 import { clock as fmt } from '../workspace/clock';
 import { WorkCard, type Work } from '../workspace/WorkCard';
 import { saveSession, loadSession, clearSession, saveLocal, loadLocal, clearLocal, onSessionReset } from '../workspace/session';
@@ -293,6 +294,7 @@ const VideoDownload = () => {
       const name = `${info.title.replace(/[^\w\s.-]/g, '').trim() || 'video'}.${ext}`;
       saveBlob(blob, name);
       void saveFinished([{ name, blob }]);
+      void noteDone('video', quality === 'audio' ? 'Audio saved' : 'Video saved', name, [{ blob }]);
       setSavedSize(blob.size);
       setSaving({ ...base, state: 'done', step: 'save', label: 'Saved', note: prettyBytes(blob.size), pct: 100 });
     } catch (e) {
@@ -355,7 +357,9 @@ const VideoDownload = () => {
         return parts.get(seg.part)?.[nth] ?? { ...seg, fresh: nth + 1 };
       });
       setTranscript({ title, source, segments, text: result.text });
-      void saveFinished([mdFile({ title, source, segments, text: result.text })]);
+      const written = mdFile({ title, source, segments, text: result.text });
+      void saveFinished([written]);
+      void noteDone('video', 'Transcript', title || written.name, [written]);
       setWork({ state: 'done', step: 'transcribe', label: 'Transcript ready', note: `Finished in ${fmt((Date.now() - startedAt) / 1000)}`, pct: 100, startedAt });
     } catch (e) {
       if (mine.abort.signal.aborted) return;

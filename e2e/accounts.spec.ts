@@ -249,6 +249,69 @@ test.describe('storage', () => {
   });
 });
 
+test('the account page shows what was done here, to that person only', async ({ page }) => {
+  await page.goto('/tools/web'); // signed out: nothing is noted
+  await page.getByLabel('Web address').fill('example.com/before');
+  await page.getByRole('link', { name: 'Download PNG' }).click();
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('mysms.activity.')))).toEqual([]);
+
+  const first = newEmail();
+  await signIn(page, { email: first });
+  await page.goto('/account');
+  const mine = page.locator('#activity');
+  await expect(mine).toContainText('Nothing yet');
+  await page.goto('/');
+  const png = await page.evaluate(() => { const c = Object.assign(document.createElement('canvas'), { width: 40, height: 30 }); c.getContext('2d')!.fillRect(0, 0, 40, 30); return c.toDataURL('image/png').split(',')[1]; });
+  await page.locator('main input[type=file]').first().setInputFiles({ name: 'square.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+  await page.locator('.ws-go').first().click();
+  await expect(page.locator('.ws-file .ws-mark')).toHaveAttribute('data-status', 'done');
+  await page.goto('/tools/web');
+  for (const n of [1, 2]) {
+    await page.getByLabel('Web address').fill(`example.com/${n}`);
+    await expect(page.locator('.qr-sum')).toContainText(`example.com/${n}`);
+    await page.getByRole('link', { name: 'Download PNG' }).click();
+  }
+  await page.goto('/account');
+  await expect(mine.locator('.ac-did li')).toHaveText([/^3\s*jobs done$/, /^3\s*files made$/, /made in total$/]);
+  await expect(mine.locator('.ac-bars li')).toHaveText([/QR code\s*2 times/, /Convert\s*1 time/]);
+  await expect(mine.locator('.ac-last li').last()).toContainText('square.png');
+  await expect(mine.locator('.ac-last li').last()).toContainText('Converted to JPG');
+  // Messages count too, by what was done and never by what they say.
+  await page.addInitScript(() => { Object.defineProperty(navigator, 'share', { value: async () => {} }); });
+  await page.goto('/messages');
+  const card = page.locator('.msg-card').first();
+  await card.getByRole('button', { name: 'Copy' }).click();
+  await card.getByRole('button', { name: 'Share' }).click();
+  await card.locator('.msg-text').click();
+  const picture = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save image' }).click();
+  await picture;
+  await page.locator('.mp-foot-actions').getByRole('button', { name: 'Share' }).click();
+  await expect(page.locator('.mp-linkbar-input')).toHaveValue(/^http/);
+  await page.goto('/account');
+  await expect(mine.locator('.ac-last small').filter({ hasText: /Share link made|Picture saved|Shared|Copied/ })).toHaveText([/^Share link made/, /^Picture saved/, /^Shared/, /^Copied/]);
+  expect(await page.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith('mysms.activity.')).join())).not.toContain('example.com');
+  // Kept apart from the next person on this computer, without their address in the storage.
+  expect(await page.evaluate(() => JSON.stringify(Object.entries(localStorage)))).not.toContain(first);
+  await page.context().clearCookies();
+  await signIn(page, { email: newEmail() });
+  await page.goto('/account');
+  await expect(mine).toContainText('Nothing yet');
+  await page.context().clearCookies();
+  await signIn(page, { email: first, plan: false }); // still has the plan from before
+  // A damaged list never breaks the page. Its owner can clear it.
+  await page.evaluate(() => {
+    const [key, saved] = Object.entries(localStorage).find(([k]) => k.startsWith('mysms.activity.'))!;
+    const list = JSON.parse(saved);
+    localStorage.setItem(key, JSON.stringify({ ...list, bytes: null, last: [...list.last, null, 7, { at: 9e99, tool: 'x', what: 'x', name: 'impossible date' }] }));
+  });
+  await page.goto('/account');
+  await expect(mine.locator('.ac-last li')).toHaveCount(6);
+  await mine.getByRole('button', { name: 'Clear this list' }).click();
+  await mine.getByRole('button', { name: 'Yes, clear it' }).click();
+  await expect(mine).toContainText('Nothing yet');
+});
+
 for (const path of ['/signin', '/signup', '/forgot-password', '/account']) {
   test(`${path} fits the screen`, async ({ page }) => {
     if (path === '/account') await signIn(page);

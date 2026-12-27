@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { saveFinished } from '../api/saving';
+import { noteDone } from '../workspace/activity';
 import JSZip from 'jszip';
+import { Link } from 'react-router-dom';
 import {
   Archive,
   Check,
@@ -12,7 +14,6 @@ import {
   FileUp,
   HardDrive,
   Link as LinkIcon,
-  Loader2,
   Plus,
   RefreshCw,
   Trash2,
@@ -22,8 +23,6 @@ import {
   detectKind,
   imageSize,
   pdfPageCount,
-  pdfThumbs,
-  docxPreview,
   actions,
   type FileKind,
   type ToolOptions,
@@ -40,6 +39,11 @@ import {
   type Target,
 } from '../workspace/services';
 import { FileIcon, ServiceIcon, StatusMark, type MarkStatus } from '../workspace/fileVisuals';
+import { takeOver } from '../workspace/handoff';
+import { Preview } from '../workspace/Preview';
+import { MoreTools } from '../workspace/tools/Hero';
+import { useDrop } from '../workspace/useDrop';
+import { usePageTitle } from '../workspace/usePageTitle';
 import { saveSession, loadSession, clearSession, onSessionReset } from '../workspace/session';
 
 /** Why some files were not added. Keys get their own words: people should know not to pass them around. */
@@ -69,12 +73,6 @@ type Item = {
   dims?: { width: number; height: number };
 };
 
-type Preview =
-  | { kind: 'image'; src: string }
-  | { kind: 'pdf'; thumbs: string[]; pages: number }
-  | { kind: 'docx'; text: string }
-  | { kind: 'none' };
-
 let counter = 0;
 const newId = () => `f${Date.now().toString(36)}${(counter += 1)}`;
 
@@ -96,6 +94,9 @@ const revealAfterRing = { ...reveal, animate: { ...reveal.animate, transition: {
 
 /* What a tool that keeps the file type is doing; everything else is “Converting to …”. */
 const DOING: Record<string, string> = { compress: 'Compressing…', split: 'Splitting…', resize: 'Resizing…', rotate: 'Rotating…', txt: 'Reading the text…' };
+
+/** For the list on the account page. */
+const doneAs = ({ id, label }: { id: string; label: string }) => (({ compress: 'Compressed', split: 'Split', resize: 'Resized', rotate: 'Rotated', txt: 'Text taken out' } as Record<string, string>)[id] ?? `Converted to ${label}`);
 
 const QUICK: { label: string; target: Target }[] = [
   { label: 'PDF to Word', target: 'word' },
@@ -121,6 +122,7 @@ const SHOWCASE: { srcId: string; src: string; target: Target }[] = [
 /* ---------- page ---------- */
 
 const HomePage = () => {
+  usePageTitle('', 'Convert pictures, PDFs and Word files on your own device, and find tools for every kind of file.');
   const inputRef = useRef<HTMLInputElement>(null);
   const itemsRef = useRef<Item[]>([]);
   const [items, setItems] = useState<Item[]>(() =>
@@ -132,14 +134,12 @@ const HomePage = () => {
   const [targetMenu, setTargetMenu] = useState(false);
   const [sourceMenu, setSourceMenu] = useState(false);
   const [showDrop, setShowDrop] = useState(false);
-  const [dragging, setDragging] = useState(false);
   const [urlOpen, setUrlOpen] = useState(false);
   const [url, setUrl] = useState('');
   const [urlBusy, setUrlBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [batchRunning, setBatchRunning] = useState(false);
   const [zipping, setZipping] = useState(false);
-  const [preview, setPreview] = useState<Preview>({ kind: 'none' });
   const [copied, setCopied] = useState(false);
   const [group, setGroup] = useState<{ key: string; running: boolean; progress: number; result?: ToolResult; error?: string } | null>(null);
   const [rotating, setRotating] = useState(true);
@@ -164,7 +164,6 @@ const HomePage = () => {
     itemsRef.current.forEach((i) => i.result?.outputs.forEach((o) => { try { URL.revokeObjectURL(o.url); } catch { /* */ } }));
     setItems([]);
     setSelectedId('');
-    setPreview({ kind: 'none' });
     setNotice('');
   }), []);
 
@@ -212,46 +211,13 @@ const HomePage = () => {
     [target, patch],
   );
 
+  // Files brought along from the tools.
+  useEffect(() => { const brought = takeOver('convert'); if (brought) addFiles(brought); }, [addFiles]);
+
   const openPicker = () => inputRef.current?.click();
 
   /* whole-page drop: no permanent drop box needed */
-  useEffect(() => {
-    let depth = 0;
-    const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files');
-    const enter = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      depth += 1;
-      setDragging(true);
-    };
-    const leave = () => {
-      depth = Math.max(0, depth - 1);
-      if (!depth) setDragging(false);
-    };
-    const over = (e: DragEvent) => hasFiles(e) && e.preventDefault();
-    const drop = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      e.preventDefault();
-      depth = 0;
-      setDragging(false);
-      if (e.dataTransfer?.files.length) addFiles(e.dataTransfer.files);
-    };
-    const paste = (e: ClipboardEvent) => {
-      const files = Array.from(e.clipboardData?.files ?? []);
-      if (files.length) addFiles(files);
-    };
-    window.addEventListener('dragenter', enter);
-    window.addEventListener('dragleave', leave);
-    window.addEventListener('dragover', over);
-    window.addEventListener('drop', drop);
-    window.addEventListener('paste', paste);
-    return () => {
-      window.removeEventListener('dragenter', enter);
-      window.removeEventListener('dragleave', leave);
-      window.removeEventListener('dragover', over);
-      window.removeEventListener('drop', drop);
-      window.removeEventListener('paste', paste);
-    };
-  }, [addFiles]);
+  const dragging = useDrop(addFiles);
 
   /* close menus on outside click */
   useEffect(() => {
@@ -298,46 +264,6 @@ const HomePage = () => {
     }
   };
 
-  /* ----- previews for the selected file ----- */
-
-  useEffect(() => {
-    const file = selected?.file;
-    if (!file || !selected) {
-      setPreview({ kind: 'none' });
-      return;
-    }
-    let cancelled = false;
-    let objectUrl = '';
-    if (selected.kind === 'image' && !/\.(heic|heif|tiff?)$/i.test(file.name)) {
-      objectUrl = URL.createObjectURL(file);
-      setPreview({ kind: 'image', src: objectUrl });
-    } else if (selected.kind === 'pdf') {
-      const thumbs: string[] = [];
-      setPreview({ kind: 'pdf', thumbs: [], pages: selected.pages ?? 0 });
-      pdfThumbs(file, 12, (src) => {
-        thumbs.push(src);
-        if (!cancelled) setPreview((p) => (p.kind === 'pdf' ? { ...p, thumbs: [...thumbs] } : p));
-      }, () => cancelled).catch(() => {});
-    } else if (selected.kind === 'docx') {
-      setPreview({ kind: 'none' });
-      docxPreview(file)
-        .then((text) => !cancelled && setPreview({ kind: 'docx', text }))
-        .catch(() => {});
-    } else {
-      setPreview({ kind: 'none' });
-    }
-    return () => {
-      cancelled = true;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected?.id]);
-
-  // page count arrives after the preview starts
-  useEffect(() => {
-    if (selected?.pages) setPreview((p) => (p.kind === 'pdf' ? { ...p, pages: selected.pages! } : p));
-  }, [selected?.pages]);
-
   /* ----- running ----- */
 
   const revoke = (outputs?: ToolOutput[]) => outputs?.forEach((o) => URL.revokeObjectURL(o.url));
@@ -376,6 +302,7 @@ const HomePage = () => {
         } else {
           patch(id, { status: 'done', progress: 100, result });
           void saveFinished(result.outputs);
+          void noteDone('convert', doneAs(serviceFor(item.kind, item.serviceId)), item.file.name, result.outputs);
         }
       } catch (e) {
         await settle();
@@ -457,6 +384,7 @@ const HomePage = () => {
       const result = await action.run(groupSpec.files, { options: optionsFor({ id: '', label: '', actionId: '' }) });
       setGroup({ key: groupSpec.key, running: false, progress: 100, result });
       void saveFinished(result.outputs);
+      void noteDone('convert', groupSpec.label, result.outputs[0]?.name ?? groupSpec.label, result.outputs);
     } catch (e) {
       setGroup({ key: groupSpec.key, running: false, progress: 0, error: e instanceof Error ? e.message : 'Failed.' });
     } finally {
@@ -639,6 +567,7 @@ const HomePage = () => {
               </button>
             ))}
           </div>
+          <Link className="ws-all" to="/tools">See all tools</Link>
         </motion.section>
       )}
 
@@ -755,6 +684,7 @@ const HomePage = () => {
                                 </a>
                               ))}
                               {outputs.length > 4 && <span className="ws-more">+{outputs.length - 4} more in ZIP</span>}
+                              {item.result?.notes?.map((n) => <p key={n} className="tl-note">{n}</p>)}
                             </motion.div>
                           )}
                         </AnimatePresence>
@@ -802,6 +732,7 @@ const HomePage = () => {
                 {batchRunning ? 'Converting…' : 'Convert'}
               </button>
             </div>
+            {selected && <MoreTools files={items.map((i) => i.file)} first={selected.file} />}
           </section>
           </MotionConfig>
 
@@ -809,40 +740,7 @@ const HomePage = () => {
           <aside className="ws-side">
             {selected && (
               <>
-                <div className="ws-panel">
-                  <div className="ws-panel-head">
-                    <span>Preview</span>
-                    {preview.kind === 'pdf' && preview.pages > 0 && <em>{preview.pages} page{preview.pages === 1 ? '' : 's'}</em>}
-                    {selected.dims && preview.kind === 'image' && <em>{selected.dims.width}×{selected.dims.height}</em>}
-                  </div>
-                  <div className="ws-preview" key={selected.id}>
-                    {preview.kind === 'image' && <img src={preview.src} alt={selected.file.name} onError={() => setPreview({ kind: 'none' })} />}
-                    {preview.kind === 'pdf' && (
-                      preview.thumbs.length ? (
-                        <>
-                          <img src={preview.thumbs[0]} alt="Page 1" />
-                          {preview.thumbs.length > 1 && (
-                            <div className="ws-pages" role="group" aria-label="More pages" tabIndex={0}>
-                              {preview.thumbs.slice(1).map((src, i) => (
-                                <figure key={src.slice(-24) + i}><img src={src} alt={`Page ${i + 2}`} /><figcaption>{i + 2}</figcaption></figure>
-                              ))}
-                              {preview.pages > 12 && <span className="ws-more">+{preview.pages - 12} more</span>}
-                            </div>
-                          )}
-                        </>
-                      ) : (
-                        <div className="ws-empty"><Loader2 size={20} className="tw-spin" /></div>
-                      )
-                    )}
-                    {preview.kind === 'docx' && <pre>{preview.text || 'No text.'}</pre>}
-                    {preview.kind === 'none' && (
-                      <div className="ws-empty">
-                        <FileIcon name={selected.file.name} size={40} />
-                        <span>{selected.file.name.split('.').pop()?.toUpperCase()} · {formatSize(selected.file.size)}</span>
-                      </div>
-                    )}
-                  </div>
-                </div>
+                <Preview key={selected.id} file={selected.file} about={`${selected.file.name.split('.').pop()?.toUpperCase()} · ${formatSize(selected.file.size)}`} />
 
                 {Controls && (
                   <div className="ws-panel">

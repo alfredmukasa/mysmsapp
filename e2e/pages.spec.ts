@@ -3,6 +3,7 @@ import { expect, test } from './helpers';
 
 const PAGES: Array<[string, RegExp]> = [
   ['/', /./], ['/messages', /^Messages$/], ['/messages/generate', /^Messages$/], ['/video-downloader', /^Video Studio$/], ['/about', /./],
+  ['/tools', /^All tools$/], ['/tools/pictures', /^Picture tools$/], ['/tools/merge-pdf', /^Merge PDF$/], ['/tools/crop-picture', /^Crop picture$/], ['/tools/web', /^QR code$/], ['/tools/qr-code', /^QR code$/],
 ];
 
 for (const [path, heading] of PAGES) {

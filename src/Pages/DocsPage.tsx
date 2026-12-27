@@ -15,9 +15,29 @@ const DocsPage = () => (
 
         <h2>Convert</h2>
         <p>
-          Drop in a file and pick what to turn it into. Images and PDFs are converted on your
-          own device. Word, Excel and PowerPoint files, and anything that needs the server,
-          are converted in the cloud. You can also pull text out of a PDF or a picture.
+          Drop in a file and pick what to turn it into. Pictures, PDFs and newer Word files (.docx)
+          are converted on your own device. Excel, PowerPoint and older Word files are converted
+          on our server. You can also pull text out of a PDF or a picture.
+        </p>
+
+        <h2>Tools</h2>
+        <p>
+          Each job also has a page of its own on the <Link to="/tools">tools</Link> page, with more choices.
+          They are free, need no account, and do the work on your device.
+        </p>
+        <ul>
+          <li><Link to="/tools/pdf">PDF tools</Link>: join, split, move or remove pages, make smaller, turn, number, stamp and read the words.</li>
+          <li><Link to="/tools/word">Word tools</Link>: Word to PDF and PDF to Word. Choose “Exact copy” on Word to PDF to use our server instead, which counts as a server conversion.</li>
+          <li><Link to="/tools/pictures">Picture tools</Link>: resize, crop, make smaller, change the format, turn, put into a PDF and read the words.</li>
+          <li><Link to="/tools/qr-code">QR code</Link>: for a link, text, Wi-Fi, email, phone number or contact card. The codes never expire.</li>
+        </ul>
+        <p>
+          Reading words from a scan or picture works best in English. Always check names and numbers. A PDF
+          with a password has to be unlocked first.
+        </p>
+        <p>
+          While you are signed in, your <Link to="/account">account page</Link> lists what you have done
+          on this device. The list stays in your browser, and you can clear it.
         </p>
 
         <h2>Video</h2>
@@ -60,6 +80,9 @@ const DocsPage = () => (
           Sign in with email, Google or Apple. Uploaded files are kept only as
           long as a job needs them and are then removed, apart from finished files you choose to save. For questions, start on the{' '}
           <Link to="/about">about</Link> page.
+        </p>
+        <p>
+          Our tools are built with <a href="/open-source.txt">open-source software</a>.
         </p>
       </div>
     </div>

@@ -15,6 +15,15 @@ files also need LibreOffice, and photo formats ImageMagick. Only the website: `n
 To run the whole Cloudflare version on your machine, or to deploy it, follow
 [docs/CLOUDFLARE.md](docs/CLOUDFLARE.md).
 
+## Tools
+
+`/tools` lists every tool, and each has a page of its own. `src/workspace/tools/catalog.ts` is the list; the work is
+done by `src/workspace/pdf/`, `images.ts`, `ocr.ts` and `qr.ts`, all in the browser. Only "Exact copy" on Word to PDF
+uses the server. New libraries go in `public/open-source.txt`.
+
+The account page shows what someone did while signed in. `src/workspace/activity.ts` keeps that list in the browser, apart
+for each account; it is not sent to the server.
+
 ## Tests
 
 | Command | Covers |

@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Check, Copy, Download, Link2, Loader2, Share2, Trash2, Upload, X } from 'lucide-react';
 import { MessageBubble } from './MessageBubble';
 import { canShareLink, createShare } from '../api/client';
+import { noteDone } from '../workspace/activity';
 import { composeCard } from './shareCard';
 import {
   type Cat, type Personal, type TextSize,
@@ -110,6 +111,7 @@ export const PreviewModal = ({
       form.set('card', blob, 'card.jpg');
       const { url } = await createShare(form);
       setLink(url);
+      void noteDone('messages', 'Share link made', 'A message card');
       await copyLink(url, true); // best-effort auto-copy; the link also shows in the sheet
     } catch {
       onToast('Could not create a link. Try Copy for the text.');
@@ -128,6 +130,7 @@ export const PreviewModal = ({
       a.href = url; a.download = 'my-sms-message.jpg';
       document.body.appendChild(a); a.click(); a.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+      void noteDone('messages', 'Picture saved', 'my-sms-message.jpg', [{ blob }]);
       onToast('Image saved.');
     } catch {
       onToast('Could not create the image.');

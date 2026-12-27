@@ -33,6 +33,27 @@
 .ac-cost { color: var(--muted); font-size: 14.5px; white-space: nowrap; }
 .ac-cost strong { margin-right: 2px; color: var(--ink); font-size: 1.9rem; font-weight: 600; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
 
+.ac-did { display: flex; flex-wrap: wrap; gap: 14px 44px; }
+.ac-did strong { display: block; font-size: 2.3rem; font-weight: 600; line-height: 1.15; letter-spacing: -.04em; }
+.ac-did span { color: var(--muted); font-size: 14.5px; }
+.ac-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 44px; }
+.ac-two .ac-sub { margin: 0 0 12px !important; }
+.ac-bars { display: grid; gap: 15px; }
+.ac-bars li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px 12px; font-size: 14.5px; }
+.ac-bars a { color: var(--ink); text-decoration: none; }
+.ac-bars a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.ac-bars b { color: var(--muted); font-size: 13.5px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.ac-bars i { grid-column: 1 / -1; display: block; width: var(--part); height: 8px; border-radius: 0 4px 4px 0; background: rgb(var(--accent)); }
+.ac-last li { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 0; }
+.ac-last li + li { border-top: 1px solid var(--line); }
+.ac-last svg { flex: none; color: var(--muted); }
+.ac-last span { flex: 1; min-width: 0; }
+.ac-last b { display: block; overflow: hidden; font-size: 14.5px; text-overflow: ellipsis; white-space: nowrap; }
+.ac-last em { flex: none; color: var(--muted); font-size: 13.5px; font-style: normal; font-variant-numeric: tabular-nums; }
+.ac-empty { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.ac-empty p { flex: 1 0 100%; color: var(--muted); font-size: 14.5px; }
+.ac-empty a { text-decoration: none; }
+
 .ac-used { color: var(--muted); font-size: 15px; font-variant-numeric: tabular-nums; }
 .ac-used strong { color: var(--ink); font-size: 2.3rem; font-weight: 600; letter-spacing: -.04em; }
 .ac-used span { float: right; margin-top: 1.35em; }
@@ -113,7 +134,10 @@
 .ac :is(button, input[type=radio]):focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 
 @media (max-width: 1180px) { .ac-section { grid-template-columns: minmax(0, 1fr); padding: 30px 0; } }
+@media (max-width: 860px) { .ac-two { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 600px) {
+  .ac-did { justify-content: space-between; gap: 14px 20px; }
+  .ac-did strong { font-size: 1.8rem; }
   .ac { padding-top: 20px; }
   .ac-face { width: 60px; height: 60px; font-size: 21px; }
   .ac-who { flex-basis: 180px; }

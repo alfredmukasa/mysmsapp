@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import { VIDEO, expect, fixture, signIn, test } from './helpers';
+import { makePdf, openPdf } from './made';
 
 // One container does all the work here, so a job may first wait for the recordings of other tests.
 test.describe.configure({ timeout: 420_000 });
@@ -31,6 +32,12 @@ test('a link can be read, played, downloaded and transcribed', async ({ page }) 
   await page.getByRole('button', { name: 'Transcribe', exact: true }).click();
   await expect(page.locator('.vt-prog[data-state=running]')).toBeVisible(); // beside the finished download
   await expect(page.getByRole('region', { name: 'Transcript' })).toContainText(/quick brown fox jumps over the lazy dog/i, DONE);
+
+  await page.goto('/account');
+  const done = page.locator('#activity .ac-last li');
+  await expect(done).toHaveCount(2);
+  await expect(done.nth(0)).toContainText('Transcript');
+  await expect(done.nth(1)).toContainText(/speech\.mp4\s*Video saved/);
 });
 });
 
@@ -105,6 +112,39 @@ test('a spreadsheet is converted to PDF by the server', async ({ page }) => {
   const saved = await saving;
   expect(saved.suggestedFilename()).toBe('sheet.pdf');
   expect(fs.readFileSync(await saved.path()).subarray(0, 5).toString()).toBe('%PDF-');
+});
+
+test.describe('Word to PDF, exact copy', () => {
+  test.use({ allow: [[/status of 401/], { scope: 'test' }] });
+  test('asks a visitor to sign in, then the server makes the PDF and it goes where the person chose', async ({ page }) => {
+    const convert = async () => {
+      await page.goto('/tools/word-to-pdf');
+      await page.locator('main input[type=file]').first().setInputFiles(fixture('office.docx'));
+      await page.getByRole('radio', { name: 'Exact copy' }).check();
+      await page.getByRole('button', { name: 'Convert to PDF' }).click();
+    };
+    await convert();
+    await expect(page.locator('main').getByRole('alert')).toContainText(/sign in/i);
+    await signIn(page);
+    await convert();
+    const link = page.locator('.tl-done a[download="office.pdf"]');
+    await expect(link).toBeVisible(DONE);
+    const waiting = page.waitForEvent('download');
+    await link.click();
+    const pages = await openPdf(fs.readFileSync(await (await waiting).path()));
+    expect(pages[0].text.length).toBeGreaterThan(5);
+
+    await page.goto('/account');
+    await page.getByRole('radio', { name: 'Cloud' }).check();
+    await expect(page.getByRole('radio', { name: 'Cloud' })).toBeChecked();
+    await page.goto('/tools/rotate-pdf');
+    await expect(page.locator('.tl-safe')).toContainText('saved to Cloud, as you chose');
+    await page.locator('main input[type=file]').first().setInputFiles(await makePdf('plan.pdf', ['Keep me']));
+    await page.getByRole('button', { name: 'Rotate', exact: true }).click();
+    await expect(page.getByText('Saved to Cloud')).toBeVisible();
+    await page.goto('/account');
+    await expect(page.getByText('No files stored right now')).toHaveCount(0);
+  });
 });
 
 test.describe('problems', () => {
