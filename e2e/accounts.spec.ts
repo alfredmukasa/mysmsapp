@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import { PASSWORD, connection, emailForm, expect, mailedLink, newEmail, signIn, test } from './helpers';
+import { asPhoto, photo } from './made';
 
 const session = (page: import('@playwright/test').Page) => page.getByRole('navigation', { name: 'Site navigation and account' }).getByRole('link', { name: /^(Sign in|Account)$/ });
 const button = (page: import('@playwright/test').Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
@@ -206,6 +207,7 @@ test.describe('storage', () => {
     await page.goto('/');
     const png = await page.evaluate(() => { const c = Object.assign(document.createElement('canvas'), { width: 40, height: 30 }); c.getContext('2d')!.fillRect(0, 0, 40, 30); return c.toDataURL('image/png').split(',')[1]; });
     await page.locator('input[type=file]').first().setInputFiles({ name, mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+    await page.locator('.ws-pick select').selectOption('jpg');
     await page.locator('.ws-go').first().click();
     await expect(page.locator('.ws-file .ws-mark')).toHaveAttribute('data-status', 'done');
   };
@@ -250,7 +252,7 @@ test.describe('storage', () => {
 });
 
 test('the account page shows what was done here, to that person only', async ({ page }) => {
-  await page.goto('/tools/web'); // signed out: nothing is noted
+  await page.goto('/qr-code'); // signed out: nothing is noted
   await page.getByLabel('Web address').fill('example.com/before');
   await page.getByRole('link', { name: 'Download PNG' }).click();
   expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('mysms.activity.')))).toEqual([]);
@@ -263,9 +265,10 @@ test('the account page shows what was done here, to that person only', async ({ 
   await page.goto('/');
   const png = await page.evaluate(() => { const c = Object.assign(document.createElement('canvas'), { width: 40, height: 30 }); c.getContext('2d')!.fillRect(0, 0, 40, 30); return c.toDataURL('image/png').split(',')[1]; });
   await page.locator('main input[type=file]').first().setInputFiles({ name: 'square.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+  await page.locator('.ws-pick select').selectOption('jpg');
   await page.locator('.ws-go').first().click();
   await expect(page.locator('.ws-file .ws-mark')).toHaveAttribute('data-status', 'done');
-  await page.goto('/tools/web');
+  await page.goto('/qr-code');
   for (const n of [1, 2]) {
     await page.getByLabel('Web address').fill(`example.com/${n}`);
     await expect(page.locator('.qr-sum')).toContainText(`example.com/${n}`);
@@ -333,4 +336,20 @@ test('pricing leads to an account, and then to the plan', async ({ page }) => {
   await expect(session(page)).toHaveText('Account');
   await expect(page.getByRole('link', { name: 'Sign up' })).toHaveCount(0);
   await expect(plan.getByRole('button', { name: 'Get the monthly plan' })).toBeVisible();
+});
+
+test('passport photos and scans show up on the account page', async ({ page }) => {
+  await signIn(page, { plan: false });
+  await page.goto('/scan');
+  await page.locator('main input[type=file]').first().setInputFiles(asPhoto('letter.jpg', await photo(page, 300, 400)));
+  await page.getByRole('button', { name: 'Scan 1 page' }).click();
+  await expect(page.locator('.ph-made .ws-result')).toBeVisible();
+  await page.goto('/passport-photo');
+  await page.getByRole('combobox', { name: 'Country' }).selectOption('France');
+  const rules = page.waitForEvent('download');
+  await page.getByRole('link', { name: /^Download the rules/ }).click(); // only what someone takes is written down
+  await rules;
+  await page.goto('/account');
+  await expect(page.locator('#activity .ac-bars li')).toHaveText([/(Passport photo|Scan a document)\s*1 time/, /(Passport photo|Scan a document)\s*1 time/]);
+  await expect(page.locator('#activity .ac-last li')).toHaveText([/France Passport or ID card.*Photo rules/, /letter-scan\.pdf.*Scanned 1 page/]);
 });

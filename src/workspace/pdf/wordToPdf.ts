@@ -401,7 +401,7 @@ export async function wordToPdf(file: File, onProgress?: (pct: number) => void):
     const first = await layOut();
     const { faces, strange, letters: total } = first;
     let { wrapper } = first;
-    if (strange > 20 && strange > total * 0.03) throw new Error('This document uses an alphabet our on-device converter can’t write yet, such as Arabic, Chinese or Hindi. Choose “Exact copy” on the Word to PDF page instead.');
+    if (strange > 20 && strange > total * 0.03) throw new Error('This document uses an alphabet our on-device converter can’t write yet, such as Arabic, Chinese or Hindi. Save it as .doc or .odt and add that file instead: our server converts those.');
     await shelf.show(faces);
     // The reader measures tab stops half a second after it draws, so draw once more now the letters have their real width.
     const tabs = Boolean(wrapper.querySelector('.docx-tab-stop'));

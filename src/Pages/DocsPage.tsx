@@ -17,20 +17,42 @@ const DocsPage = () => (
         <p>
           Drop in a file and pick what to turn it into. Pictures, PDFs and newer Word files (.docx)
           are converted on your own device. Excel, PowerPoint and older Word files are converted
-          on our server. You can also pull text out of a PDF or a picture.
+          on our server. You can also join, split or shrink PDFs, and pull text out of a PDF or a picture.
+        </p>
+        <p>
+          Add several files together and give each one its own job: the list next to a file shows only what
+          suits it. The main button starts every file that is ready, a few at a time. Finished files, and
+          files you have not set up yet, stay as they are. The round button on a file starts only that one.
         </p>
 
-        <h2>Tools</h2>
+        <h2>Pictures</h2>
         <p>
-          Each job also has a page of its own on the <Link to="/tools">tools</Link> page, with more choices.
-          They are free, need no account, and do the work on your device.
+          Add a picture on <Link to="/">Convert</Link> and open the list next to its name. Besides changing the format,
+          you can make it smaller, put it into a PDF or read its words. Resize, Crop and Rotate open the picture so
+          you can see each change, and you can use all three before you save. With several pictures, one button gives
+          them all the same settings.
         </p>
-        <ul>
-          <li><Link to="/tools/pdf">PDF tools</Link>: join, split, move or remove pages, make smaller, turn, number, stamp and read the words.</li>
-          <li><Link to="/tools/word">Word tools</Link>: Word to PDF and PDF to Word. Choose “Exact copy” on Word to PDF to use our server instead, which counts as a server conversion.</li>
-          <li><Link to="/tools/pictures">Picture tools</Link>: resize, crop, make smaller, change the format, turn, put into a PDF and read the words.</li>
-          <li><Link to="/tools/qr-code">QR code</Link>: for a link, text, Wi-Fi, email, phone number or contact card. The codes never expire.</li>
-        </ul>
+
+        <h2>Passport and visa photos</h2>
+        <p>
+          On <Link to="/passport-photo">Passport photo</Link>, choose the country and add a photo. The face is found by
+          itself, on your device, and the photo is cut to the size that country asks for. Adjust lets you correct the cut.
+          You can also get a sheet to print with several photos on it. The face and the background are never changed, because many countries refuse edited photos. Some
+          countries accept only a photographer’s photo. For those you get a page of rules to take along. Rules change, so
+          always look at the official page, which is linked under each country.
+        </p>
+
+        <h2>Scanning a document</h2>
+        <p>
+          Take a photo of each page and add them on <Link to="/scan">Scan a document</Link>. Every page is found, pulled straight
+          and cleaned up. If a dot is not on its corner, drag it there. You get one PDF, or a JPG for each page.
+        </p>
+
+        <h2>QR codes</h2>
+        <p>
+          <Link to="/qr-code">QR code</Link> makes a code for a link, text, Wi-Fi, email, phone number or contact card.
+          The codes never expire, and what you type stays on your device.
+        </p>
         <p>
           Reading words from a scan or picture works best in English. Always check names and numbers. A PDF
           with a password has to be unlocked first.

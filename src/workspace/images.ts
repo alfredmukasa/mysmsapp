@@ -1,6 +1,7 @@
 /** Opening, resizing, cropping and saving pictures on the person's own device. */
 
-export type Fit = 'max' | 'crop' | 'scale';
+/** Inside the size, trimmed to it, with edges added around it, or stretched. */
+export type Fit = 'max' | 'crop' | 'pad' | 'scale';
 export type Box = { x: number; y: number; width: number; height: number };
 export type PictureType = 'image/png' | 'image/jpeg' | 'image/webp';
 
@@ -91,62 +92,106 @@ export async function imageSize(file: File): Promise<{ width: number; height: nu
 
 /* ---- changing ---- */
 
-/** What the picture becomes when it is fitted to a size. `crop` is the part of the original that is kept. */
-export function plan(sw: number, sh: number, { width, height, fit = 'max' }: { width?: number; height?: number; fit?: Fit }): { width: number; height: number; crop: Box } {
+type Shaped = { width: number; height: number; /** The part of the original that is kept. */ crop: Box; /** Where it goes, when edges are added around it. */ into?: Box };
+/** What the picture becomes when it is fitted to a size. */
+export function plan(sw: number, sh: number, { width, height, fit = 'max', grow = true }: { width?: number; height?: number; fit?: Fit; /** False: never larger than it is. */ grow?: boolean }): Shaped {
   const whole = { x: 0, y: 0, width: sw, height: sh };
+  const px = (n: number) => Math.max(1, Math.round(n));
+  const top = grow ? Infinity : 1;
   if (width && height) {
-    if (fit === 'scale') return { width, height, crop: whole };
+    if (fit === 'scale') return { width: grow ? width : Math.min(width, sw), height: grow ? height : Math.min(height, sh), crop: whole };
     if (fit === 'crop') {
       const r = Math.min(sw / width, sh / height);
       const cw = width * r; const ch = height * r;
-      return { width, height, crop: { x: (sw - cw) / 2, y: (sh - ch) / 2, width: cw, height: ch } };
+      const crop = { x: (sw - cw) / 2, y: (sh - ch) / 2, width: cw, height: ch };
+      return !grow && r < 1 ? { width: px(cw), height: px(ch), crop } : { width, height, crop };
     }
-    const r = Math.min(width / sw, height / sh);
-    return { width: Math.max(1, Math.round(sw * r)), height: Math.max(1, Math.round(sh * r)), crop: whole };
+    const r = Math.min(width / sw, height / sh, top);
+    const [w, h] = [px(sw * r), px(sh * r)];
+    return fit === 'pad' ? { width, height, crop: whole, into: { x: Math.round((width - w) / 2), y: Math.round((height - h) / 2), width: w, height: h } } : { width: w, height: h, crop: whole };
   }
-  const r = width ? width / sw : height ? height / sh : 1;
-  return { width: Math.max(1, Math.round(width || sw * r)), height: Math.max(1, Math.round(height || sh * r)), crop: whole };
+  const r = Math.min(width ? width / sw : height ? height / sh : 1, top);
+  return { width: px(sw * r), height: px(sh * r), crop: whole };
+}
+
+/** Which way up a picture is: turned clockwise by quarters, then mirrored, then straightened by a few degrees. */
+export type Pose = { turn?: number; mirror?: boolean; tilt?: number };
+type Picture = ImageBitmap | HTMLCanvasElement;
+export function posed(source: Picture, { turn = 0, mirror = false, tilt = 0 }: Pose): HTMLCanvasElement {
+  const flat = turn % 180 === 0;
+  const { canvas, g } = newCanvas(flat ? source.width : source.height, flat ? source.height : source.width);
+  const { width: w, height: h } = canvas;
+  g.translate(w / 2, h / 2);
+  if (tilt) {
+    // Drawn a little larger, so that no empty corners show.
+    const a = (Math.abs(tilt) * Math.PI) / 180;
+    const zoom = Math.cos(a) + Math.sin(a) * Math.max(w / h, h / w);
+    g.scale(zoom, zoom);
+    g.rotate((tilt * Math.PI) / 180);
+  }
+  if (mirror) g.scale(-1, 1);
+  g.rotate((turn * Math.PI) / 180);
+  g.drawImage(source, -source.width / 2, -source.height / 2);
+  return canvas;
 }
 
 /** Making a picture much smaller in one jump looks jagged, so halve it until it is close. */
-function draw(source: ImageBitmap | HTMLCanvasElement, crop: Box, width: number, height: number, background?: string): HTMLCanvasElement {
-  let from: ImageBitmap | HTMLCanvasElement = source;
+function draw(source: Picture, { width, height, crop, into = { x: 0, y: 0, width, height } }: Shaped, background?: string): HTMLCanvasElement {
+  let from = source;
   let box = crop;
-  while (box.width > width * 2.2 && box.height > height * 2.2) {
+  while (box.width > into.width * 2.2 && box.height > into.height * 2.2) {
     const { canvas, g } = newCanvas(box.width / 2, box.height / 2);
     g.drawImage(from, box.x, box.y, box.width, box.height, 0, 0, canvas.width, canvas.height);
     from = canvas; box = { x: 0, y: 0, width: canvas.width, height: canvas.height };
   }
   const { canvas, g } = newCanvas(width, height);
   if (background) { g.fillStyle = background; g.fillRect(0, 0, canvas.width, canvas.height); }
-  g.drawImage(from, box.x, box.y, box.width, box.height, 0, 0, canvas.width, canvas.height);
+  g.drawImage(from, box.x, box.y, box.width, box.height, into.x, into.y, into.width, into.height);
   return canvas;
 }
 
 const MAX_SIDE = 16000;
-export type ImageJob = { width?: number; height?: number; fit?: Fit; /** Clockwise. */ angle?: number; crop?: Box; type: string; quality?: number; background?: string; /** Dots per inch, so it prints at the right size. */ dpi?: number };
+export type ImageJob = Pose & {
+  width?: number; height?: number; fit?: Fit; grow?: boolean;
+  /** The part to keep, measured after the picture is turned. */
+  crop?: Box;
+  type: string; quality?: number;
+  /** Behind see-through areas of a JPG, and the colour of added edges. */
+  background?: string;
+  /** Dots per inch, so it prints at the right size. */
+  dpi?: number;
+  /** The most bytes the file may have. The quality goes down until it fits; the size in pixels stays. */
+  limit?: number;
+};
+
+/** The best quality that fits. When nothing does, the smallest there is. */
+async function saveUnder(canvas: HTMLCanvasElement, type: string, quality: number, limit: number): Promise<Blob> {
+  let best = await canvasToBlob(canvas, type, quality);
+  if (best.size <= limit) return best;
+  let [low, high] = [0.05, quality];
+  best = await canvasToBlob(canvas, type, low);
+  if (best.size > limit) return best;
+  for (let i = 0; i < 7; i += 1) {
+    const middle = (low + high) / 2;
+    const blob = await canvasToBlob(canvas, type, middle);
+    if (blob.size <= limit) { best = blob; low = middle; } else high = middle;
+  }
+  return best;
+}
 
 /** Saves a picture again with these changes. Hidden notes such as the place it was taken are left out. */
 export async function processImage(file: File, ask: ImageJob | ((width: number, height: number) => ImageJob)): Promise<Blob> {
   const bitmap = await loadBitmap(file);
   try {
     const job = typeof ask === 'function' ? ask(bitmap.width, bitmap.height) : ask;
-    const part = job.crop ?? { x: 0, y: 0, width: bitmap.width, height: bitmap.height };
+    const source = job.turn || job.mirror || job.tilt ? posed(bitmap, job) : bitmap;
+    const part = job.crop ?? { x: 0, y: 0, width: source.width, height: source.height };
     const to = plan(part.width, part.height, job);
     if (Math.max(to.width, to.height) > MAX_SIDE) throw new Error(`Pictures can be up to ${MAX_SIDE.toLocaleString('en')} pixels on each side.`);
     // JPG has no see-through areas: without a colour behind them they would turn black.
-    const behind = job.type === 'image/jpeg' ? job.background || '#ffffff' : undefined;
-    let canvas = draw(bitmap, { ...to.crop, x: to.crop.x + part.x, y: to.crop.y + part.y }, to.width, to.height, behind);
-    const angle = (((job.angle ?? 0) % 360) + 360) % 360;
-    if (angle) {
-      const flat = angle % 180 === 0;
-      const turned = newCanvas(flat ? canvas.width : canvas.height, flat ? canvas.height : canvas.width);
-      turned.g.translate(turned.canvas.width / 2, turned.canvas.height / 2);
-      turned.g.rotate((angle * Math.PI) / 180);
-      turned.g.drawImage(canvas, -canvas.width / 2, -canvas.height / 2);
-      canvas = turned.canvas;
-    }
-    const blob = await canvasToBlob(canvas, job.type, job.quality);
+    const behind = job.type === 'image/jpeg' || to.into ? job.background || '#ffffff' : undefined;
+    const canvas = draw(source, { ...to, crop: { ...to.crop, x: to.crop.x + part.x, y: to.crop.y + part.y } }, behind);
+    const blob = job.limit ? await saveUnder(canvas, job.type, job.quality ?? 0.92, job.limit) : await canvasToBlob(canvas, job.type, job.quality);
     return job.dpi ? await withDensity(blob, job.dpi) : blob;
   } finally {
     bitmap.close();
@@ -162,7 +207,7 @@ export async function fitUnder(file: File, bytes: number, { background }: { back
     const longest = Math.max(bitmap.width, bitmap.height);
     for (let side = Math.min(longest, 6000); ;) {
       const r = side / longest;
-      const canvas = draw(bitmap, whole, bitmap.width * r, bitmap.height * r, background || '#ffffff');
+      const canvas = draw(bitmap, { width: bitmap.width * r, height: bitmap.height * r, crop: whole }, background || '#ffffff');
       let best: Blob | null = null;
       for (let low = 0.5, high = 0.95, i = 0; i < 6; i += 1) {
         const quality = i === 0 ? high : (low + high) / 2;
@@ -198,21 +243,3 @@ export async function withDensity(blob: Blob, dpi: number): Promise<Blob> {
   c.setUint32(17, crc32(chunk.subarray(4, 17)));
   return new Blob([data.subarray(0, 33), chunk, data.subarray(33)], { type: blob.type }); // straight after the header
 }
-
-/* ---- sizes people ask for ---- */
-
-export type Preset = { id: string; label: string; width: number; height: number; dpi?: number };
-export const SCREEN_SIZES: Preset[] = [
-  { id: 'fhd', label: 'Full HD · 1920 × 1080', width: 1920, height: 1080 },
-  { id: 'hd', label: 'HD · 1280 × 720', width: 1280, height: 720 },
-  { id: 'square', label: 'Square post · 1080 × 1080', width: 1080, height: 1080 },
-  { id: 'portrait', label: 'Portrait post · 1080 × 1350', width: 1080, height: 1350 },
-  { id: 'story', label: 'Story · 1080 × 1920', width: 1080, height: 1920 },
-];
-export const PRINT_SIZES: Preset[] = [
-  { id: '4x6', label: '4 × 6 in', width: 1200, height: 1800, dpi: 300 },
-  { id: '5x7', label: '5 × 7 in', width: 1500, height: 2100, dpi: 300 },
-  { id: '8x10', label: '8 × 10 in', width: 2400, height: 3000, dpi: 300 },
-  { id: 'a4', label: 'A4 · 21 × 29.7 cm', width: 2480, height: 3508, dpi: 300 },
-  { id: 'letter', label: 'Letter · 8.5 × 11 in', width: 2550, height: 3300, dpi: 300 },
-];

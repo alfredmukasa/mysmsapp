@@ -26,8 +26,10 @@ export const services: Record<FileKind, Service[]> = {
     { id: 'pdf', label: 'PDF', actionId: 'image-to-pdf' },
     { id: 'txt', label: 'Text (OCR)', actionId: 'ocr' },
     { id: 'compress', label: 'Compress', actionId: 'compress-image' },
-    { id: 'resize', label: 'Resize', actionId: 'resize' },
-    { id: 'rotate', label: 'Rotate', actionId: 'rotate' },
+    // One editor, opened at three places. What was chosen in one stays when another is opened.
+    { id: 'resize', label: 'Resize', actionId: 'edit', patch: { tab: 'resize', quality: 0.92 } },
+    { id: 'crop', label: 'Crop', actionId: 'edit', patch: { tab: 'crop', quality: 0.92 } },
+    { id: 'rotate', label: 'Rotate', actionId: 'edit', patch: { tab: 'rotate', quality: 0.92 } },
   ],
   // Documents never become images — only other document formats.
   pdf: [
@@ -47,14 +49,13 @@ export const services: Record<FileKind, Service[]> = {
   ],
 };
 
-export const serviceFor = (kind: FileKind, id: string): Service =>
-  services[kind].find((s) => s.id === id) ?? services[kind][0];
+/** The job someone chose for a file. Nothing when they have not chosen yet. */
+export const serviceFor = (kind: FileKind, id: string): Service | undefined => services[kind].find((s) => s.id === id);
 
-/* Best first choice for a file, given the chosen target.
-   If the chosen target doesn't fit this file, fall back to its natural default. */
-export const defaultService = (file: File, kind: FileKind, target: Target): Service => {
+/** The job a new file starts with: the one asked for, or the only one there is. Otherwise the person chooses. */
+export const firstService = (file: File, kind: FileKind, want: string): Service | undefined => {
   const list = servicesForFile(file, kind);
-  return list.find((s) => s.id === target) ?? list[0];
+  return list.find((s) => s.id === want) ?? (list.length === 1 ? list[0] : undefined);
 };
 
 const OFFICE = /\.(doc|docm|dotx?|odt|rtf|txt|md|csv|xlsx?|xlsm|ods|pptx?|pptm|pps|ppsx|odp|key|pages|numbers|pub|wpd|xps)$/i;
@@ -71,6 +72,12 @@ export const servicesForFile = (file: File, kind: FileKind): Service[] => {
 };
 
 export const actionOf = (service: Service): ToolAction => actions.find((a) => a.id === service.actionId)!;
-export const optionsFor = (service: Service): ToolOptions => ({ ...defaultOptions, ...service.patch });
+export const optionsFor = (service?: Service): ToolOptions => ({ ...defaultOptions, ...service?.patch });
+export const isEdit = (service?: Service) => service?.actionId === 'edit';
+/** The settings to start with when a file is given another service. */
+export const switchTo = (service: Service, from: Service | undefined, now: ToolOptions): ToolOptions => (isEdit(service) && isEdit(from) ? { ...now, tab: service.id as ToolOptions['tab'] } : optionsFor(service));
+
+/** What stands between a file and its job, or nothing when it can start. */
+export const missing = (service: Service | undefined, options: ToolOptions): string => (service ? actionOf(service).problem?.(options) ?? '' : 'Choose what to do with it first.');
 
 export { detectKind };

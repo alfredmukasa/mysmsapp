@@ -230,7 +230,7 @@ export async function pdfToWord(file: File, onProgress?: (pct: number) => void):
       onProgress?.(Math.round((n / pdf.numPages) * 80));
     }
     const notes: string[] = [];
-    if (pages.every((p) => !p.blocks.some((b) => b.kind !== 'picture'))) throw new Error('This PDF is a scan: it holds pictures of pages, not words. Use “PDF to text” instead, which reads the words from the picture.');
+    if (pages.every((p) => !p.blocks.some((b) => b.kind !== 'picture'))) throw new Error('This PDF is a scan: it holds pictures of pages, not words. Choose “Text” instead, which reads the words from the picture.');
     const scans = pages.flatMap((p, i) => (p.scan ? [i + 1] : []));
     if (scans.length) notes.push(`Page${scans.length > 1 ? 's' : ''} ${scans.join(', ')} ${scans.length > 1 ? 'are scans, so they were' : 'is a scan, so it was'} added as a picture.`);
     if (pages.some((p) => p.skipped.slanted)) notes.push('Slanted text, such as a watermark, was left out.');

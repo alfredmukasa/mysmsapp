@@ -1,8 +1,11 @@
 import React from 'react';
 import type { LucideIcon } from 'lucide-react';
-import { Combine, FileText, FileType, FileUp, Gauge, Minimize2, Replace, RotateCw, Scaling, ScanText, Scissors } from 'lucide-react';
+import { Combine, FileText, FileType, FileUp, Gauge, Minimize2, Replace, Scaling, ScanText, Scissors } from 'lucide-react';
 import { convertOnServer } from '../api/client';
-import { extFor, loadPages, newCanvas, outType, processImage } from './images';
+import { changesIn, editJob, editPlan, editProblem, isStretched, startEdit, type Edit } from './edit';
+import { Choice, Colour, Field, NumberBox, Slider, TextBox } from './fields';
+import { extFor, fitUnder, loadBitmap, loadPages, newCanvas, outType, processImage, type Fit } from './images';
+import type { PaperChoice } from './pdf/fromPictures';
 // The heavy parts (reading and writing PDFs and Word files) are fetched when they are first used.
 const core = () => import('./pdf/core');
 const pdfjs = () => import('./pdf/pdfjs');
@@ -10,26 +13,29 @@ const pdfjs = () => import('./pdf/pdfjs');
 export type FileKind = 'pdf' | 'docx' | 'image' | 'server';
 export type CategoryId = 'documents' | 'images';
 
-export type ToolOptions = {
+export type ToolOptions = Edit & {
   format: 'image/png' | 'image/jpeg' | 'image/webp' | 'application/pdf';
   pageRange: string;
   quality: number;
-  width: string;
-  height: string;
-  fit: 'max' | 'crop' | 'scale';
   background: string;
-  angle: '90' | '180' | '270';
+  /** Compress a picture to a quality, or until it is under a size. */
+  by: 'quality' | 'under';
+  under: string;
+  /** The pages of a PDF made from pictures. */
+  page: PaperChoice;
+  edge: '0' | '24' | '48';
 };
 
 export const defaultOptions: ToolOptions = {
+  ...startEdit,
   format: 'image/jpeg',
   pageRange: '',
   quality: 0.85,
-  width: '',
-  height: '',
-  fit: 'max',
   background: '#ffffff',
-  angle: '90',
+  by: 'quality',
+  under: '200',
+  page: 'picture',
+  edge: '0',
 };
 
 export type ToolOutput = { name: string; blob: Blob; url: string };
@@ -40,6 +46,8 @@ export type ToolResult = {
   failures?: string[];
   /** Things worth knowing about the result. */
   notes?: string[];
+  /** What was done, when the name of the service does not say it all. */
+  did?: string;
   inputBytes?: number;
 };
 
@@ -64,6 +72,10 @@ export type ToolAction = {
   minFiles?: number;
   run: (files: File[], ctx: RunContext) => Promise<ToolResult>;
   Controls?: React.FC<ControlProps>;
+  /** What someone still has to choose before it can run, or nothing. */
+  problem?: (options: ToolOptions) => string;
+  /** Heavy work of one kind takes turns: reading words, the server, and laying out Word pages. */
+  lane?: 'read' | 'server' | 'word';
 };
 
 /* ---- helpers ---- */
@@ -81,129 +93,60 @@ export const docxPreview = async (file: File): Promise<string> => {
 /* ---- option controls ---- */
 
 const PageControl: React.FC<ControlProps> = ({ options, set }) => (
-  <label className="tw-field is-wide">
-    <span>Pages (blank = all)</span>
-    <input
-      className="form-control"
-      value={options.pageRange}
-      onChange={(e) => set({ pageRange: e.target.value })}
-      placeholder="e.g. 1-3, 5"
-    />
-  </label>
+  <Field label="Pages (empty for all)"><TextBox value={options.pageRange} placeholder="1-3, 5" onChange={(pageRange) => set({ pageRange })} /></Field>
 );
 
 const QualityControl: React.FC<ControlProps> = ({ options, set }) => (
-  <label className="tw-field is-wide">
-    <span>Quality <b>{Math.round(options.quality * 100)}%</b></span>
-    <input
-      className="form-range"
-      style={{ '--fill': `${((options.quality - 0.1) / 0.9) * 100}%` } as React.CSSProperties}
-      type="range"
-      min={0.1}
-      max={1}
-      step={0.05}
-      value={options.quality}
-      onChange={(e) => set({ quality: Number(e.target.value) })}
-    />
-  </label>
+  <Slider label="Quality" value={options.quality} min={0.1} max={1} step={0.05} onChange={(quality) => set({ quality })} show={`${Math.round(options.quality * 100)}%`} />
 );
 
-const WidthControl: React.FC<ControlProps> = ({ options, set }) => (
-  <label className="tw-field">
-    <span>Width in pixels</span>
-    <input
-      className="form-control"
-      type="number"
-      min={1}
-      value={options.width}
-      onChange={(e) => set({ width: e.target.value })}
-      placeholder="e.g. 1200"
-    />
-  </label>
-);
+const FITS: Array<[Fit, string]> = [['max', 'Fit inside'], ['crop', 'Trim edges'], ['scale', 'Stretch']];
+const ConvertControls: React.FC<ControlProps> = (props) => {
+  const { options: o, set } = props;
+  return (
+    <>
+      {o.format !== 'image/png' && <QualityControl {...props} />}
+      <Field label="Width" wide={false}><NumberBox value={o.width} placeholder="same" onChange={(width) => set({ width })} /></Field>
+      <Field label="Height" wide={false}><NumberBox value={o.height} placeholder="same" onChange={(height) => set({ height })} /></Field>
+      {/* How to fit the picture only matters once both sides are given. */}
+      {Number(o.width) > 0 && Number(o.height) > 0 && <Choice label="If the shape is different" value={o.fit} onChange={(fit) => set({ fit })} options={FITS} />}
+      {o.format === 'image/jpeg' && <Colour label="Colour behind see-through areas" value={o.background} onChange={(background) => set({ background })} />}
+    </>
+  );
+};
 
-const AngleControl: React.FC<ControlProps> = ({ options, set }) => (
-  <label className="tw-field is-wide is-line">
-    <span>Rotate by</span>
-    <select
-      className="form-select"
-      value={options.angle}
-      onChange={(e) => set({ angle: e.target.value as ToolOptions['angle'] })}
-    >
-      <option value="90">90° right</option>
-      <option value="180">180°</option>
-      <option value="270">90° left</option>
-    </select>
-  </label>
-);
+const LIMITS = [['100', '100 KB'], ['200', '200 KB'], ['500', '500 KB'], ['1024', '1 MB']];
+const CompressControls: React.FC<ControlProps> = (props) => {
+  const { options: o, set } = props;
+  return (
+    <>
+      <Choice label="How small" value={o.by} onChange={(by) => set({ by })} options={[['quality', 'By quality'], ['under', 'Under a size']]} />
+      {o.by === 'quality' ? (
+        <>
+          <QualityControl {...props} />
+          <Choice label="Save as" value={o.format} onChange={(format) => set({ format })} options={[['image/jpeg', 'JPG'], ['image/webp', 'WebP']]} />
+        </>
+      ) : (
+        <>
+          <Field label="Largest size, in KB" hint="Handy for forms that refuse large photos."><NumberBox value={o.under} onChange={(under) => set({ under })} /></Field>
+          <div className="tl-quick is-wide">{LIMITS.map(([v, label]) => <button key={v} type="button" onClick={() => set({ under: v })}>{label}</button>)}</div>
+        </>
+      )}
+    </>
+  );
+};
 
-const HeightControl: React.FC<ControlProps> = ({ options, set }) => (
-  <label className="tw-field">
-    <span>Height in pixels</span>
-    <input
-      className="form-control"
-      type="number"
-      min={1}
-      value={options.height}
-      onChange={(e) => set({ height: e.target.value })}
-      placeholder="auto"
-    />
-  </label>
-);
-
-const FitControl: React.FC<ControlProps> = ({ options, set }) => (
-  <label className="tw-field is-wide is-line">
-    <span>Fit to that size</span>
-    <select
-      className="form-select"
-      value={options.fit}
-      onChange={(e) => set({ fit: e.target.value as ToolOptions['fit'] })}
-    >
-      <option value="max">Fit inside (keep ratio)</option>
-      <option value="crop">Fill and crop</option>
-      <option value="scale">Stretch to exact size</option>
-    </select>
-  </label>
-);
-
-const BackgroundControl: React.FC<ControlProps> = ({ options, set }) => (
-  <label className="tw-field is-wide is-line">
-    <span>Colour behind transparent areas</span>
-    <input
-      className="form-control form-control-color"
-      type="color"
-      value={options.background}
-      onChange={(e) => set({ background: e.target.value })}
-    />
-  </label>
-);
-
-/* How to fit the picture only matters once both sides are given. */
-const bothSet = ({ options }: ControlProps) => Number(options.width) > 0 && Number(options.height) > 0;
-
-const ConvertControls: React.FC<ControlProps> = (props) => (
+const PaperControls: React.FC<ControlProps> = ({ options: o, set }) => (
   <>
-    {props.options.format !== 'image/png' && <QualityControl {...props} />}
-    <WidthControl {...props} />
-    <HeightControl {...props} />
-    {bothSet(props) && <FitControl {...props} />}
-    {props.options.format === 'image/jpeg' && <BackgroundControl {...props} />}
-  </>
-);
-
-const ResizeControls: React.FC<ControlProps> = (props) => (
-  <>
-    <WidthControl {...props} />
-    <HeightControl {...props} />
-    {bothSet(props) && <FitControl {...props} />}
-    <BackgroundControl {...props} />
+    <Choice label="Page size" value={o.page} onChange={(page) => set({ page })} options={[['picture', 'Same as picture'], ['a4', 'A4'], ['letter', 'Letter']]} />
+    <Choice label="White edge" value={o.edge} onChange={(edge) => set({ edge })} options={[['0', 'None'], ['24', 'Small'], ['48', 'Wide']]} />
   </>
 );
 
 const ServerControls: React.FC<ControlProps> = (props) => (
   <>
     {(props.options.format === 'image/jpeg' || props.options.format === 'image/webp') && <QualityControl {...props} />}
-    {props.options.format !== 'application/pdf' && <WidthControl {...props} />}
+    {props.options.format !== 'application/pdf' && <Field label="Width"><NumberBox value={props.options.width} placeholder="same" onChange={(width) => props.set({ width })} /></Field>}
   </>
 );
 
@@ -235,6 +178,9 @@ const sizeOpts = (o: ToolOptions) => ({
   fit: o.fit,
   background: o.background,
 });
+
+const kb = (bytes: number) => `${Math.round(bytes / 1024).toLocaleString('en')} KB`;
+const DID = { resize: 'Resized', crop: 'Cropped', rotate: 'Rotated' } as const;
 
 /* ---- actions ---- */
 
@@ -286,6 +232,7 @@ export const actions: ToolAction[] = [
   },
   {
     id: 'to-text',
+    lane: 'read', // a scan is read like a picture
     kind: 'pdf',
     category: 'documents',
     label: 'PDF to text',
@@ -319,6 +266,7 @@ export const actions: ToolAction[] = [
   /* Documents · Word */
   {
     id: 'word-to-pdf',
+    lane: 'word',
     kind: 'docx',
     category: 'documents',
     label: 'Word to PDF',
@@ -347,54 +295,65 @@ export const actions: ToolAction[] = [
     },
   },
   {
-    id: 'resize',
+    id: 'edit',
+    problem: editProblem,
     kind: 'image',
     category: 'images',
-    label: 'Resize',
-    hint: 'Width, height and fit · batch',
+    label: 'Resize, crop and rotate',
+    hint: 'All in one go · batch',
     Icon: Scaling,
     multiple: true,
-    Controls: ResizeControls,
-    run: async (files, { options, onProgress }) => {
-      if (!Number(options.width) && !Number(options.height)) throw new Error('Enter a width or a height in pixels.');
-      const { outputs, failures } = await perFile(files, async (f) => { const type = outType(f); return [out(`${stem(f.name)}-resized.${extFor(type)}`, await processImage(f, { ...sizeOpts(options), type, quality: 0.92 }))]; }, onProgress);
-      return { outputs, failures, inputBytes: total(files), message: summary('Resized', outputs.length, failures.length) };
+    run: async (files, { options: o, onProgress }) => {
+      const changed = changesIn(o);
+      const did = changed.length === 1 ? DID[changed[0]] : 'Edited';
+      const limit = Number(o.limit) * 1024;
+      const notes: string[] = [];
+      const { outputs, failures } = await perFile(files, async (f) => {
+        const own = o.as === 'same' ? outType(f) : o.as;
+        // A PNG cannot give up quality to fit under a size, so it becomes a JPG unless someone asked for PNG.
+        const type = limit && o.as === 'same' && own === 'image/png' ? 'image/jpeg' : own;
+        const blob = await processImage(f, (w, h) => {
+          if (isStretched(editPlan(o, w, h))) notes.push('The new size is larger than the original, so it may look soft.');
+          return { ...editJob(o, w, h), type, quality: o.quality, background: o.background };
+        });
+        if (limit && blob.size > limit) notes.push(`${kb(blob.size)} is the smallest it can be at this size. ${type === 'image/png' ? 'Save it as a JPG, or make' : 'Make'} it fewer pixels to go lower.`);
+        return [out(`${stem(f.name)}-${did.toLowerCase()}.${extFor(type)}`, blob)];
+      }, onProgress);
+      return { outputs, failures, notes, did, inputBytes: total(files), message: summary(did, outputs.length, failures.length) };
     },
   },
   {
     id: 'compress-image',
+    problem: (o) => (o.by === 'under' && !(Number(o.under) >= 1) ? 'Type the largest size in KB first.' : ''),
     kind: 'image',
     category: 'images',
     label: 'Compress',
-    hint: 'Shrink as JPEG · batch',
+    hint: 'By quality, or under a size · batch',
     Icon: Gauge,
     multiple: true,
-    Controls: QualityControl,
-    run: async (files, { options, onProgress }) => {
+    Controls: CompressControls,
+    run: async (files, { options: o, onProgress }) => {
+      const limit = Number(o.under) * 1024;
+      const notes: string[] = [];
       const { outputs, failures } = await perFile(files, async (f) => {
-        const blob = await processImage(f, { type: 'image/jpeg', quality: options.quality, background: options.background });
+        if (o.by === 'under') {
+          if (f.size <= limit) { notes.push(`Already under ${o.under} KB, so it was left as it is.`); return [out(f.name, f)]; }
+          const [made, before] = [await fitUnder(f, limit, { background: o.background }), await loadBitmap(f)];
+          if (!made.reached) notes.push(`${kb(made.blob.size)} is the smallest it can go.`);
+          else if (made.width < before.width) notes.push(`Now ${made.width} × ${made.height} pixels, because it could not fit at full size.`);
+          before.close();
+          return [out(`${stem(f.name)}-min.jpg`, made.blob)];
+        }
+        const blob = await processImage(f, { type: o.format, quality: o.quality, background: o.background });
         if (blob.size >= f.size) throw new Error(`${f.name}: already smaller than this quality would make it. Try a lower quality.`);
-        return [out(`${stem(f.name)}-min.jpg`, blob)];
+        return [out(`${stem(f.name)}-min.${extFor(o.format)}`, blob)];
       }, onProgress);
-      return { outputs, failures, inputBytes: total(files), message: summary(`Compressed at ${Math.round(options.quality * 100)}%:`, outputs.length, failures.length) };
-    },
-  },
-  {
-    id: 'rotate',
-    kind: 'image',
-    category: 'images',
-    label: 'Rotate',
-    hint: 'Turn the image · batch',
-    Icon: RotateCw,
-    multiple: true,
-    Controls: AngleControl,
-    run: async (files, { options, onProgress }) => {
-      const { outputs, failures } = await perFile(files, async (f) => { const type = outType(f); return [out(`${stem(f.name)}-rotated.${extFor(type)}`, await processImage(f, { angle: Number(options.angle), type, quality: 0.92 }))]; }, onProgress);
-      return { outputs, failures, inputBytes: total(files), message: summary(`Rotated ${options.angle}°:`, outputs.length, failures.length) };
+      return { outputs, failures, notes, inputBytes: total(files), message: summary('Compressed', outputs.length, failures.length) };
     },
   },
   {
     id: 'server-convert',
+    lane: 'server',
     kind: 'server',
     category: 'images',
     label: 'Convert to image (server)',
@@ -429,15 +388,17 @@ export const actions: ToolAction[] = [
     hint: 'One page per image',
     Icon: FileText,
     multiple: true,
-    run: async (files, { onProgress }) => {
+    Controls: PaperControls,
+    run: async (files, { options, onProgress }) => {
       const { picturesToPdf } = await import('./pdf/fromPictures');
-      const { bytes, pages } = await picturesToPdf(files, { paper: 'picture', margin: 0 }, onProgress);
+      const { bytes, pages } = await picturesToPdf(files, { paper: options.page, margin: Number(options.edge) }, onProgress);
       const name = files.length === 1 ? `${stem(files[0].name)}.pdf` : 'images.pdf';
       return { outputs: [out(name, new Blob([bytes], { type: 'application/pdf' }))], message: `Made a PDF with ${pages} page${pages === 1 ? '' : 's'}.` };
     },
   },
   {
     id: 'ocr',
+    lane: 'read',
     kind: 'image',
     category: 'images',
     label: 'Extract text',
@@ -446,10 +407,18 @@ export const actions: ToolAction[] = [
     run: async ([file], { onProgress }) => {
       const { readWords } = await import('./ocr');
       const pages = await loadPages(file);
-      const read = await readWords(pages.length, async (i) => { const { canvas, g } = newCanvas(pages[i].width, pages[i].height); g.fillStyle = '#fff'; g.fillRect(0, 0, canvas.width, canvas.height); g.drawImage(pages[i], 0, 0); pages[i].close(); return canvas; }, onProgress);
+      const read = await readWords(pages.length, async (i) => {
+        const page = pages[i];
+        // Small letters are read better when the picture is a little larger.
+        const grow = Math.min(3, Math.max(1, 1600 / Math.max(page.width, page.height)));
+        const { canvas, g } = newCanvas(page.width * grow, page.height * grow);
+        g.fillStyle = '#fff'; g.fillRect(0, 0, canvas.width, canvas.height); g.drawImage(page, 0, 0, canvas.width, canvas.height);
+        page.close();
+        return canvas;
+      }, onProgress);
       const text = read.join('\n\n').trim();
       if (!text) throw new Error('No words were found in this picture.');
-      return { outputs: [out(`${stem(file.name)}.txt`, new Blob([text], { type: 'text/plain;charset=utf-8' }))], text, message: 'Text recognised.' };
+      return { outputs: [out(`${stem(file.name)}.txt`, new Blob([text], { type: 'text/plain;charset=utf-8' }))], text, message: 'Text recognised.', notes: ['Check names and numbers against the picture. English works best.'] };
     },
   },
 ];
