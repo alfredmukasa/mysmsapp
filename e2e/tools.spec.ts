@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import type { Page } from '@playwright/test';
 import { expect, fixture, test } from './helpers';
+import { makePdf, openPdf, photo, wordXml } from './made';
 
 /** A picture of some words, drawn by the browser. */
 const picture = (page: Page, text: string) => page.evaluate((words) => {
@@ -45,13 +46,25 @@ test('a picture becomes a PDF', async ({ page }) => {
   expect(pdf.buffer.subarray(0, 5).toString()).toBe('%PDF-');
 });
 
-test('a Word document becomes a PDF, which can be read, compressed and turned back', async ({ page }) => {
+test('a Word document becomes a PDF, which can be read and turned back', async ({ page }) => {
   const pdf = await convert(page, fixture('office.docx'), 'pdf');
   expect(pdf.buffer.subarray(0, 5).toString()).toBe('%PDF-');
   const { text } = await convert(page, pdf, 'txt');
   expect(text.trim().length).toBeGreaterThan(5);
-  for (const [to, start] of [['word', '{\\rtf'], ['compress', '%PDF-']] as const) {
-    const made = await convert(page, pdf, to);
-    expect(made.buffer.subarray(0, start.length).toString(), to).toBe(start);
-  }
+  const word = await convert(page, pdf, 'word');
+  expect(word.name).toBe('office.docx');
+  expect(await wordXml(word.buffer)).toContain(text.trim().split(/\s+/)[0]);
+});
+
+test('a PDF full of photos gets smaller, and one that cannot is left alone', async ({ page }) => {
+  await page.goto('/');
+  const heavy = await makePdf('heavy.pdf', ['Our trip'], await photo(page, 2200, 2200));
+  const small = await convert(page, heavy, 'compress');
+  expect(small.buffer.length).toBeLessThan(heavy.buffer.length * 0.6);
+  expect((await openPdf(small.buffer)).map((p) => p.text)).toEqual(['Our trip']);
+  await page.goto('/');
+  await page.locator('input[type=file]').first().setInputFiles(await makePdf('tiny.pdf', ['Hello']));
+  await page.locator('.ws-pick select').selectOption('compress');
+  await page.locator('.ws-go').first().click();
+  await expect(page.locator('.ws-file')).toContainText('already as small as it can go');
 });

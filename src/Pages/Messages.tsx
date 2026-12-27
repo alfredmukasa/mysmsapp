@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Lottie } from 'lottie-react';
 import { Check, Copy, PenLine, Share2 } from 'lucide-react';
+import { noteDone } from '../workspace/activity';
 import { useSound } from '../workspace/useSound';
 import { CatIcon } from '../messages/CatIcon';
 import { PreviewModal, type PreviewTarget } from '../messages/PreviewModal';
@@ -29,6 +30,7 @@ const Messages = () => {
   const copyText = async (text: string, id?: string) => {
     try {
       await navigator.clipboard.writeText(text);
+      void noteDone('messages', 'Copied', 'A message');
       playSound('receive');
       if (id) { setCopiedId(id); window.setTimeout(() => setCopiedId((c) => (c === id ? '' : c)), 1400); }
     } catch {
@@ -42,6 +44,7 @@ const Messages = () => {
     try {
       if (typeof navigator.share === 'function') await navigator.share({ text });
       else { await navigator.clipboard.writeText(text); flashToast('Copied — paste it anywhere to share.'); }
+      void noteDone('messages', 'Shared', 'A message');
     } catch { /* user dismissed the share sheet — nothing to do */ }
   };
 
