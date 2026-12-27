@@ -1894,7 +1894,7 @@ option { background: #18181b; color: #f4f4f5; }
 @container (max-width: 470px) {
   .ws-file { row-gap: 6px; }
   .ws-file-info { grid-column: 2 / 4; }
-  .ws-file .ws-mark { grid-column: 4; grid-row: 1; }
+  .ws-file .ws-mark-box { grid-column: 4; grid-row: 1; }
   .ws-file-tools { grid-column: 2 / -1; grid-row: 2; justify-content: space-between; }
 }
 

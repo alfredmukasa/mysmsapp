@@ -6,11 +6,17 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { createPortal } from 'react-dom';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Expand, Loader2, PanelRightClose, ZoomIn, ZoomOut } from 'lucide-react';
-import { kindOf } from './tools/catalog';
 import { FileIcon } from './fileVisuals';
 
 type Size = { width: number; height: number };
 /** Something with pages: a PDF, or one or more pictures. */
+const PICTURE = /\.(png|jpe?g|jfif|webp|gif|bmp|avif|heic|heif|svg|ico|tiff?)$/i;
+const kindOf = (f: File): 'pdf' | 'word' | 'picture' | null => {
+  if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) return 'pdf';
+  if (/\.docx$/i.test(f.name)) return 'word';
+  return PICTURE.test(f.name) || (f.type.startsWith('image/') && !/\.\w+$/.test(f.name)) ? 'picture' : null;
+};
+
 export type Source = { sizes: Size[]; doc?: PDFDocumentProxy; pictures?: string[]; close: () => void };
 
 const A4: Size = { width: 595, height: 842 };

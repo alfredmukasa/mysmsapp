@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { VIDEO, expect, fixture, signIn, test } from './helpers';
-import { makePdf, openPdf } from './made';
+import { asPhoto, photo, openPdf } from './made';
 
 // One container does all the work here, so a job may first wait for the recordings of other tests.
 test.describe.configure({ timeout: 420_000 });
@@ -114,37 +114,39 @@ test('a spreadsheet is converted to PDF by the server', async ({ page }) => {
   expect(fs.readFileSync(await saved.path()).subarray(0, 5).toString()).toBe('%PDF-');
 });
 
-test.describe('Word to PDF, exact copy', () => {
-  test.use({ allow: [[/status of 401/], { scope: 'test' }] });
-  test('asks a visitor to sign in, then the server makes the PDF and it goes where the person chose', async ({ page }) => {
-    const convert = async () => {
-      await page.goto('/tools/word-to-pdf');
-      await page.locator('main input[type=file]').first().setInputFiles(fixture('office.docx'));
-      await page.getByRole('radio', { name: 'Exact copy' }).check();
-      await page.getByRole('button', { name: 'Convert to PDF' }).click();
-    };
-    await convert();
-    await expect(page.locator('main').getByRole('alert')).toContainText(/sign in/i);
-    await signIn(page);
-    await convert();
-    const link = page.locator('.tl-done a[download="office.pdf"]');
-    await expect(link).toBeVisible(DONE);
-    const waiting = page.waitForEvent('download');
-    await link.click();
-    const pages = await openPdf(fs.readFileSync(await (await waiting).path()));
-    expect(pages[0].text.length).toBeGreaterThan(5);
+test('a notes file becomes a PDF while a photo is compressed and another waits for its crop', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/');
+  await page.locator('main input[type=file]').first().setInputFiles([
+    asPhoto('face.jpg', await photo(page, 900, 600)), asPhoto('beach.jpg', await photo(page, 900, 600)), { name: 'notes.md', mimeType: 'text/markdown', buffer: Buffer.from('# Notes\n\nHello from the notes') },
+  ]);
+  const file = (name: string) => page.locator('.ws-file').filter({ hasText: name });
+  await file('face.jpg').locator('select').selectOption('crop');
+  await file('beach.jpg').locator('select').selectOption('compress');
+  await expect(page.locator('.ws-go')).toHaveText('Start 2 jobs');
+  await page.locator('.ws-go').click();
+  for (const name of ['beach.jpg', 'notes.md']) await expect(file(name).locator('.ws-mark')).toHaveAttribute('data-status', 'done', { timeout: 120_000 });
+  await expect(file('face.jpg').locator('.ws-mark')).toHaveAttribute('data-status', 'idle');
+  await expect(file('face.jpg').locator('.ws-err')).toHaveCount(0);
+  const saving = page.waitForEvent('download');
+  await file('notes.md').locator('.ws-result').click();
+  const pages = await openPdf(fs.readFileSync(await (await saving).path()));
+  expect(pages.map((p) => p.text).join(' ')).toContain('Hello from the notes');
+});
 
-    await page.goto('/account');
-    await page.getByRole('radio', { name: 'Cloud' }).check();
-    await expect(page.getByRole('radio', { name: 'Cloud' })).toBeChecked();
-    await page.goto('/tools/rotate-pdf');
-    await expect(page.locator('.tl-safe')).toContainText('saved to Cloud, as you chose');
-    await page.locator('main input[type=file]').first().setInputFiles(await makePdf('plan.pdf', ['Keep me']));
-    await page.getByRole('button', { name: 'Rotate', exact: true }).click();
-    await expect(page.getByText('Saved to Cloud')).toBeVisible();
-    await page.goto('/account');
-    await expect(page.getByText('No files stored right now')).toHaveCount(0);
-  });
+test('a finished picture goes where the person chose', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/account');
+  await page.getByRole('radio', { name: 'Cloud' }).check();
+  await expect(page.getByRole('radio', { name: 'Cloud' })).toBeChecked();
+  await page.goto('/');
+  await page.locator('main input[type=file]').first().setInputFiles(asPhoto('beach.jpg', await photo(page, 300, 200)));
+  await page.locator('.ws-pick select').selectOption('rotate');
+  await page.getByRole('button', { name: 'Turn right' }).click();
+  await page.locator('.ws-go').click();
+  await expect(page.getByText('Saved to Cloud')).toBeVisible();
+  await page.goto('/account');
+  await expect(page.getByText('No files stored right now')).toHaveCount(0);
 });
 
 test.describe('problems', () => {

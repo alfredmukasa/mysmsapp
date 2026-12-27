@@ -11,8 +11,9 @@ import './Styles/tools.css';
 
 // Heavy routes are code-split so their deps (Lottie, jsPDF, react-player)
 // load only when the user opens them.
-const ToolsPage = lazy(() => import('./Pages/ToolsPage'));
-const ToolPage = lazy(() => import('./Pages/ToolPage'));
+const QrPage = lazy(() => import('./Pages/QrPage'));
+const PassportPage = lazy(() => import('./Pages/PassportPage'));
+const ScanPage = lazy(() => import('./Pages/ScanPage'));
 const VideoDownload = lazy(() => import('./Pages/VideoDownload'));
 const Messages = lazy(() => import('./Pages/Messages'));
 const AuthPage = lazy(() => import('./Pages/AuthPage'));
@@ -56,18 +57,24 @@ const Shell = () => {
         <Suspense fallback={<RouteFallback />}>
         <Routes>
           <Route path="/" element={<HomePage />} />
-          <Route path="/tools" element={<ToolsPage />} />
-          <Route path="/tools/:id" element={<ToolPage />} />
-          {/* Redirects from the previous standalone tool routes */}
-          <Route path="/pdf-tools" element={<Navigate to="/tools/pdf" replace />} />
-          <Route path="/merge-pdfs" element={<Navigate to="/tools/merge-pdf" replace />} />
-          <Route path="/split-pdfs" element={<Navigate to="/tools/split-pdf" replace />} />
-          <Route path="/compress-pdf" element={<Navigate to="/tools/compress-pdf" replace />} />
-          <Route path="/pdf-to-image" element={<Navigate to="/tools/pdf" replace />} />
-          <Route path="/pdf-to-text" element={<Navigate to="/tools/pdf-to-text" replace />} />
-          <Route path="/word-to-pdf" element={<Navigate to="/tools/word-to-pdf" replace />} />
-          <Route path="/image-conversion" element={<Navigate to="/tools/convert-picture" replace />} />
-          <Route path="/image-to-text" element={<Navigate to="/tools/picture-to-text" replace />} />
+          <Route path="/passport-photo" element={<PassportPage />} />
+          <Route path="/scan" element={<ScanPage />} />
+          <Route path="/qr-code" element={<QrPage />} />
+          {/* There was a page of tools once. The QR code has its own page now, and Convert does the rest. */}
+          <Route path="/tools/web" element={<Navigate to="/qr-code" replace />} />
+          <Route path="/tools/qr-code" element={<Navigate to="/qr-code" replace />} />
+          <Route path="/tools" element={<Navigate to="/" replace />} />
+          <Route path="/tools/:id" element={<Navigate to="/" replace />} />
+          {/* Redirects from the standalone tool routes before that */}
+          <Route path="/pdf-tools" element={<Navigate to="/" replace />} />
+          <Route path="/merge-pdfs" element={<Navigate to="/" replace />} />
+          <Route path="/split-pdfs" element={<Navigate to="/" replace />} />
+          <Route path="/compress-pdf" element={<Navigate to="/" replace />} />
+          <Route path="/pdf-to-image" element={<Navigate to="/" replace />} />
+          <Route path="/pdf-to-text" element={<Navigate to="/" replace />} />
+          <Route path="/word-to-pdf" element={<Navigate to="/" replace />} />
+          <Route path="/image-conversion" element={<Navigate to="/" replace />} />
+          <Route path="/image-to-text" element={<Navigate to="/" replace />} />
           <Route path="/video-downloader" element={<VideoDownload />} />
           <Route path="/messages" element={<Messages />} />
           <Route path="/messages/generate" element={<Messages />} />

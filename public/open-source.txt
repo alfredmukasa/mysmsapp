@@ -11,6 +11,8 @@ docx-preview (reads Word files)          Apache-2.0   https://github.com/Volodym
 pdf-lib and @pdf-lib/fontkit             MIT          https://github.com/Hopding/pdf-lib
 PDF.js                                   Apache-2.0   https://github.com/mozilla/pdf.js
 Tesseract.js (reads words in pictures)   Apache-2.0   https://github.com/naptha/tesseract.js
+MediaPipe Tasks Vision and its face
+  model (finds the face in a photo)      Apache-2.0   https://github.com/google-ai-edge/mediapipe
 node-qrcode                              MIT          https://github.com/soldair/node-qrcode
 JSZip                                    MIT          https://github.com/Stuk/jszip
 Arimo, Tinos, Cousine and Carlito fonts  OFL-1.1      https://fontsource.org

@@ -2,38 +2,40 @@ import React from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { withNext } from './account';
 import { useConfig } from '../api/client';
-import { groups, toolById } from './tools/catalog';
 import {
   ArrowLeft,
   CirclePlay,
   CircleUserRound,
+  IdCard,
   LayoutGrid,
-  Wrench,
+  QrCode,
   type LucideIcon,
   MessageSquareText,
   PenLine,
+  ScanLine,
   SlidersHorizontal,
 } from 'lucide-react';
 
 type NavItem = {
   to: string;
   label: string;
+  /** The rest of the name, where there is room for it. */
+  more?: string;
   icon: LucideIcon;
   end?: boolean;
 };
 
 const links: NavItem[] = [
   { to: '/', label: 'Convert', icon: LayoutGrid, end: true },
-  { to: '/tools', label: 'Tools', icon: Wrench },
+  { to: '/passport-photo', label: 'Passport', more: ' photo', icon: IdCard },
+  { to: '/scan', label: 'Scan', more: ' a document', icon: ScanLine },
+  { to: '/qr-code', label: 'QR code', icon: QrCode },
   { to: '/video-downloader', label: 'Video', icon: CirclePlay },
   { to: '/messages', label: 'Messages', icon: PenLine },
 ];
 
 export function AppNav() {
   const config = useConfig();
-  const { pathname } = useLocation();
-  const here = pathname.startsWith('/tools/') ? pathname.slice('/tools/'.length) : '';
-  const group = toolById(here)?.group ?? here;
   return (
     <header className="ws-shell-header">
       <a className="ws-skip" href="#workspace-start">
@@ -50,19 +52,11 @@ export function AppNav() {
       </NavLink>
       <span className="ws-rail-label">Workspace</span>
       <nav className="ws-top" aria-label="Main navigation">
-        {links.map(({ to, label, icon: Icon, end }) => (
-          <React.Fragment key={to}>
-            <NavLink to={to} end={end}>
-              <Icon size={19} strokeWidth={1.7} />
-              <span>{label}</span>
-            </NavLink>
-            {/* The kinds of tools, on a computer only. On a phone they are at the top of the tools page. */}
-            {to === '/tools' && (
-              <span className="ws-kinds">
-                {groups.map((g) => <Link key={g.id} to={`/tools/${g.id}`} aria-current={g.id === group ? 'true' : undefined}>{g.title}</Link>)}
-              </span>
-            )}
-          </React.Fragment>
+        {links.map(({ to, label, more, icon: Icon, end }) => (
+          <NavLink key={to} to={to} end={end}>
+            <Icon size={19} strokeWidth={1.7} />
+            <span>{label}{more && <span className="ws-more-name">{more}</span>}</span>
+          </NavLink>
         ))}
       </nav>
       {/* About and Docs live in the top bar now; the sidebar stays focused on the tools. */}

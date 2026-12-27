@@ -1,9 +1,10 @@
 import fs from 'node:fs';
 import { expect, test } from './helpers';
+import { asPhoto, facePhoto } from './made';
 
 const PAGES: Array<[string, RegExp]> = [
   ['/', /./], ['/messages', /^Messages$/], ['/messages/generate', /^Messages$/], ['/video-downloader', /^Video Studio$/], ['/about', /./],
-  ['/tools', /^All tools$/], ['/tools/pictures', /^Picture tools$/], ['/tools/merge-pdf', /^Merge PDF$/], ['/tools/crop-picture', /^Crop picture$/], ['/tools/web', /^QR code$/], ['/tools/qr-code', /^QR code$/],
+  ['/passport-photo', /^Passport photo$/], ['/scan', /^Scan a document$/], ['/qr-code', /^QR code$/], ['/tools/web', /^QR code$/], ['/tools', /./],
 ];
 
 for (const [path, heading] of PAGES) {
@@ -16,6 +17,44 @@ for (const [path, heading] of PAGES) {
     }
   });
 }
+
+test('the picture editor fits the screen, with nothing cut off', async ({ page }) => {
+  await page.goto('/');
+  const png = await page.evaluate(() => { const c = Object.assign(document.createElement('canvas'), { width: 900, height: 600 }); c.getContext('2d')!.fillRect(0, 0, 900, 600); return c.toDataURL('image/png').split(',')[1]; });
+  await page.locator('main input[type=file]').first().setInputFiles({ name: 'night.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+  for (const job of ['resize', 'crop', 'rotate']) {
+    await page.locator('.ws-pick select').selectOption(job);
+    await expect(page.locator('.tl-crop canvas')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    expect(await page.locator('.ws-side').evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(1);
+  }
+});
+
+test('passport photos and scanning fit the screen', async ({ page }) => {
+  const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  await page.goto('/passport-photo');
+  const me = asPhoto('a photo with quite a long name, as phones like to give them.jpg', await facePhoto(page));
+  await page.locator('main input[type=file]').first().setInputFiles(me);
+  await page.getByRole('combobox', { name: 'Country' }).selectOption('Canada');
+  await page.getByRole('combobox', { name: 'What for' }).selectOption({ label: 'Visitor visa' });
+  await expect(page.getByRole('link', { name: /^Download photo/ })).toBeVisible({ timeout: 20_000 });
+  await fits();
+  await page.getByRole('radio', { name: 'A4' }).check();
+  await expect(page.getByRole('img', { name: 'Your sheet with 28 photos' })).toBeVisible();
+  // What the “i” says stays inside the window, wherever the “i” is.
+  for (const about of await page.locator('.in > button').all()) {
+    await about.click();
+    const tip = (await page.locator('.in-tip').boundingBox())!;
+    expect(tip.x).toBeGreaterThanOrEqual(0); expect(tip.x + tip.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.in-tip')).toHaveCount(0);
+  }
+  await fits();
+  await page.goto('/scan');
+  await page.locator('main input[type=file]').first().setInputFiles([me, me, me]);
+  await expect(page.locator('.sc-card.is-ready')).toHaveCount(3);
+  await fits();
+});
 
 test('missing pages show the 404 view, missing API routes are JSON', async ({ page, request }) => {
   await page.goto('/no/such/page');
@@ -30,6 +69,9 @@ test('missing pages show the 404 view, missing API routes are JSON', async ({ pa
 test('navigation moves between tools', async ({ page }) => {
   await page.goto('/');
   const nav = page.getByRole('navigation', { name: 'Main navigation' });
+  await expect(nav.getByRole('link')).toHaveText(['Convert', 'Passport photo', 'Scan a document', 'QR code', 'Video', 'Messages']);
+  // Nothing in the menu may be cut off, also where it is a bar at the bottom of a phone.
+  expect(await nav.locator('a > span').evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent))).toEqual([]);
   await nav.getByRole('link', { name: 'Video' }).click();
   await expect(page).toHaveURL('/video-downloader');
   await nav.getByRole('link', { name: 'Messages' }).click();
@@ -64,6 +106,7 @@ test('image conversion stays in the browser', async ({ page }) => {
   const sent: string[] = [];
   page.on('request', (r) => { if (r.method() !== 'GET') sent.push(r.url()); });
   await page.locator('input[type=file]').first().setInputFiles({ name: 'square.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+  await page.locator('.ws-pick select').selectOption('jpg');
   await page.locator('.ws-go').first().click();
   const saved = page.waitForEvent('download');
   await page.locator('a[download="square.jpg"]').first().click();
@@ -100,6 +143,7 @@ test('a long file name keeps every control on the screen, and a bad file shows a
   await page.goto('/');
   const name = `${'a very long file name that keeps going '.repeat(4)}.png`;
   await page.locator('input[type=file]').first().setInputFiles({ name, mimeType: 'image/png', buffer: Buffer.from('not an image') });
+  await page.locator('.ws-pick select').selectOption('jpg');
   const width = page.viewportSize()!.width;
   for (const part of ['.ws-file', '.ws-file .ws-pick', '.ws-file .ws-x', '.ws-file .ws-mark', '.ws-go', '.ws-side .ws-panel', '.ws-settings']) {
     const box = (await page.locator(part).first().boundingBox())!;

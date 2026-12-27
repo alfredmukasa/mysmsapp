@@ -1,19 +1,21 @@
 /** The part of the account page that shows what someone has done and used on this device. */
 import React, { useState } from 'react';
-import { CirclePlay, MessageSquareText, RefreshCw, Wrench, type LucideIcon } from 'lucide-react';
+import { CirclePlay, IdCard, MessageSquareText, QrCode, RefreshCw, ScanLine, type LucideIcon } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { clearActivity, type Activity } from './activity';
 import { size } from './plan';
-import { toolById } from './tools/catalog';
 
-/** The pages that are not in the list of tools. */
 type Place = { title: string; to: string; Icon: LucideIcon };
 const PLACES = new Map<string, Place>([
   ['convert', { title: 'Convert', to: '/', Icon: RefreshCw }],
+  ['passport-photo', { title: 'Passport photo', to: '/passport-photo', Icon: IdCard }],
+  ['scan', { title: 'Scan a document', to: '/scan', Icon: ScanLine }],
+  ['qr-code', { title: 'QR code', to: '/qr-code', Icon: QrCode }],
   ['video', { title: 'Video Studio', to: '/video-downloader', Icon: CirclePlay }],
   ['messages', { title: 'Messages', to: '/messages', Icon: MessageSquareText }],
 ]);
-const placeOf = (id: string): Place => { const t = toolById(id); return t ? { title: t.title, to: `/tools/${t.id}`, Icon: t.Icon } : PLACES.get(id) ?? { title: 'Another tool', to: '/tools', Icon: Wrench }; };
+/** Work done with a tool that has since gone keeps its name, and leads to Convert. */
+const placeOf = (id: string, name = 'Another tool'): Place => PLACES.get(id) ?? { title: name, to: '/', Icon: RefreshCw };
 
 const words = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
 const ago = (at: number) => {
@@ -34,7 +36,7 @@ export function ActivityPanel({ email, activity }: { email: string; activity: Ac
       <div className="ac-empty">
         <p>Nothing yet. What you do while you are signed in shows up here.</p>
         <Link className="ws-btn ac-tiny" to="/">Convert a file</Link>
-        <Link className="ws-btn ws-btn-line ac-tiny" to="/tools">See the tools</Link>
+        <Link className="ws-btn ws-btn-line ac-tiny" to="/qr-code">Make a QR code</Link>
       </div>
     );
   }
@@ -56,7 +58,7 @@ export function ActivityPanel({ email, activity }: { email: string; activity: Ac
           <h3 className="ac-sub">Used most</h3>
           <ul className="ac-bars">
             {top.map(([id, times]) => {
-              const { title, to } = placeOf(id);
+              const { title, to } = placeOf(id, activity.last.find((d) => d.tool === id)?.what);
               return <li key={id} style={bar(times)}><Link to={to}>{title}</Link><b>{times === 1 ? '1 time' : `${times.toLocaleString()} times`}</b><i aria-hidden="true" /></li>;
             })}
             {rest > 0 && <li style={bar(rest)}><span>Other tools</span><b>{rest === 1 ? '1 time' : `${rest.toLocaleString()} times`}</b><i aria-hidden="true" /></li>}
