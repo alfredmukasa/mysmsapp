@@ -1,28 +1,29 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense } from 'react';
 import { Link, Navigate, Route, BrowserRouter as Router, Routes, useLocation } from 'react-router-dom';
 import HomePage from './Pages/HomePage';
 import AboutPage from './Pages/AboutPage';
 import { AppNav, AuthHeader, Footer, TopBar } from './workspace/Chrome';
 import { AccountPrompt } from './workspace/AccountPrompt';
 import { SaveNotice } from './workspace/SaveNotice';
+import { page } from './workspace/fresh';
 import './Styles/workspace.css';
 import './Styles/account.css';
 import './Styles/tools.css';
 
 // Heavy routes are code-split so their deps (Lottie, jsPDF, react-player)
 // load only when the user opens them.
-const QrPage = lazy(() => import('./Pages/QrPage'));
-const PassportPage = lazy(() => import('./Pages/PassportPage'));
-const ScanPage = lazy(() => import('./Pages/ScanPage'));
-const VideoDownload = lazy(() => import('./Pages/VideoDownload'));
-const Messages = lazy(() => import('./Pages/Messages'));
-const AuthPage = lazy(() => import('./Pages/AuthPage'));
-const AccountPage = lazy(() => import('./Pages/AccountPage'));
-const PricingPage = lazy(() => import('./Pages/PricingPage'));
-const DocsPage = lazy(() => import('./Pages/DocsPage'));
-const TermsPage = lazy(() => import('./Pages/TermsPage'));
-const RefundPage = lazy(() => import('./Pages/RefundPage'));
-const SettingsPage = lazy(() => import('./Pages/SettingsPage'));
+const QrPage = page(() => import('./Pages/QrPage'));
+const PassportPage = page(() => import('./Pages/PassportPage'));
+const ScanPage = page(() => import('./Pages/ScanPage'));
+const VideoDownload = page(() => import('./Pages/VideoDownload'));
+const Messages = page(() => import('./Pages/Messages'));
+const AuthPage = page(() => import('./Pages/AuthPage'));
+const AccountPage = page(() => import('./Pages/AccountPage'));
+const PricingPage = page(() => import('./Pages/PricingPage'));
+const DocsPage = page(() => import('./Pages/DocsPage'));
+const TermsPage = page(() => import('./Pages/TermsPage'));
+const RefundPage = page(() => import('./Pages/RefundPage'));
+const SettingsPage = page(() => import('./Pages/SettingsPage'));
 
 const RouteFallback = () => (
   <main className="ws">

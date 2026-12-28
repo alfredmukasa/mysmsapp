@@ -37,5 +37,9 @@ export function secure(response: Response): Response {
   return out;
 }
 
-/** The `_headers` file for the site's own files. */
-export const headersFile = () => ['/*', ...Object.entries(PAGE_HEADERS).map(([k, v]) => `  ${k}: ${v}`), '/assets/*', '  Cache-Control: public, max-age=31536000, immutable', ''].join('\n');
+/**
+ * The `_headers` file for the site's own files.
+ * A file that isn't there is answered with the home page, also for a moment after a release while the new files
+ * spread. So browsers ask each time whether a file is still right; one that has not changed is not sent again.
+ */
+export const headersFile = () => ['/*', ...Object.entries(PAGE_HEADERS).map(([k, v]) => `  ${k}: ${v}`), '/assets/*', '  Cache-Control: public, max-age=0, must-revalidate', ''].join('\n');
