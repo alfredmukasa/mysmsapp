@@ -121,6 +121,8 @@ function pageHtml(o: { title: string; desc: string; origin: string; cardUrl: str
   return `<!doctype html><html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${t} · My SMS App</title>
+<link rel="icon" type="image/svg+xml" href="${home}/favicon.svg">
+<link rel="apple-touch-icon" href="${home}/apple-touch-icon.png">
 <meta name="description" content="${d}">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="My SMS App">
@@ -142,7 +144,6 @@ body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:c
  background:radial-gradient(120% 90% at 80% 10%,rgba(255,255,255,.12),transparent 55%),linear-gradient(180deg,#000,#0c0c0f 60%,#121216)}
 .wrap{width:100%;max-width:560px;text-align:center}
 .brand{display:inline-flex;align-items:center;gap:8px;text-decoration:none;color:#f4f4f5;font-weight:700;font-size:18px;margin-bottom:18px}
-.brand .dot{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;background:#f4f4f5;color:#000;font-size:15px}
 .card{width:100%;height:auto;border-radius:18px;box-shadow:0 24px 60px rgba(0,0,0,.5);display:block}
 .cta{display:inline-block;margin-top:22px;padding:12px 22px;border-radius:999px;background:#f4f4f5;color:#000;
  text-decoration:none;font-weight:700;font-size:15px}
@@ -151,7 +152,7 @@ body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:c
 .foot a{color:#a1a1aa}
 </style></head>
 <body><main class="wrap">
-<a class="brand" href="${home}/"><span class="dot">✉</span> My SMS App</a>
+<a class="brand" href="${home}/"><img src="${home}/logo.svg" alt="" width="34" height="28"> My SMS App</a>
 <img class="card" src="${card}" alt="${d}" width="1200" height="630">
 <a class="cta" href="${home}/messages">Create your own message →</a>
 <p class="foot">Sent with <a href="${home}/">My SMS App</a> — messages to copy &amp; share. This link is temporary.</p>
@@ -163,6 +164,7 @@ function expiredHtml(origin: string): string {
   return `<!doctype html><html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>This message has expired · My SMS App</title>
+<link rel="icon" type="image/svg+xml" href="${home}/favicon.svg">
 <meta name="robots" content="noindex">
 <style>
 body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:28px 18px;text-align:center;

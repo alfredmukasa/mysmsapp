@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { withNext } from './account';
+import { Logo } from './Logo';
 import { useConfig } from '../api/client';
 import {
   ArrowLeft,
@@ -10,7 +11,6 @@ import {
   LayoutGrid,
   QrCode,
   type LucideIcon,
-  MessageSquareText,
   PenLine,
   ScanLine,
   SlidersHorizontal,
@@ -42,9 +42,7 @@ export function AppNav() {
         Skip to workspace
       </a>
       <NavLink className="ws-brand" to="/" end>
-        <span className="ws-brand-icon">
-          <MessageSquareText size={17} strokeWidth={1.8} />
-        </span>
+        <Logo />
         <span>
           My SMS App
           <small className="ws-brand-caption">Everyday tools</small>
@@ -118,7 +116,7 @@ export function AuthHeader() {
         <ArrowLeft size={18} strokeWidth={1.8} />
       </button>
       <NavLink className="ws-brand" to="/" end>
-        <span className="ws-brand-icon"><MessageSquareText size={17} strokeWidth={1.8} /></span>
+        <Logo />
         <span>My SMS App<small className="ws-brand-caption">Everyday tools</small></span>
       </NavLink>
     </header>

@@ -5,6 +5,7 @@
    occasion and the avatar overlapping the bubble's top-left corner. */
 
 import type { TextSize } from './data';
+import { drawLogo } from '../logo';
 
 export type CardInput = {
   text: string;
@@ -178,7 +179,9 @@ export async function composeCard(input: CardInput): Promise<Blob> {
   ctx.textAlign = 'center';
   ctx.fillStyle = '#f4f4f5';
   ctx.font = `700 26px 'Geist Variable', system-ui, sans-serif`;
-  ctx.fillText('✉  My SMS App', W / 2, H - 46);
+  const mark = 34; const gap = 12; const named = ctx.measureText('My SMS App').width;
+  drawLogo(ctx, (W - mark - gap - named) / 2, H - 68, mark);
+  ctx.fillText('My SMS App', (W + mark + gap) / 2, H - 46);
   ctx.fillStyle = 'rgba(255,255,255,.55)';
   ctx.font = `20px 'Geist Variable', system-ui, sans-serif`;
   ctx.fillText('messages to copy & share', W / 2, H - 20);

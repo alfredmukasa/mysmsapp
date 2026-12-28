@@ -158,10 +158,11 @@ test('a long file name keeps every control on the screen, and a bad file shows a
 
 test('the live site is blue and a copy on this machine is green', async ({ page }) => {
   const live = process.env.E2E_BASE_URL && !/^https?:\/\/(localhost|127\.0\.0\.1)[:/]?/.test(process.env.E2E_BASE_URL);
-  const colour = live ? 'rgb(77, 141, 255)' : 'rgb(52, 199, 123)';
+  const accent = live ? '77, 141, 255' : '52, 199, 123';
   for (const path of ['/', '/messages', '/signin']) {
     await page.goto(path);
-    await expect(page.locator('.ws-brand-icon').first(), path).toHaveCSS('background-color', colour);
+    await expect(page.locator('.ws-brand .ws-logo').first(), path).toBeVisible(); // the logo itself is the same green on both
+    await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()), { message: path }).toBe(accent);
   }
 });
 

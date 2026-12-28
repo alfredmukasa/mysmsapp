@@ -58,15 +58,9 @@
   white-space: nowrap;
 }
 
-.ws-brand-icon {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
+.ws-logo {
+  display: block;
   flex: none;
-  border-radius: 7px;
-  background: var(--press);
-  color: #fff;
 }
 
 .ws-brand-caption {
@@ -1717,7 +1711,6 @@ body { background: var(--bg); }
   background-attachment: fixed;
 }
 .ws-shell-header { background: rgba(255, 255, 255, 0.03); backdrop-filter: blur(14px); }
-.ws-brand-icon { background: rgb(var(--accent)); color: #000; }
 .form-control, .form-select, .form-control:focus, .form-select:focus {
   background-color: rgba(255, 255, 255, 0.06);
   border-color: var(--line);
