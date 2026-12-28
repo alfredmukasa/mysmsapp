@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import { defineConfig, type PluginOption } from 'vite';
 import react from '@vitejs/plugin-react';
 import { headersFile } from './worker/src/headers.ts';
@@ -37,9 +38,12 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
   }
   return {
     plugins,
+    // The Outlook reader asks for a large library of old alphabets, which browsers already know.
+    resolve: { alias: { 'iconv-lite': fileURLToPath(new URL('./src/workspace/office/iconv.ts', import.meta.url)) } },
     // Every Cloudflare build serves the API from its own address.
     define: cloudflareBuild ? { 'import.meta.env.VITE_API_BASE_URL': JSON.stringify('/api') } : {},
-    server: { open: full || !cloudflareBuild },
+    // Test reports are web pages too. Writing one must not reload the app someone has open.
+    server: { open: full || !cloudflareBuild, watch: { ignored: ['**/playwright-report/**', '**/test-results/**'] } },
     build: cloudflareBuild ? {} : { outDir: 'build' },
   };
 });

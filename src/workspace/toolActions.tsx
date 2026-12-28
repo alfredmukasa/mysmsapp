@@ -1,16 +1,23 @@
 import React from 'react';
 import type { LucideIcon } from 'lucide-react';
-import { Combine, FileText, FileType, FileUp, Gauge, Minimize2, Replace, Scaling, ScanText, Scissors } from 'lucide-react';
+import { Combine, FileText, FileType, FileUp, Gauge, Mail as MailIcon, Minimize2, Replace, Scaling, ScanText, Scissors, Table2 } from 'lucide-react';
 import { convertOnServer } from '../api/client';
 import { changesIn, editJob, editPlan, editProblem, isStretched, startEdit, type Edit } from './edit';
 import { Choice, Colour, Field, NumberBox, Slider, TextBox } from './fields';
+import { CsvControls, MailControls, PaperSize, SheetControls, TablesControls, TakeControls } from './office/controls';
 import { extFor, fitUnder, loadBitmap, loadPages, newCanvas, outType, processImage, type Fit } from './images';
+import type { Sheet } from './office/book';
+import type { Lines } from './office/bookToPdf';
+import type { Take } from './office/docxToBook';
+import type { Attached } from './office/mailTo';
+import type { Sheets } from './office/pdfToBook';
+import { usualPaper, type PaperName } from './paperSize';
 import type { PaperChoice } from './pdf/fromPictures';
 // The heavy parts (reading and writing PDFs and Word files) are fetched when they are first used.
 const core = () => import('./pdf/core');
 const pdfjs = () => import('./pdf/pdfjs');
 
-export type FileKind = 'pdf' | 'docx' | 'image' | 'server';
+export type FileKind = 'pdf' | 'docx' | 'sheet' | 'mail' | 'image' | 'server';
 export type CategoryId = 'documents' | 'images';
 
 export type ToolOptions = Edit & {
@@ -24,6 +31,18 @@ export type ToolOptions = Edit & {
   /** The pages of a PDF made from pictures. */
   page: PaperChoice;
   edge: '0' | '24' | '48';
+  /** The paper for spreadsheets and emails. */
+  paper: PaperName;
+  /** Thin lines between cells, for sheets that have none of their own. */
+  lines: Lines;
+  /** What stands between the columns of a CSV, and how its numbers are written. */
+  mark: ',' | ';' | '\t';
+  numbers: 'shown' | 'full';
+  /** What of a Word file goes into Excel. */
+  take: Take;
+  /** Tables of a PDF each on a sheet, or all on one. */
+  sheets: Sheets;
+  attached: Attached;
 };
 
 export const defaultOptions: ToolOptions = {
@@ -36,12 +55,21 @@ export const defaultOptions: ToolOptions = {
   under: '200',
   page: 'picture',
   edge: '0',
+  paper: usualPaper(),
+  lines: 'light',
+  mark: ',',
+  numbers: 'shown',
+  take: 'tables',
+  sheets: 'each',
+  attached: 'beside',
 };
 
 export type ToolOutput = { name: string; blob: Blob; url: string };
 export type ToolResult = {
   outputs: ToolOutput[];
   text?: string;
+  /** The tables that were found, so they can be checked. */
+  tables?: Sheet[];
   message: string;
   failures?: string[];
   /** Things worth knowing about the result. */
@@ -56,7 +84,7 @@ export type RunContext = {
   onProgress?: (pct: number) => void;
 };
 
-type ControlProps = {
+export type ControlProps = {
   options: ToolOptions;
   set: (patch: Partial<ToolOptions>) => void;
 };
@@ -82,6 +110,9 @@ export type ToolAction = {
 
 const out = (name: string, blob: Blob): ToolOutput => ({ name, blob, url: URL.createObjectURL(blob) });
 const stem = (name: string) => name.replace(/\.[^.]+$/, '');
+const counted = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
+const pdfOf = (bytes: Uint8Array) => new Blob([bytes as BlobPart], { type: 'application/pdf' });
+const textFile = (file: File, text: string) => out(`${stem(file.name)}.txt`, new Blob([text], { type: 'text/plain;charset=utf-8' }));
 const total = (files: File[]) => files.reduce((n, f) => n + f.size, 0);
 
 /* Shared preview: extract plain text from a .docx. */
@@ -278,6 +309,156 @@ export const actions: ToolAction[] = [
       return { outputs: [out(`${stem(file.name)}.pdf`, new Blob([bytes], { type: 'application/pdf' }))], message: `Converted ${pages} page${pages === 1 ? '' : 's'}.`, notes };
     },
   },
+  {
+    id: 'word-to-excel',
+    kind: 'docx',
+    category: 'documents',
+    label: 'Word to Excel',
+    hint: 'Its tables as sheets',
+    Icon: Table2,
+    Controls: TakeControls,
+    run: async ([file], { options }) => {
+      const [{ docxToBook }, { writeXlsx }] = await Promise.all([import('./office/docxToBook'), import('./office/writeXlsx')]);
+      const book = await docxToBook(file, options.take);
+      const { blob, notes } = await writeXlsx(book.sheets);
+      return { outputs: [out(`${stem(file.name)}.xlsx`, blob)], tables: book.sheets, message: `Saved ${counted(book.sheets.length, 'sheet')}.`, notes: [...book.notes, ...notes] };
+    },
+  },
+  {
+    id: 'word-to-text',
+    kind: 'docx',
+    category: 'documents',
+    label: 'Word to text',
+    hint: 'Extract as .txt',
+    Icon: FileText,
+    run: async ([file]) => {
+      const text = await docxPreview(file).catch(() => { throw new Error('This Word file can’t be opened. It may be damaged or locked with a password.'); });
+      if (!text) throw new Error('No words were found in this Word file.');
+      return { outputs: [textFile(file, text)], text, message: 'Text extracted.' };
+    },
+  },
+  {
+    id: 'pdf-to-excel',
+    kind: 'pdf',
+    category: 'documents',
+    label: 'PDF to Excel',
+    hint: 'Its tables as sheets',
+    Icon: Table2,
+    Controls: TablesControls,
+    run: async ([file], { options, onProgress }) => {
+      const [{ pdfToBook }, { writeXlsx }] = await Promise.all([import('./office/pdfToBook'), import('./office/writeXlsx')]);
+      const book = await pdfToBook(file, options.sheets, onProgress);
+      const { blob, notes } = await writeXlsx(book.sheets);
+      return { outputs: [out(`${stem(file.name)}.xlsx`, blob)], tables: book.sheets, message: `Found ${counted(book.tables, 'table')}.`, notes: [...book.notes, ...notes] };
+    },
+  },
+  /* Documents · Excel and CSV */
+  {
+    id: 'sheet-to-pdf',
+    lane: 'word',
+    kind: 'sheet',
+    category: 'documents',
+    label: 'Excel to PDF',
+    hint: 'Fitted to the page',
+    Icon: FileUp,
+    Controls: SheetControls,
+    run: async ([file], { options, onProgress }) => {
+      const [{ readBook }, { bookToPdf }] = await Promise.all([import('./office/readBook'), import('./office/bookToPdf')]);
+      const { bytes, pages, notes } = await bookToPdf(await readBook(file), { paper: options.paper, lines: options.lines, title: stem(file.name) }, onProgress);
+      return { outputs: [out(`${stem(file.name)}.pdf`, pdfOf(bytes))], message: `Converted ${counted(pages, 'page')}.`, notes };
+    },
+  },
+  {
+    id: 'sheet-to-word',
+    kind: 'sheet',
+    category: 'documents',
+    label: 'Excel to Word',
+    hint: 'Tables you can edit',
+    Icon: FileType,
+    Controls: PaperSize,
+    run: async ([file], { options }) => {
+      const [{ readBook }, { bookToWord }] = await Promise.all([import('./office/readBook'), import('./office/bookToWord')]);
+      const { blob, notes } = await bookToWord(await readBook(file), { paper: options.paper, title: stem(file.name) });
+      return { outputs: [out(`${stem(file.name)}.docx`, blob)], message: 'Saved as a Word document.', notes };
+    },
+  },
+  {
+    id: 'sheet-to-excel',
+    kind: 'sheet',
+    category: 'documents',
+    label: 'CSV to Excel',
+    hint: 'A real .xlsx',
+    Icon: Table2,
+    run: async ([file]) => {
+      const [{ readBook }, { writeXlsx }] = await Promise.all([import('./office/readBook'), import('./office/writeXlsx')]);
+      const book = await readBook(file);
+      const { blob, notes } = await writeXlsx(book.sheets);
+      return { outputs: [out(`${stem(file.name)}.xlsx`, blob)], message: 'Saved as an Excel file.', notes: [...book.notes, ...notes] };
+    },
+  },
+  {
+    id: 'sheet-to-csv',
+    kind: 'sheet',
+    category: 'documents',
+    label: 'Excel to CSV',
+    hint: 'One file for each sheet',
+    Icon: Table2,
+    Controls: CsvControls,
+    run: async ([file], { options }) => {
+      const [{ readBook }, { writeCsv, startsLikeFormula }, { sheetNames }] = await Promise.all([import('./office/readBook'), import('./office/csv'), import('./office/book')]);
+      const { sheets, notes } = await readBook(file);
+      const names = sheetNames(sheets.map((s) => s.name.replace(/["<>|]/g, ' ')));
+      return {
+        outputs: sheets.map((s, i) => out(sheets.length > 1 ? `${stem(file.name)}-${names[i]}.csv` : `${stem(file.name)}.csv`, writeCsv(s, { mark: options.mark, full: options.numbers === 'full' }))),
+        message: `Saved ${counted(sheets.length, 'CSV file')}.`,
+        notes: [...notes, ...(sheets.some(startsLikeFormula) ? ['Some cells start with =, +, - or @. Excel may read them as formulas when it opens the CSV.'] : [])],
+      };
+    },
+  },
+  /* Documents · email */
+  {
+    id: 'mail-to-pdf',
+    lane: 'word',
+    kind: 'mail',
+    category: 'documents',
+    label: 'Email to PDF',
+    hint: 'With sender, date and attachments',
+    Icon: MailIcon,
+    Controls: MailControls,
+    run: async ([file], { options, onProgress }) => {
+      const [{ readMail }, { mailToPdf }] = await Promise.all([import('./office/readMail'), import('./office/mailTo')]);
+      const { bytes, pages, files, notes } = await mailToPdf(await readMail(file), { paper: options.paper, attached: options.attached, title: stem(file.name) }, onProgress);
+      return { outputs: [out(`${stem(file.name)}.pdf`, pdfOf(bytes)), ...files.map((f) => out(f.name, f))], message: `Converted ${counted(pages, 'page')}.`, notes };
+    },
+  },
+  {
+    id: 'mail-to-word',
+    lane: 'word',
+    kind: 'mail',
+    category: 'documents',
+    label: 'Email to Word',
+    hint: 'A .docx you can edit',
+    Icon: MailIcon,
+    Controls: PaperSize,
+    run: async ([file], { options }) => {
+      const [{ readMail }, { mailToWord }] = await Promise.all([import('./office/readMail'), import('./office/mailTo')]);
+      const { blob, files, notes } = await mailToWord(await readMail(file), { paper: options.paper, title: stem(file.name) });
+      return { outputs: [out(`${stem(file.name)}.docx`, blob), ...files.map((f) => out(f.name, f))], message: 'Saved as a Word document.', notes };
+    },
+  },
+  {
+    id: 'mail-to-text',
+    kind: 'mail',
+    category: 'documents',
+    label: 'Email to text',
+    hint: 'Extract as .txt',
+    Icon: FileText,
+    run: async ([file]) => {
+      const [{ readMail }, { mailToText }] = await Promise.all([import('./office/readMail'), import('./office/mailTo')]);
+      const { text, files, notes } = await mailToText(await readMail(file));
+      return { outputs: [textFile(file, text), ...files.map((f) => out(f.name, f))], text, message: 'Text extracted.', notes };
+    },
+  },
   /* Images */
   {
     id: 'convert',
@@ -423,11 +604,13 @@ export const actions: ToolAction[] = [
   },
 ];
 
-const SERVER_EXT = /\.(doc|docm|dotx?|odt|rtf|txt|md|csv|xlsx?|xlsm|ods|pptx?|pptm|pps|ppsx|odp|key|pages|numbers|pub|wpd|xps|psd|psb|ai|eps|cr2|cr3|nef|arw|dng|orf|rw2|raf|raw|3fr|erf|mrw|pef|dcr|kdc|xcf|tga|pcx|ppm|dwg|dxf)$/;
+const SERVER_EXT = /\.(doc|docm|dotx?|odt|rtf|txt|md|xls|xlsb|ods|pptx?|pptm|pps|ppsx|odp|key|pages|numbers|pub|wpd|xps|psd|psb|ai|eps|cr2|cr3|nef|arw|dng|orf|rw2|raf|raw|3fr|erf|mrw|pef|dcr|kdc|xcf|tga|pcx|ppm|dwg|dxf)$/;
 
 export const detectKind = (file: File): FileKind | null => {
   const name = file.name.toLowerCase();
   if (file.type.startsWith('image/') || /\.(png|jpe?g|jfif|webp|gif|bmp|avif|heic|heif|svgz?|ico|tiff?)$/.test(name)) return 'image';
+  if (/\.(xlsx|xlsm|xltx|csv|tsv)$/.test(name)) return 'sheet';
+  if (/\.(eml|msg)$/.test(name)) return 'mail';
   if (SERVER_EXT.test(name)) return 'server';
   if (file.type === 'application/pdf' || name.endsWith('.pdf')) return 'pdf';
   if (name.endsWith('.docx') || file.type.includes('officedocument.wordprocessing')) return 'docx';

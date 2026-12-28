@@ -157,7 +157,8 @@ test('a long file name keeps every control on the screen, and a bad file shows a
 });
 
 test('the live site is blue and a copy on this machine is green', async ({ page }) => {
-  const colour = process.env.E2E_BASE_URL ? 'rgb(77, 141, 255)' : 'rgb(52, 199, 123)';
+  const live = process.env.E2E_BASE_URL && !/^https?:\/\/(localhost|127\.0\.0\.1)[:/]?/.test(process.env.E2E_BASE_URL);
+  const colour = live ? 'rgb(77, 141, 255)' : 'rgb(52, 199, 123)';
   for (const path of ['/', '/messages', '/signin']) {
     await page.goto(path);
     await expect(page.locator('.ws-brand-icon').first(), path).toHaveCSS('background-color', colour);
@@ -186,4 +187,35 @@ test('the top bar lines up with the sidebar and stays; the footer rests at the b
   }
   await page.locator('.ws-foot').getByRole('link', { name: 'About' }).click();
   await expect(page).toHaveURL(/\/about$/);
+});
+
+test.describe('right after a release', () => {
+  // A missing file is answered with the home page. Only a built copy has these files.
+  test.skip(!process.env.E2E_BASE_URL || /localhost|127\.0\.0\.1/.test(process.env.E2E_BASE_URL), 'needs a built copy');
+  test.use({ allow: [[/text\/html|MIME type|dynamically imported/], { scope: 'test' }] });
+  const gone = { status: 200, contentType: 'text/html', body: '<!doctype html><title>Home</title>' };
+
+  test('a page whose file is gone loads the new site by itself', async ({ page }) => {
+    let asked = 0;
+    await page.route(/\/assets\/ScanPage-.*\.js/, (r) => { asked += 1; return asked === 1 ? r.fulfill(gone) : r.continue(); });
+    await page.goto('/');
+    await page.getByRole('link', { name: /Scan/ }).first().click();
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Scan');
+    expect(asked).toBe(2);
+  });
+
+  test('a page that stays away says so, and a converter says the site was updated', async ({ page }) => {
+    await page.route(/\/assets\/(ScanPage|readBook|csv)-.*\.js/, (r) => r.fulfill(gone));
+    await page.goto('/scan');
+    await expect(page.getByRole('alert')).toContainText('can’t be loaded right now');
+    await page.goto('/');
+    await page.locator('main input[type=file]').first().setInputFiles({ name: 'list.csv', mimeType: 'text/csv', buffer: Buffer.from('a,b\n1,2\n') });
+    await page.locator('.ws-pick select').selectOption('pdf');
+    await page.locator('.ws-go').click();
+    await expect(page.locator('.ws-err')).toHaveText('The site was just updated. Reload the page and try again.');
+  });
+
+  test('a wrong answer is never kept by the browser', async ({ request }) => {
+    for (const path of ['/assets/not-there-12345678.js', '/']) expect((await request.get(path)).headers()['cache-control'], path).toMatch(/max-age=0|no-store|no-cache/);
+  });
 });

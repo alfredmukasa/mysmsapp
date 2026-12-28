@@ -130,7 +130,7 @@ export function Footer() {
   const { pathname } = useLocation();
   return (
     <footer className="ws-foot">
-      <span>{pathname === '/' ? 'Pictures, PDFs and Word files convert on your device.' : `© ${new Date().getFullYear()} My SMS App`}</span>
+      <span>{pathname === '/' ? 'Pictures, PDFs, Word, Excel and email convert on your device.' : `© ${new Date().getFullYear()} My SMS App`}</span>
       <nav aria-label="Footer"><Link to="/pricing">Pricing</Link><Link to="/about">About</Link><Link to="/docs">Docs</Link><Link to="/terms">Terms</Link><Link to="/refunds">Refunds</Link></nav>
     </footer>
   );

@@ -28,12 +28,12 @@ const watch = (page: Page) => page.evaluate(() => {
 const seen = (page: Page) => page.evaluate(() => (window as unknown as { seen: { most: number; started: string[] } }).seen);
 
 const PICTURE = ['JPG', 'PNG', 'WebP', 'PDF', 'Text (OCR)', 'Compress', 'Resize', 'Crop', 'Rotate'];
-const PDF = ['Word', 'Text', 'Compress', 'Split'];
+const PDF = ['Word', 'Excel', 'Text', 'Compress', 'Split'];
 
 test('each file offers only the jobs that suit it, in its own list and in the one at the top', async ({ page }) => {
   await page.goto('/');
   await addFiles(page, [asPhoto('beach.jpg', await photo(page, 300, 200)), await makePdf('plan.pdf', ['One']), office(), { name: 'notes.md', mimeType: 'text/markdown', buffer: Buffer.from('# Hi') }, { name: 'shot.cr2', mimeType: '', buffer: Buffer.from('raw') }]);
-  for (const [name, jobs] of [['beach.jpg', PICTURE], ['plan.pdf', PDF], ['office.docx', ['PDF']], ['notes.md', ['PDF']], ['shot.cr2', ['JPG', 'PNG', 'WebP']]] as const) {
+  for (const [name, jobs] of [['beach.jpg', PICTURE], ['plan.pdf', PDF], ['office.docx', ['PDF', 'Excel', 'Text']], ['notes.md', ['PDF']], ['shot.cr2', ['JPG', 'PNG', 'WebP']]] as const) {
     await expect(job(page, name).locator('option:not([hidden])')).toHaveText([...jobs]);
     await row(page, name).locator('.ws-file-name').click();
     await expect(await topList(page)).toHaveText([...jobs]);
@@ -51,6 +51,7 @@ test('one press does every job that is ready, side by side, and leaves the rest 
   await job(page, 'later.jpg').selectOption('crop'); // no part is chosen
   await job(page, 'beach.jpg').selectOption('png');
   await job(page, 'plan.pdf').selectOption('txt');
+  await job(page, 'office.docx').selectOption('pdf');
   await expect(row(page, 'later.jpg')).toContainText('Not set up yet');
   await watch(page);
   await expect(main(page)).toHaveText('Start 4 jobs');
@@ -84,12 +85,13 @@ test('a document can be converted by itself while a photo waits with its crop', 
   await page.goto('/');
   await addFiles(page, [asPhoto('face.jpg', await photo(page, 900, 600)), office()], 'crop');
   await choose(page, 'Square');
+  await job(page, 'office.docx').selectOption('pdf');
   await row(page, 'office.docx').getByRole('button', { name: 'Convert only office.docx' }).click();
   await expect(mark(page, 'office.docx')).toHaveAttribute('data-status', 'done');
   await expect(mark(page, 'face.jpg')).toHaveAttribute('data-status', 'idle');
   await expect(page.getByLabel('Width')).toHaveValue('600'); // the part that was chosen is still there
   await expect(main(page)).toHaveText('Crop 1 file');
-  // Word files have one job, so there is nothing to give the others.
+  // Until this file has a job of its own, there is nothing to give the others.
   await page.locator('main input[type=file]').first().setInputFiles({ ...office(), name: 'second.docx' });
   await row(page, 'second.docx').locator('.ws-file-name').click();
   await expect(page.getByRole('button', { name: /Use for all/ })).toHaveCount(0);

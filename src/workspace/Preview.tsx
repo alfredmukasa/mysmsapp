@@ -7,13 +7,17 @@ import { createPortal } from 'react-dom';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Expand, Loader2, PanelRightClose, ZoomIn, ZoomOut } from 'lucide-react';
 import { FileIcon } from './fileVisuals';
+import type { Sheet as Table } from './office/book';
+import { SheetView } from './SheetView';
 
 type Size = { width: number; height: number };
 /** Something with pages: a PDF, or one or more pictures. */
 const PICTURE = /\.(png|jpe?g|jfif|webp|gif|bmp|avif|heic|heif|svg|ico|tiff?)$/i;
-const kindOf = (f: File): 'pdf' | 'word' | 'picture' | null => {
+const kindOf = (f: File): 'pdf' | 'word' | 'sheet' | 'mail' | 'picture' | null => {
   if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) return 'pdf';
   if (/\.docx$/i.test(f.name)) return 'word';
+  if (/\.(xlsx|xlsm|xltx|csv|tsv)$/i.test(f.name)) return 'sheet';
+  if (/\.(eml|msg)$/i.test(f.name)) return 'mail';
   return PICTURE.test(f.name) || (f.type.startsWith('image/') && !/\.\w+$/.test(f.name)) ? 'picture' : null;
 };
 
@@ -93,11 +97,22 @@ const Sheet = ({ source, index, width, root }: { source: Source; index: number; 
 
 /* ---- the large one ---- */
 
-type Shown = { source?: Source; text?: string; busy?: boolean };
+type Shown = { source?: Source; text?: string; tables?: Table[]; busy?: boolean };
+/** The words of a file whose real pages are laid out later, when someone wants to read them. */
+const wordsOf = async (file: File, kind: 'word' | 'mail') => {
+  if (kind === 'word') return (await import('./toolActions')).docxPreview(file);
+  const [{ readMail }, { mailToText }] = await Promise.all([import('./office/readMail'), import('./office/mailTo')]);
+  return (await mailToText(await readMail(file))).text;
+};
+const pagesOf = async (file: File, kind: 'word' | 'mail') => {
+  if (kind === 'word') return (await (await import('./pdf/wordToPdf')).wordToPdf(file)).bytes;
+  const [{ readMail }, { mailToPdf }, { usualPaper }] = await Promise.all([import('./office/readMail'), import('./office/mailTo'), import('./paperSize')]);
+  return (await mailToPdf(await readMail(file), { paper: usualPaper(), attached: 'list', title: file.name })).bytes;
+};
 const STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 
 /** Slides in over the page. Esc, the button, the handle on its edge or a click beside it hides it again. */
-export function Reader({ name, shown: { source, text, busy }, at, onPage, onHidden }: { name: string; shown: Shown; /** The page to open on, counted from 0. */ at: number; onPage?: (index: number) => void; onHidden: () => void }) {
+export function Reader({ name, shown: { source, text, tables, busy }, at, onPage, onHidden }: { name: string; shown: Shown; /** The page to open on, counted from 0. */ at: number; onPage?: (index: number) => void; onHidden: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const view = useRef<HTMLDivElement>(null);
   const rail = useRef<HTMLDivElement>(null);
@@ -205,6 +220,7 @@ export function Reader({ name, shown: { source, text, busy }, at, onPage, onHidd
           <div className="rd-view" ref={view} onScroll={onScroll} tabIndex={0} role="region" aria-label="Pages of the file">
             {busy && <p className="rd-wait" role="status"><Loader2 size={20} className="tw-spin" aria-hidden="true" /> Opening…</p>}
             {text !== undefined && <article className="rd-text">{text || 'There are no words in this file.'}</article>}
+            {tables && <SheetView sheets={tables} />}
             {source && room.width > 0 && source.sizes.map((s, i) => (
               <figure key={i} className="rd-page" style={{ width: widthOf(s) }}>
                 <span style={{ aspectRatio: shape(s) }}><Sheet source={source} index={i} width={widthOf(s)} root={view} /></span>
@@ -229,7 +245,8 @@ export function Preview({ file, about }: { file: File; /** Shown when there is n
   const [at, setAt] = useState<number | null>(null);
   const last = useRef(0);
   const [seen, setSeen] = useState(false);
-  const { source, text } = shown;
+  const { source, text, tables } = shown;
+  const later = kind === 'word' || kind === 'mail';
   const row = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -238,31 +255,31 @@ export function Preview({ file, about }: { file: File; /** Shown when there is n
     const none = () => { if (!gone) setShown({}); };
     if (kind === 'pdf') openPages(file).then(keep, none);
     else if (kind === 'picture') openPicture(file).then(keep, none);
-    else if (kind === 'word') import('./toolActions').then(({ docxPreview }) => docxPreview(file)).then((t) => { if (!gone) setShown({ text: t }); }, none);
+    else if (kind === 'word' || kind === 'mail') wordsOf(file, kind).then((t) => { if (!gone) setShown({ text: t }); }, none);
+    else if (kind === 'sheet') import('./office/readBook').then(({ readBook }) => readBook(file)).then(({ sheets }) => { if (!gone) setShown({ tables: sheets }); }, none);
     else none();
     return () => { gone = true; open?.close(); };
   }, [file, kind]);
 
-  // A Word file shows its words at once. Its real pages are laid out only when someone wants to read them.
+  // A Word file or an email shows its words at once. Its real pages are laid out only when someone wants to read them.
   const [pages, setPages] = useState<Shown | null>(null);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   useEffect(() => () => pages?.source?.close(), [pages]);
   const open = (index: number) => {
     last.current = index; setAt(index); setSeen(true);
-    if (kind !== 'word' || pages) return;
+    if ((kind !== 'word' && kind !== 'mail') || pages) return;
     setPages({ busy: true });
     void (async () => {
       try {
-        const { wordToPdf } = await import('./pdf/wordToPdf');
-        const made = await openPages(new Blob([(await wordToPdf(file)).bytes], { type: 'application/pdf' }));
+        const made = await openPages(new Blob([(await pagesOf(file, kind)) as BlobPart], { type: 'application/pdf' }));
         if (alive.current) setPages({ source: made }); else made.close();
       } catch { if (alive.current) setPages({ text: text ?? '' }); }
     })();
   };
 
   const count = source?.sizes.length ?? 0;
-  const can = Boolean(source) || text !== undefined;
+  const can = Boolean(source) || text !== undefined || tables !== undefined;
   return (
     <>
       <div className="ws-panel pv">
@@ -289,13 +306,14 @@ export function Preview({ file, about }: { file: File; /** Shown when there is n
               {count > ROW && <button type="button" className="ws-more" onClick={() => open(ROW)}>+{count - ROW} more</button>}
             </div>
           )}
-          {text !== undefined && <button type="button" className="pv-words" onClick={() => open(0)} aria-label="Read this Word file"><span>{text || 'No text.'}</span></button>}
+          {text !== undefined && <button type="button" className="pv-words" onClick={() => open(0)} aria-label={kind === 'mail' ? 'Read this email' : 'Read this Word file'}><span>{text || 'No text.'}</span></button>}
+          {tables && <button type="button" className="pv-words" onClick={() => open(0)} aria-label="See the whole table"><SheetView sheets={tables} most={[14, 7]} small /></button>}
           {!shown.busy && !can && <div className="ws-empty"><FileIcon name={file.name} size={40} /><span>{about}</span></div>}
         </div>
       </div>
       {/* Once it has been hidden, a handle stays at the edge of the screen to bring it back on the same page. */}
       {seen && at === null && can && createPortal(<button type="button" className="rd-tab" onClick={() => open(last.current)} aria-label="Show preview" title="Show preview"><ChevronLeft size={18} aria-hidden="true" /></button>, document.body)}
-      {at !== null && <Reader name={file.name} shown={kind === 'word' ? pages ?? { busy: true } : shown} at={at} onPage={(i) => { last.current = i; }} onHidden={() => setAt(null)} />}
+      {at !== null && <Reader name={file.name} shown={later ? pages ?? { busy: true } : shown} at={at} onPage={(i) => { last.current = i; }} onHidden={() => setAt(null)} />}
     </>
   );
 }

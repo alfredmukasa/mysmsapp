@@ -1,12 +1,14 @@
 import { actions, detectKind, defaultOptions, type FileKind, type ToolAction, type ToolOptions } from './toolActions';
 
-export type Target = 'jpg' | 'png' | 'webp' | 'pdf' | 'txt' | 'word';
+export type Target = 'jpg' | 'png' | 'webp' | 'pdf' | 'txt' | 'word' | 'excel' | 'csv';
 export const targets: { id: Target; label: string }[] = [
   { id: 'jpg', label: 'JPG' },
   { id: 'png', label: 'PNG' },
   { id: 'webp', label: 'WebP' },
   { id: 'pdf', label: 'PDF' },
   { id: 'word', label: 'Word' },
+  { id: 'excel', label: 'Excel' },
+  { id: 'csv', label: 'CSV' },
   { id: 'txt', label: 'Text' },
 ];
 
@@ -34,12 +36,26 @@ export const services: Record<FileKind, Service[]> = {
   // Documents never become images — only other document formats.
   pdf: [
     { id: 'word', label: 'Word', actionId: 'to-word' },
+    { id: 'excel', label: 'Excel', actionId: 'pdf-to-excel' },
     { id: 'txt', label: 'Text', actionId: 'to-text' },
     { id: 'compress', label: 'Compress', actionId: 'compress' },
     { id: 'split', label: 'Split', actionId: 'split' },
   ],
   docx: [
     { id: 'pdf', label: 'PDF', actionId: 'word-to-pdf' },
+    { id: 'excel', label: 'Excel', actionId: 'word-to-excel' },
+    { id: 'txt', label: 'Text', actionId: 'word-to-text' },
+  ],
+  sheet: [
+    { id: 'pdf', label: 'PDF', actionId: 'sheet-to-pdf' },
+    { id: 'word', label: 'Word', actionId: 'sheet-to-word' },
+    { id: 'excel', label: 'Excel', actionId: 'sheet-to-excel' },
+    { id: 'csv', label: 'CSV', actionId: 'sheet-to-csv' },
+  ],
+  mail: [
+    { id: 'pdf', label: 'PDF', actionId: 'mail-to-pdf' },
+    { id: 'word', label: 'Word', actionId: 'mail-to-word' },
+    { id: 'txt', label: 'Text', actionId: 'mail-to-text' },
   ],
   server: [
     { id: 'jpg', label: 'JPG', actionId: 'server-convert', patch: jpg },
@@ -58,13 +74,15 @@ export const firstService = (file: File, kind: FileKind, want: string): Service 
   return list.find((s) => s.id === want) ?? (list.length === 1 ? list[0] : undefined);
 };
 
-const OFFICE = /\.(doc|docm|dotx?|odt|rtf|txt|md|csv|xlsx?|xlsm|ods|pptx?|pptm|pps|ppsx|odp|key|pages|numbers|pub|wpd|xps)$/i;
+const OFFICE = /\.(doc|docm|dotx?|odt|rtf|txt|md|xls|xlsb|ods|pptx?|pptm|pps|ppsx|odp|key|pages|numbers|pub|wpd|xps)$/i;
 export const isOffice = (file: File) => OFFICE.test(file.name);
 
 /* Services this particular file can use.
    Office documents (.doc, .xlsx, .pptx, .odt …) convert only to PDF — never to images.
    RAW/PSD and other camera/design files are images, so they convert to images, not PDF. */
 export const servicesForFile = (file: File, kind: FileKind): Service[] => {
+  // A spreadsheet is not offered what it already is.
+  if (kind === 'sheet') return services.sheet.filter((s) => s.id !== (/\.(csv|tsv)$/i.test(file.name) ? 'csv' : 'excel'));
   if (kind !== 'server') return services[kind];
   return isOffice(file)
     ? services.server.filter((s) => s.id === 'pdf')
