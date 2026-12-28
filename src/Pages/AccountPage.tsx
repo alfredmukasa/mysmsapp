@@ -110,6 +110,7 @@ export default function AccountPage() {
   const signedIn = Boolean(config?.user);
   const activity = useActivity(config?.user?.email ?? '');
   const justPaid = query.has('paid');
+  const managed = query.has('managed');
   const drivePart = query.get('drive');
 
   const load = useCallback(() => api<Account>('/account').then(setAccount).catch((e) => setError(say(e))), []);
@@ -135,6 +136,16 @@ export default function AccountPage() {
     })();
     return () => { live = false; };
   }, [justPaid, signedIn, load, setQuery]);
+
+  // Back from changing the card or cancelling: show what is true now, also when Stripe's message is still on its way.
+  useEffect(() => {
+    if (!managed || !signedIn) return;
+    void (async () => {
+      await api('/billing/refresh', { method: 'POST', json: {} }).catch(() => null);
+      await Promise.all([load(), refreshConfig()]);
+      if (window.location.pathname === '/account') setQuery({}, { replace: true });
+    })();
+  }, [managed, signedIn, load, setQuery]);
 
   // Back from Google.
   useEffect(() => {

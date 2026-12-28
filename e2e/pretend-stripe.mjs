@@ -25,6 +25,7 @@ export function pretendStripe({ payUrl = 'https://checkout.stripe.com/c/pay' } =
     const make = (all, o) => { all.push(o); return o; };
     if (kind === 'prices') return method === 'GET' ? list(s.prices.filter((p) => p.lookup_key === q.get('lookup_keys[0]'))) : make(s.prices, { id: id('price'), object: 'price', lookup_key: q.get('lookup_key'), unit_amount: Number(q.get('unit_amount')), currency: q.get('currency'), interval: q.get('recurring[interval]'), product: { id: id('prod'), object: 'product', tax_code: q.get('product_data[tax_code]') } });
     if (kind === 'products') return Object.assign(s.prices.find((p) => p.product.id === key).product, { tax_code: q.get('tax_code') });
+    if (kind === 'customers' && method === 'GET') return get(s.customers, key);
     if (kind === 'customers') return make(s.customers, { id: id('cus'), object: 'customer', email: q.get('email') });
     if (kind === 'subscriptions' && method === 'GET' && key) return get(s.subscriptions, key);
     if (kind === 'subscriptions' && method === 'GET') return list(s.subscriptions.filter((x) => x.customer === q.get('customer')));
@@ -35,6 +36,7 @@ export function pretendStripe({ payUrl = 'https://checkout.stripe.com/c/pay' } =
     }
     if (kind === 'checkout/sessions') return action === 'expire' ? Object.assign(get(s.sessions, key), { status: 'expired', url: null }) : get(s.sessions, key);
     if (kind === 'billing_portal/configurations') return method === 'GET' ? list(s.portals) : make(s.portals, { id: id('bpc'), object: 'billing_portal.configuration', metadata: { app: q.get('metadata[app]'), version: q.get('metadata[version]') } });
+    if (kind === 'billing_portal/sessions' && !get(s.customers, q.get('customer'))) return null;
     if (kind === 'billing_portal/sessions' && q.get('flow_data[type]')) {
       s.change = { subscription: q.get('flow_data[subscription_update_confirm][subscription]'), price: q.get('flow_data[subscription_update_confirm][items][0][price]') };
       return { id: id('bps'), object: 'billing_portal.session', url: `${payUrl.replace(/\/[^/]*$/, '/change')}/${q.get('customer')}?back=${encodeURIComponent(q.get('flow_data[after_completion][redirect][return_url]'))}` };
@@ -54,7 +56,7 @@ export function pretendStripe({ payUrl = 'https://checkout.stripe.com/c/pay' } =
       const key = request.method === 'POST' ? request.headers.get('idempotency-key') : null;
       if (key && s.keys.has(key)) return Response.json(s.keys.get(key));
       const result = answer(request.method, url.pathname, request.method === 'GET' || !body ? url.searchParams : new URLSearchParams(body));
-      if (!result) return Response.json({ error: { type: 'invalid_request_error', message: 'No such thing.' } }, { status: 404 });
+      if (!result) return Response.json({ error: { type: 'invalid_request_error', code: 'resource_missing', message: 'No such thing.' } }, { status: 404 });
       if (key) s.keys.set(key, result);
       return Response.json(result);
     },

@@ -19,7 +19,8 @@ privately; a Queue feeds long jobs to a container that runs the existing Node ba
 | Everything on this machine, simulated (needs Docker) | `npm run cf:dev` |
 | Create an account locally | use the sign-up page; the confirmation email is printed in the terminal |
 | The whole app with a pretend inbox and payment page | `node e2e/stack.mjs`, inbox at `http://localhost:5189/mail` |
-| The same against Stripe's sandbox | put `STRIPE_SECRET_KEY=sk_test_…` in `.env.stripe.local`, then `node --env-file=.env.stripe.local e2e/stack.mjs` |
+| Real Stripe with test money on this machine | put `STRIPE_SECRET_KEY=sk_test_…` in `.env.stripe.local` (git ignores it), then `npm run dev`. Pay with card 4242 4242 4242 4242, any later date and any code |
+| The tests against Stripe's sandbox | put `STRIPE_SECRET_KEY=sk_test_…` in `.env.stripe.local`, then `node --env-file=.env.stripe.local e2e/stack.mjs` |
 | Fast tests | `npm run lint`, `npm run typecheck`, `npm run test:worker` |
 | Backend tests on this machine / in the real Linux image | `npm run test:backend` / `npm run test:backend:linux` |
 | Browser tests (needs Docker and Chrome) | `npm run test:e2e` |
