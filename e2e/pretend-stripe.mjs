@@ -46,7 +46,7 @@ export function pretendStripe({ payUrl = 'https://checkout.stripe.com/c/pay' } =
     if (kind === 'customer_sessions') return { object: 'customer_session', customer: q.get('customer'), client_secret: id('cuss_secret') };
     if (kind === 'invoices') return { object: 'invoice', amount_due: 900, currency: 'usd' }; // what a change would cost today
     if (kind === 'checkout/sessions' && !key) {
-      const made = { id: id('cs'), object: 'checkout.session', status: 'open', customer: q.get('customer'), price: q.get('line_items[0][price]'), success_url: q.get('success_url'), cancel_url: q.get('cancel_url'), metadata: { tier: q.get('metadata[tier]') }, plan: { app: q.get('subscription_data[metadata][app]'), user_id: q.get('subscription_data[metadata][user_id]') } };
+      const made = { id: id('cs'), object: 'checkout.session', status: 'open', customer: q.get('customer'), price: q.get('line_items[0][price]'), success_url: q.get('success_url'), cancel_url: q.get('cancel_url'), metadata: { tier: q.get('metadata[tier]') }, managed_payments: { enabled: q.get('managed_payments[enabled]') === 'true' }, plan: { app: q.get('subscription_data[metadata][app]'), user_id: q.get('subscription_data[metadata][user_id]') } };
       return make(s.sessions, { ...made, url: `${payUrl}/${made.id}` });
     }
     if (kind === 'checkout/sessions') return action === 'expire' ? Object.assign(get(s.sessions, key), { status: 'expired', url: null }) : get(s.sessions, key);

@@ -60,7 +60,12 @@ privately; a Queue feeds long jobs to a container that runs the existing Node ba
      `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`,
      `invoice.paid` and `invoice.payment_failed`. Its signing secret is `STRIPE_WEBHOOK_SECRET`.
    - The app creates the $6 Monthly and $15 Max products and prices by itself, as online software, which is the tax category
-     Stripe needs. Sales tax is added on Stripe's page where the law asks for it.
+     Stripe needs.
+   - Sales tax: every purchase on the website uses Stripe's **Managed Payments**. Stripe is the seller ("Sold through Link"),
+     adds the tax, pays it to each country and handles disputes, for an extra fee. **Turn it on first** in the live account at
+     `https://dashboard.stripe.com/settings/managed-payments`: while it is off Stripe refuses the purchase, so nobody can buy.
+     Set a support email in Stripe too: Link sends customer questions there, and may refund if nobody answers within 48 hours.
+     Plans bought inside the phone app cannot use it, so no tax is added to those.
 
    **Settings.** Export these before deploying (none are secret):
 

@@ -46,7 +46,8 @@ const RefundPage = () => {
           <h2>How refunds are paid</h2>
           <p>
             Approved refunds go back to your original payment method through Stripe, usually within five to
-            ten business days, depending on your bank or card provider.
+            ten business days, depending on your bank or card provider. Plans bought on this website are sold through
+            Link, a Stripe service, so your statement shows LINK.COM and you can ask Link for help too.
           </p>
 
           <h2>How to ask for a refund</h2>

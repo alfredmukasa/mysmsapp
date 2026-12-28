@@ -13,7 +13,7 @@ const APP = 'mysmsapp';
 type Paid = 'monthly' | 'max';
 const LOOKUP: Record<Paid, string> = { monthly: `mysms_monthly_${PLAN.currency}_${TIERS.monthly.cents}`, max: `mysms_max_${PLAN.currency}_${TIERS.max.cents}` };
 const TITLE: Record<Paid, string> = { monthly: 'My SMS App monthly plan', max: 'My SMS App Max plan' };
-/** Software used online, for personal use. Stripe needs it to work out sales tax, which it does by default on newer accounts. */
+/** Software used online, for personal use. Stripe needs it to work out sales tax. */
 const TAX_CODE = 'txcd_10103000';
 /** Room for a renewal to be charged and reported, and for a failed card to be fixed. */
 const GRACE_MS = 3 * DAY_MS;
@@ -132,6 +132,9 @@ export const checkout = (env: Env, user: User, origin: string, wanted: unknown) 
     mode: 'subscription', customer: customerId, client_reference_id: user.id,
     line_items: [{ price: (await price(stripe, tier)).id, quantity: 1 }],
     metadata: { tier },
+    // Stripe is the seller ("Sold through Link"): it adds sales tax, pays it to each country and handles disputes, for a fee.
+    // Only a purchase on this page can have it, and a plan keeps what it was bought with.
+    managed_payments: { enabled: true },
     subscription_data: { metadata: { app: APP, user_id: user.id } },
     success_url: `${origin}/account?paid=1`, cancel_url: `${origin}/pricing`,
   }, { idempotencyKey: `checkout-${customerId}-${tier}-${row.checkout_id ?? 'first'}` });
@@ -213,7 +216,11 @@ export const setEnding = (env: Env, user: User, end: unknown) => withStripe(asyn
   const row = await rowOf(env, user.id);
   if (!row?.subscription_id || row.status === 'comp' || row.paid_until < Date.now()) throw new ApiError(404, 'You do not have a plan yet.', 'no_plan');
   await counted(env, user);
-  const sub = await stripe.subscriptions.retrieve(row.subscription_id);
+  const sub = await stripe.subscriptions.retrieve(row.subscription_id).catch(async (e) => {
+    if (!unknown(env, e)) throw e;
+    await sync(env, stripe, row.customer_id!); // that plan is not at Stripe, so it is not shown any more
+    throw new ApiError(404, 'You do not have a plan yet.', 'no_plan');
+  });
   // Stripe's own page can also set a day to end on, which is taken back in another way.
   await stripe.subscriptions.update(sub.id, end || sub.cancel_at_period_end || !sub.cancel_at ? { cancel_at_period_end: end } : { cancel_at: '' });
   await sync(env, stripe, row.customer_id!);

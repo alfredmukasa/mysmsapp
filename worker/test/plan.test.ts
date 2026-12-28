@@ -150,7 +150,7 @@ describe('the monthly plan', () => {
     const app = await freeApp(keys);
     expect((await buy(app)).url).toMatch(/^https:\/\/checkout\.stripe\.com\//);
     expect(stripe.state.prices).toMatchObject([{ unit_amount: 600, currency: 'usd', interval: 'month', product: { tax_code: 'txcd_10103000' } }]);
-    expect(stripe.state.sessions[0]).toMatchObject({ success_url: `${ORIGIN}/account?paid=1` });
+    expect(stripe.state.sessions[0]).toMatchObject({ success_url: `${ORIGIN}/account?paid=1`, managed_payments: { enabled: true } }); // Stripe adds the sales tax
     expect((await plan(app)).paid).toBe(false); // opening the page buys nothing
     const sub = stripe.pay(last());
     expect((await tell(app, 'customer.subscription.created', sub)).status).toBe(200);
@@ -338,6 +338,9 @@ describe('the monthly plan', () => {
       expect((await end('yes')).code).toBe('bad_request');
       await app.who('ben@example.test', { plan: false });
       expect((await end(true, { user: 'ben@example.test' })).code).toBe('no_plan');
+      for (const all of [stripe.state.customers, stripe.state.subscriptions]) all.length = 0; // another test account: the plan is not there
+      expect((await end(true)).code).toBe('no_plan');
+      expect(await plan(app)).toMatchObject({ paid: false });
     });
 
     it('is off without its key, with the wrong kind of key, and in each store that is not named', async () => {
