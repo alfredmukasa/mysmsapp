@@ -269,7 +269,7 @@ export default function AccountPage() {
             </div>
             <div className="ac-buttons">
               {!owing && (tier === 'free' || (tier === 'monthly' && tiers && plan.active && !gift)) && <Link className="ws-btn ac-tiny" to="/pricing">Upgrade</Link>}
-              {((plan.active && !gift) || owing) && <Submit type="button" className="ws-btn ws-btn-line ac-tiny" busy={busy === 'portal'} onClick={portal}>{owing ? 'Update card' : 'Change card or cancel'}</Submit>}
+              {((plan.active && !gift) || owing) && <Submit type="button" className="ws-btn ws-btn-line ac-tiny" busy={busy === 'portal'} onClick={portal}>{owing ? 'Update card' : plan.ending ? 'Keep plan or change card' : 'Change card or cancel'}</Submit>}
             </div>
           </Section>
 
