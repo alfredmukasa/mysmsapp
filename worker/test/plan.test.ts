@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { pretendStripe, sign } from '../../e2e/pretend-stripe.mjs';
+import type { User } from '../src/auth.ts';
+import { checkout } from '../src/billing.ts';
 import { mailbox } from '../src/plan.ts';
 import { finish, claim } from '../src/jobs.ts';
 import { dispatch } from '../src/index.ts';
@@ -218,6 +220,25 @@ describe('the monthly plan', () => {
     expect(a.url).toBe(b.url);
     expect((await buy(app)).url).toBe(a.url);
     expect([stripe.state.customers.length, stripe.state.sessions.length, stripe.state.prices.length]).toEqual([1, 1, 1]);
+  });
+
+  it('starts over when Stripe does not know the customer, but never on the live site', async () => {
+    const app = await freeApp(keys);
+    await buy(app);
+    await tell(app, 'customer.subscription.created', stripe.pay(last()));
+    expect((await plan(app)).paid).toBe(true);
+    for (const all of [stripe.state.customers, stripe.state.subscriptions, stripe.state.sessions]) all.length = 0; // another key: none of it is there
+    const known = () => app.env.DB.prepare('SELECT user_id, customer_id, paid_until FROM subscriptions').first<{ user_id: string; customer_id: string; paid_until: number }>();
+    const before = (await known())!;
+    const live = { ...app.env, ENVIRONMENT: 'production', STRIPE_SECRET_KEY: 'sk_live_x' } as Env;
+    await expect(checkout(live, { id: before.user_id, email: 'a@example.test' } as User, ORIGIN, 'monthly')).rejects.toMatchObject({ code: 'payments_failed' });
+    expect(await known()).toEqual(before); // nothing is forgotten
+    expect((await body(app.post('/api/billing/portal', {}, free))).code).toBe('no_plan');
+    expect((await plan(app)).paid).toBe(false);
+    expect((await buy(app)).url).toMatch(/^https:/);
+    expect(stripe.state.customers.length).toBe(1);
+    await tell(app, 'customer.subscription.created', stripe.pay(last()));
+    expect((await plan(app)).paid).toBe(true);
   });
 
   it('can be Max, which holds more', async () => {

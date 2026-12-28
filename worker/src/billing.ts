@@ -51,10 +51,21 @@ async function price(stripe: Stripe, tier: Paid): Promise<{ id: string; product:
   return { id: known.id, product: product.id };
 }
 
+/**
+ * Stripe has no such customer, because it was made with another test key or by the pretend Stripe. Never so in
+ * production: there it means a wrong key, and forgetting who pays could sell somebody a second plan.
+ */
+const unknown = (env: Env, e: unknown) => env.ENVIRONMENT !== 'production' && (e as { code?: string }).code === 'resource_missing';
+
 async function customer(env: Env, stripe: Stripe, user: User): Promise<string> {
   const known = (await rowOf(env, user.id))?.customer_id;
-  if (known) return known;
-  const made = await stripe.customers.create({ email: user.email, metadata: { app: APP, user_id: user.id } }, { idempotencyKey: `customer-${user.id}` });
+  if (known) {
+    const there = await stripe.customers.retrieve(known).catch((e) => { if (unknown(env, e)) return null; throw e; });
+    if (there && !there.deleted) return known;
+    // What was remembered belongs to the old customer. A plan the owner gave stays.
+    await env.DB.prepare(`UPDATE subscriptions SET customer_id = NULL, subscription_id = NULL, checkout_id = NULL WHERE user_id = ?1 AND customer_id = ?2`).bind(user.id, known).run();
+  }
+  const made = await stripe.customers.create({ email: user.email, metadata: { app: APP, user_id: user.id } }, { idempotencyKey: `customer-${user.id}${known ? `-after-${known}` : ''}` });
   await env.DB.prepare('INSERT INTO subscriptions (user_id, customer_id, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT (user_id) DO UPDATE SET customer_id = ?2, updated_at = ?3').bind(user.id, made.id, Date.now()).run();
   return made.id;
 }
@@ -71,7 +82,7 @@ function paidUntil(s: Stripe.Subscription): number {
 
 /** Read this person's plan from Stripe and remember it. A plan the owner gave them stays until it ends or a paid one replaces it. */
 async function sync(env: Env, stripe: Stripe, customerId: string): Promise<void> {
-  const { data } = await stripe.subscriptions.list({ customer: customerId, status: 'all', limit: 20 });
+  const { data } = await stripe.subscriptions.list({ customer: customerId, status: 'all', limit: 20 }).catch((e) => { if (unknown(env, e)) return { data: [] as Stripe.Subscription[] }; throw e; });
   const ours = data.filter((s) => s.metadata.app === APP).sort((a, b) => paidUntil(b) - paidUntil(a) || b.created - a.created);
   const best = ours[0];
   await env.DB.prepare(`UPDATE subscriptions SET subscription_id = ?2, status = ?3, paid_until = ?4, cancel_at_end = ?5, updated_at = ?6, tier = ?7 WHERE customer_id = ?1 AND NOT (status = 'comp' AND paid_until > ?6 AND ?4 <= ?6)`)
@@ -112,7 +123,7 @@ export const checkout = (env: Env, user: User, origin: string, wanted: unknown) 
     metadata: { tier },
     subscription_data: { metadata: { app: APP, user_id: user.id } },
     success_url: `${origin}/account?paid=1`, cancel_url: `${origin}/pricing`,
-  }, { idempotencyKey: `checkout-${user.id}-${tier}-${row.checkout_id ?? 'first'}` });
+  }, { idempotencyKey: `checkout-${customerId}-${tier}-${row.checkout_id ?? 'first'}` });
   await env.DB.prepare('UPDATE subscriptions SET checkout_id = ? WHERE user_id = ?').bind(session.id, user.id).run();
   return json({ url: session.url });
 });
@@ -152,7 +163,12 @@ export const portal = (env: Env, user: User, origin: string) => withStripe(async
   if (!row?.customer_id) throw new ApiError(404, 'You do not have a plan yet.', 'no_plan');
   await counted(env, user);
   const configuration = await portalSettings(stripe);
-  const session = await stripe.billingPortal.sessions.create({ customer: row.customer_id, configuration, return_url: `${origin}/account` });
+  const session = await stripe.billingPortal.sessions.create({ customer: row.customer_id, configuration, return_url: `${origin}/account?managed=1` })
+    .catch(async (e) => {
+      if (!unknown(env, e)) throw e;
+      await sync(env, stripe, row.customer_id!); // that plan is not at Stripe, so it is not shown any more
+      throw new ApiError(404, 'You do not have a plan yet.', 'no_plan');
+    });
   return json({ url: session.url });
 });
 
@@ -193,6 +209,8 @@ export async function endPlan(env: Env, userId: string): Promise<void> {
   if (!row?.customer_id) return;
   await withStripe(async () => {
     const stripe = stripeFor(env);
+    const there = await stripe.customers.retrieve(row.customer_id!).catch((e) => { if (unknown(env, e)) return null; throw e; });
+    if (!there) return; // nobody Stripe could charge
     if (row.checkout_id) {
       const open = await stripe.checkout.sessions.retrieve(row.checkout_id);
       if (open.status === 'open') await stripe.checkout.sessions.expire(row.checkout_id); // it could still be paid
