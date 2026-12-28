@@ -69,6 +69,8 @@ privately; a Queue feeds long jobs to a container that runs the existing Node ba
    | `PUBLIC_ORIGIN` | `https://your.host`, no trailing slash. The app's own address |
    | `MAIL_FROM` | The sender from step 3. Accounts stay off without it |
    | `GOOGLE_SIGN_IN`, `APPLE_SIGN_IN`, `FACEBOOK_SIGN_IN`, `PAYMENTS` | `on` once their keys are in the secrets file |
+   | `STRIPE_PUBLISHABLE_KEY` | Stripe's public key (`pk_live_…`, for staging `pk_test_…`). Only for paying inside the phone app |
+   | `APP_PAYMENTS` | Where the phone app may sell plans itself: `ios`, `android` or `ios,android`. Unset: the app opens the website. Apple and Google limit this for digital plans, so read their payment rules first |
    | `ADMIN_EMAILS` | Comma separated. These accounts need no plan and can see container diagnostics |
    | `CONFIRM_EMAIL` | Leave unset (or `on`) to confirm emails. Set to `off` for a beta with no confirm step: sign-up signs people straight in. An `ADMIN_EMAILS` address always confirms by email even when off, so the owner account cannot be seized by registering its address |
    | `MEDIA_CONTAINER` | `on` (default) or `off`, see step 1 |

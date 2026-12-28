@@ -2,6 +2,7 @@
  * The monthly plan, sold by Stripe. Cards are only ever typed on Stripe's own pages. A message from
  * Stripe is used as a hint that something changed: the truth is then read back from Stripe, so
  * messages that arrive late, twice or out of order cannot leave the wrong plan behind.
+ * The phone app shows Stripe's own payment panel, so a card number never reaches this app there either.
  */
 import Stripe from 'stripe';
 import type { User } from './auth.ts';
@@ -24,6 +25,14 @@ export const paymentsReady = (env: Env) => Boolean(env.STRIPE_SECRET_KEY && env.
   // Real money only in production, whatever key was typed in elsewhere. And only real money there: with
   // a test key anybody could "buy" a plan with the card number Stripe publishes for testing.
   && !(env.ENVIRONMENT === 'production' ? /^(sk|rk)_test_/ : /^(sk|rk)_live_/).test(env.STRIPE_SECRET_KEY);
+
+/** Where the phone app may sell plans by itself: APP_PAYMENTS is "ios", "android" or both. The app stores have rules about it, so each can be switched off without a new app. */
+export const appPayments = (env: Env) => {
+  const ready = paymentsReady(env) && !(env.ENVIRONMENT === 'local' && env.LOCAL_PAYMENTS)
+    && (env.ENVIRONMENT === 'production' ? /^pk_live_/ : /^pk_test_/).test(env.STRIPE_PUBLISHABLE_KEY ?? '');
+  const on = (env.APP_PAYMENTS ?? '').split(',').map((x) => x.trim());
+  return { ios: ready && on.includes('ios'), android: ready && on.includes('android') };
+};
 
 /** Each of these asks Stripe something. One person must not be able to use up what Stripe allows everyone. */
 const DAILY = 200;
@@ -94,6 +103,7 @@ async function sync(env: Env, stripe: Stripe, customerId: string): Promise<void>
 async function withStripe<T>(work: () => Promise<T>): Promise<T> {
   try { return await work(); } catch (e) {
     if (e instanceof ApiError) throw e;
+    if ((e as { type?: string }).type === 'StripeCardError') throw new ApiError(402, 'Your card was declined. Nothing was charged and your plan is as it was.', 'card_declined');
     log('billing.failed', { type: (e as { type?: string }).type ?? (e as Error).name, code: (e as { code?: string }).code, reason: String((e as Error).message).replace(/\S+@\S+/g, '…').slice(0, 200) });
     throw new ApiError(502, 'The payment service did not answer. Nothing was charged. Try again in a moment.', 'payments_failed');
   }
@@ -110,6 +120,7 @@ export const checkout = (env: Env, user: User, origin: string, wanted: unknown) 
   // Already paying for Monthly: Stripe's own page shows what the change costs today, and asks before charging it.
   if (tier === 'max' && row.tier === 'monthly' && row.subscription_id && row.status === 'active' && row.paid_until > Date.now()) return changePlan(stripe, row, origin);
   if ((row.paid_until > Date.now() && row.status !== 'comp') || row.status === 'past_due') throw new ApiError(409, 'You already have a plan.', 'has_plan');
+  for (const s of await startedInApp(stripe, customerId)) await stripe.subscriptions.cancel(s.id); // they are paying here instead
   if (row.checkout_id) {
     const earlier = await stripe.checkout.sessions.retrieve(row.checkout_id);
     if (earlier.status === 'open' && earlier.url) {
@@ -126,6 +137,87 @@ export const checkout = (env: Env, user: User, origin: string, wanted: unknown) 
   }, { idempotencyKey: `checkout-${customerId}-${tier}-${row.checkout_id ?? 'first'}` });
   await env.DB.prepare('UPDATE subscriptions SET checkout_id = ? WHERE user_id = ?').bind(session.id, user.id).run();
   return json({ url: session.url });
+});
+
+/* ---- inside the phone app ---- */
+
+/** Plans whose payment panel was opened in the app and not paid. Nobody was charged for them, and Stripe drops them after a day. */
+async function startedInApp(stripe: Stripe, customerId: string): Promise<Stripe.Subscription[]> {
+  const { data } = await stripe.subscriptions.list({ customer: customerId, status: 'incomplete', limit: 20, expand: ['data.latest_invoice.confirmation_secret'] });
+  return data.filter((s) => s.metadata.app === APP && s.metadata.made === 'app');
+}
+const invoiceOf = (s: Stripe.Subscription) => (typeof s.latest_invoice === 'string' ? null : s.latest_invoice);
+
+/** What the app needs to open Stripe's payment panel. Opening it buys nothing: the plan starts when the payment went through. */
+export const payInApp = (env: Env, user: User, wanted: unknown) => withStripe(async () => {
+  const tier: Paid = wanted === 'max' ? 'max' : 'monthly';
+  const stripe = stripeFor(env);
+  const { ios, android } = appPayments(env);
+  if (!ios && !android) throw new ApiError(503, 'Plans can’t be bought in the app yet.', 'app_payments_unavailable');
+  await counted(env, user);
+  const customerId = await customer(env, stripe, user);
+  await sync(env, stripe, customerId);
+  const row = (await rowOf(env, user.id))!;
+  if ((row.paid_until > Date.now() && row.status !== 'comp') || row.status === 'past_due') throw new ApiError(409, 'You already have a plan.', 'has_plan');
+  if (row.checkout_id) { // left open on the website: it could still be paid
+    const earlier = await stripe.checkout.sessions.retrieve(row.checkout_id).catch((e) => { if (unknown(env, e)) return null; throw e; });
+    if (earlier?.status === 'open') await stripe.checkout.sessions.expire(earlier.id);
+  }
+  const { id: priceId } = await price(stripe, tier);
+  const begun = await startedInApp(stripe, customerId);
+  let sub = begun.find((s) => s.items.data[0]?.price.id === priceId && invoiceOf(s)?.confirmation_secret);
+  for (const s of begun) if (s !== sub) await stripe.subscriptions.cancel(s.id); // one at a time, so nobody pays for two
+  sub ??= await stripe.subscriptions.create({
+    customer: customerId, items: [{ price: priceId, quantity: 1 }], payment_behavior: 'default_incomplete',
+    // Google Pay and Apple Pay are cards too.
+    payment_settings: { save_default_payment_method: 'on_subscription', payment_method_types: ['card'] },
+    metadata: { app: APP, user_id: user.id, made: 'app' }, expand: ['latest_invoice.confirmation_secret'],
+  }, { idempotencyKey: `app-${customerId}-${priceId}-${row.subscription_id ?? 'first'}` });
+  const invoice = invoiceOf(sub);
+  if (!invoice?.confirmation_secret) throw new Error('The first payment has no secret.');
+  const session = await stripe.customerSessions.create({
+    customer: customerId,
+    components: { mobile_payment_element: { enabled: true, features: { payment_method_save: 'enabled', payment_method_redisplay: 'enabled', payment_method_remove: 'enabled' } } },
+  });
+  // Google Pay and Apple Pay ask where the business is.
+  const country = await stripe.accounts.retrieveCurrent().then((a) => a.country, () => undefined) ?? 'US';
+  return json({ key: env.STRIPE_PUBLISHABLE_KEY, country, customer: customerId, customerSession: session.client_secret, payment: invoice.confirmation_secret.client_secret, cents: invoice.amount_due, currency: invoice.currency });
+});
+
+/** From Monthly to Max with the card on file. First asked without `at`, it only says what it costs today. */
+export const upgradeInApp = (env: Env, user: User, at: unknown) => withStripe(async () => {
+  const stripe = stripeFor(env);
+  await counted(env, user);
+  const row = await rowOf(env, user.id);
+  if (row?.customer_id) await sync(env, stripe, row.customer_id);
+  const now = await rowOf(env, user.id);
+  if (!now?.subscription_id || now.tier !== 'monthly' || now.status !== 'active' || now.paid_until < Date.now()) throw new ApiError(409, 'This is for people on the monthly plan.', 'not_monthly');
+  const sub = await stripe.subscriptions.retrieve(now.subscription_id);
+  const items = [{ id: sub.items.data[0].id, price: (await price(stripe, 'max')).id, quantity: 1 }];
+  const seconds = Math.floor(Date.now() / 1000);
+  if (at === undefined || at === null) {
+    const preview = await stripe.invoices.createPreview({ customer: now.customer_id!, subscription: sub.id, subscription_details: { items, proration_behavior: 'always_invoice', proration_date: seconds } });
+    return json({ cents: preview.amount_due, currency: preview.currency, at: seconds });
+  }
+  // The moment the price was shown for, so exactly that is charged.
+  if (typeof at !== 'number' || !Number.isInteger(at) || at > seconds || at < seconds - 1800) throw new ApiError(409, 'That price is out of date. Look at it again.', 'price_old');
+  await stripe.subscriptions.update(sub.id, { items, proration_behavior: 'always_invoice', proration_date: at, payment_behavior: 'error_if_incomplete' }, { idempotencyKey: `max-${sub.id}-${at}` });
+  await sync(env, stripe, now.customer_id!);
+  return json(await planView(env, user.id));
+});
+
+/** End the plan when the paid month is over, or keep it after all. */
+export const setEnding = (env: Env, user: User, end: unknown) => withStripe(async () => {
+  if (typeof end !== 'boolean') throw new ApiError(400, 'Say whether the plan should end.', 'bad_request');
+  const stripe = stripeFor(env);
+  const row = await rowOf(env, user.id);
+  if (!row?.subscription_id || row.status === 'comp' || row.paid_until < Date.now()) throw new ApiError(404, 'You do not have a plan yet.', 'no_plan');
+  await counted(env, user);
+  const sub = await stripe.subscriptions.retrieve(row.subscription_id);
+  // Stripe's own page can also set a day to end on, which is taken back in another way.
+  await stripe.subscriptions.update(sub.id, end || sub.cancel_at_period_end || !sub.cancel_at ? { cancel_at_period_end: end } : { cancel_at: '' });
+  await sync(env, stripe, row.customer_id!);
+  return json(await planView(env, user.id));
 });
 
 const PORTAL = '2'; // raise when the settings below change, so a new one is made

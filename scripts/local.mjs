@@ -11,7 +11,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SIGNING, standIns } from '../e2e/stand-ins.mjs';
-import { passMessagesOn, testKey } from './stripe.mjs';
+import { passMessagesOn, publishableKey, testKey } from './stripe.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const OUTSIDE = 5199;
@@ -55,6 +55,7 @@ export async function prepare() {
     MEDIA_CONTAINER: 'off', LOCAL_MEDIA: `http://127.0.0.1:${MEDIA}`, LOCAL_MEDIA_TOKEN: running.token,
     LOCAL_MAIL: `http://localhost:${OUTSIDE}`, STRIPE_WEBHOOK_SECRET: SIGNING,
     LOCAL_PAYMENTS: key ? '' : `http://localhost:${OUTSIDE}`, STRIPE_SECRET_KEY: key ?? 'sk_test_only_for_this_machine',
+    STRIPE_PUBLISHABLE_KEY: (key && publishableKey(root)) ?? '', APP_PAYMENTS: 'ios,android',
   });
   process.env.CONFIRM_EMAIL ||= 'off'; // sign up and go straight in
   const applied = spawnSync(process.execPath, [path.join(root, 'node_modules/cf/bin/cf'), 'd1', 'migrations', 'apply', '00000000-0000-4000-8000-000000000001', '--local', '--mode', 'localdev'], { cwd: root, encoding: 'utf8', env: { ...process.env, CI: '1' } });

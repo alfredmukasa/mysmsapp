@@ -1,6 +1,6 @@
 import { accountView, changeName } from './account.ts';
 import { accountsReady, authFor, authRoutes, currentUser, providers, requireUser, type User } from './auth.ts';
-import { checkout, paymentsReady, portal, refresh, webhook } from './billing.ts';
+import { appPayments, checkout, payInApp, paymentsReady, portal, refresh, setEnding, upgradeInApp, webhook } from './billing.ts';
 import { ApiError, DAY_MS, countUse, errorResponse, int, json, log, readJson, returnUse, sha256, str } from './http.ts';
 import { checkRemoteUrl } from './egress.ts';
 import { secure } from './headers.ts';
@@ -62,7 +62,7 @@ async function config(request: Request, env: Env): Promise<Response> {
     signIn,
     providers: signIn ? providers(env) : { google: false, apple: false, facebook: false },
     user: user && now ? { email: user.email, name: user.name, admin: user.admin, ...now, tier: await tierOf(env, user), saveTo: (await savingView(env, user.id)).to } : null,
-    plan: { cents: PLAN.cents, onSale: paymentsReady(env), freeBytes: free.bytes, freeSeconds: free.seconds, tiers: Object.fromEntries((['free', 'monthly', 'max'] as const).map((t) => [t, { ...TIERS[t], convertBytes: convertBytes[t] }])) },
+    plan: { cents: PLAN.cents, onSale: paymentsReady(env), inApp: appPayments(env), freeBytes: free.bytes, freeSeconds: free.seconds, tiers: Object.fromEntries((['free', 'monthly', 'max'] as const).map((t) => [t, { ...TIERS[t], convertBytes: convertBytes[t] }])) },
     uploads: { sessions: true, directMaxBytes: DIRECT_MAX, maxTranscribeBytes: max.transcribe, maxConvertBytes: user ? await convertLimit(env, user) : max.convert },
     // Shown on the About/Contact page. Falls back to the sending address once email is set up.
     supportEmail: str(env.SUPPORT_EMAIL) || str(env.MAIL_FROM),
@@ -167,6 +167,9 @@ const routes: Array<[string, RegExp, Handler]> = [
   ['POST', /^\/api\/connections\/google-drive\/disconnect$/, ({ env, user }) => disconnectDrive(env, user)],
   ['POST', /^\/api\/connections\/google-drive\/upload$/, ({ request, env, user }) => driveUpload(request, env, user)],
   ['POST', /^\/api\/billing\/checkout$/, async ({ request, env, user }) => checkout(env, user, new URL(request.url).origin, (await readJson(request)).plan)],
+  ['POST', /^\/api\/billing\/app$/, async ({ request, env, user }) => payInApp(env, user, (await readJson(request)).plan)],
+  ['POST', /^\/api\/billing\/upgrade$/, async ({ request, env, user }) => upgradeInApp(env, user, (await readJson(request)).at)],
+  ['POST', /^\/api\/billing\/end$/, async ({ request, env, user }) => setEnding(env, user, (await readJson(request)).end)],
   ['POST', /^\/api\/billing\/portal$/, ({ request, env, user }) => portal(env, user, new URL(request.url).origin)],
   ['POST', /^\/api\/billing\/refresh$/, ({ env, user }) => refresh(env, user)],
   ['GET', /^\/api\/health\/container$/, ({ request, env, ctx, user }) => {

@@ -91,6 +91,10 @@ export default defineConfig(({ mode }) => {
         // Payments. Until this is on, the free try works and the plan cannot be bought.
         STRIPE_SECRET_KEY: secret('STRIPE_SECRET_KEY', on('PAYMENTS')),
         STRIPE_WEBHOOK_SECRET: secret('STRIPE_WEBHOOK_SECRET', on('PAYMENTS')),
+        // For Stripe's payment panel in the phone app. This key is meant to be seen by everyone.
+        STRIPE_PUBLISHABLE_KEY: bindings.text(setting('STRIPE_PUBLISHABLE_KEY')),
+        // Where the phone app may sell plans itself: "ios", "android" or "ios,android". Empty: on the website only.
+        APP_PAYMENTS: bindings.text(setting('APP_PAYMENTS')),
         ADMIN_EMAILS: bindings.text(setting('ADMIN_EMAILS')),
         // Which sign-in/payment features were enabled at deploy. The admin Secrets panel reads this to
         // warn that a panel-set key is cleared on the next deploy unless its feature is on.
