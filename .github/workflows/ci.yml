@@ -40,6 +40,9 @@ jobs:
       - run: npm ci
       - run: npx playwright install chrome
       - run: npm run deploy:check
+      # Docker's new network links would each get an IPv6 address. Chrome takes that for a change of network
+      # and drops what it is loading (net::ERR_NETWORK_CHANGED), which failed a random test now and then.
+      - run: sudo sysctl -w net.ipv6.conf.default.disable_ipv6=1 net.ipv6.conf.docker0.disable_ipv6=1
       - run: npm run test:e2e
       - uses: actions/upload-artifact@v5
         if: failure()

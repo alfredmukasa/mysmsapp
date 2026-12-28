@@ -162,6 +162,8 @@ test.describe('the monthly plan', () => {
     await button(page, 'Change card or cancel').click();
     await button(page, 'Cancel plan').click();
     await expect(page.getByText(/You can use everything until /)).toBeVisible();
+    await expect(button(page, 'Keep plan or change card')).toBeVisible(); // the way back, by its name
+    await expect(button(page, 'Change card or cancel')).toHaveCount(0);
   });
 });
 
