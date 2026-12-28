@@ -50,6 +50,7 @@ import {
 import { FileIcon, ServiceIcon, StatusMark, type MarkStatus } from '../workspace/fileVisuals';
 import { changesIn } from '../workspace/edit';
 import { Preview } from '../workspace/Preview';
+import { SheetView } from '../workspace/SheetView';
 import { useDrop } from '../workspace/useDrop';
 import { usePageTitle } from '../workspace/usePageTitle';
 import { saveSession, loadSession, clearSession, onSessionReset } from '../workspace/session';
@@ -63,7 +64,7 @@ const refusal = (names: string[]) => {
   const other = names.filter((n) => !secret.includes(n));
   return [
     secret.length ? `${secret.join(', ')} looks like a private key, not a document, so it was not added. It never left your device. Keep it private.` : '',
-    other.length ? `${other.join(', ')} can’t be converted here. Use PDF, Word, Excel, PowerPoint, text or image files.` : '',
+    other.length ? `${other.join(', ')} can’t be converted here. Use PDF, Word, Excel, PowerPoint, email, text or image files.` : '',
   ].filter(Boolean).join(' ');
 };
 
@@ -128,22 +129,28 @@ const doneAs = ({ id, label }: { id: string; label: string }) => (({ compress: '
 
 const QUICK: { label: string; target?: Target; service?: string }[] = [
   { label: 'PDF to Word', target: 'word' },
+  { label: 'PDF to Excel', target: 'excel' },
   { label: 'PNG to JPG', target: 'jpg' },
   { label: 'JPG to PDF', target: 'pdf' },
   { label: 'Word to PDF', target: 'pdf' },
+  { label: 'Excel to PDF', target: 'pdf' },
+  { label: 'Email to PDF', target: 'pdf' },
   { label: 'Image to text', target: 'txt' },
   { label: 'HEIC to JPG', target: 'jpg' },
   { label: 'Resize a picture', service: 'resize' },
 ];
 
 /* Conversions the idle hero rotates through, one per minute, as a demo of what the app does.
-   srcId picks the left-card icon (pdf / word → their icons, anything else → image). */
+   srcId picks the left-card icon (pdf / word / excel / mail → their icons, anything else → image). */
 const SHOWCASE: { srcId: string; src: string; target: Target }[] = [
   { srcId: 'img', src: 'HEIC', target: 'jpg' },
   { srcId: 'pdf', src: 'PDF', target: 'word' },
+  { srcId: 'excel', src: 'EXCEL', target: 'pdf' },
   { srcId: 'img', src: 'PNG', target: 'webp' },
   { srcId: 'word', src: 'WORD', target: 'pdf' },
+  { srcId: 'mail', src: 'EMAIL', target: 'pdf' },
   { srcId: 'img', src: 'IMAGE', target: 'pdf' },
+  { srcId: 'pdf', src: 'PDF', target: 'excel' },
   { srcId: 'img', src: 'IMAGE', target: 'txt' },
   { srcId: 'pdf', src: 'PDF', target: 'txt' },
 ];
@@ -151,7 +158,7 @@ const SHOWCASE: { srcId: string; src: string; target: Target }[] = [
 /* ---------- page ---------- */
 
 const HomePage = () => {
-  usePageTitle('', 'Convert pictures, PDFs and Word files, and resize, crop or shrink your photos, right on your own device.');
+  usePageTitle('', 'Convert pictures, PDFs, Word, Excel and email files, and resize, crop or shrink your photos, right on your own device.');
   const inputRef = useRef<HTMLInputElement>(null);
   const itemsRef = useRef<Item[]>([]);
   const [items, setItems] = useState<Item[]>(() =>
@@ -544,7 +551,7 @@ const HomePage = () => {
   const mates = selected && selJob && servicesForFile(selected.file, selected.kind).length > 1 && (!editing || changesIn({ ...selected.options, crop: null }).length > 0) ? matesOf(selected) : [];
   const shareEl = selected && mates.length > 0 && (
     <button type="button" className="ws-ghost pe-all" disabled={selected.status === 'running'} onClick={() => shareWithAll(selected)}>
-      {spread === selected.id ? <><Check size={14} aria-hidden="true" /> Done for all {mates.length + 1}</> : <><CopyCheck size={14} aria-hidden="true" /> Use for all {mates.length + 1} {{ image: 'pictures', pdf: 'PDFs', docx: 'files', server: 'files' }[selected.kind]}</>}
+      {spread === selected.id ? <><Check size={14} aria-hidden="true" /> Done for all {mates.length + 1}</> : <><CopyCheck size={14} aria-hidden="true" /> Use for all {mates.length + 1} {{ image: 'pictures', pdf: 'PDFs', docx: 'files', sheet: 'files', mail: 'emails', server: 'files' }[selected.kind]}</>}
     </button>
   );
 
@@ -874,6 +881,13 @@ const HomePage = () => {
                 )}
 
                 {!editing && !Controls && shareEl && <div className="ws-panel"><div className="pe-foot">{shareEl}</div></div>}
+
+                {selected.result?.tables && (
+                  <div className="ws-panel">
+                    <div className="ws-panel-head"><span>Tables</span><em>Check them</em></div>
+                    <SheetView key={selected.result.outputs[0]?.url} sheets={selected.result.tables} most={[200, 40]} />
+                  </div>
+                )}
 
                 {selected.result?.text && (
                   <div className="ws-panel is-text">

@@ -3,12 +3,11 @@ import {
   AlignmentType, BorderStyle, LeaderType, Document, ExternalHyperlink, Footer, Header, HeadingLevel, ImageRun, LevelFormat, LineRuleType, Packer, PageBreak, PageNumber, PageOrientation,
   Paragraph, ShadingType, TabStopType, Table as WordTable, TableCell, TableLayoutType, TableRow, TextRun, UnderlineType, WidthType, type IParagraphOptions, type ISectionOptions,
 } from 'docx';
-import { MARKER, readLayout, segments, type Cell, type Line, type PageLayout, type Picture, type Run, type Table, type TextBlock } from './layout';
+import { MARKER, readLayout, segments, words, type Cell, type Line, type PageLayout, type Picture, type Run, type Table, type TextBlock } from './layout';
 import { readPdf } from './pdfjs';
 
 const twip = (pt: number) => Math.round(pt * 20);
 type Para = { lines: Line[]; left: number; right: number; bounds: { left: number; right: number }; marker?: string; /** Only an ordinary space after the marker. */ close?: boolean; textX: number; gap: number; lead: number; after?: number };
-const words = (l: Line) => { let s = ''; let edge: number | null = null; for (const r of l.runs) { if (edge !== null && Math.abs(r.x - edge) > r.size * 0.16 && !s.endsWith(' ') && !r.rtl) s += ' '; s += r.text; edge = r.right; } return s; };
 const same = (a: Run, b: Run) => a.font === b.font && a.size === b.size && a.bold === b.bold && a.italic === b.italic && a.colour === b.colour && a.link === b.link && a.underline === b.underline && a.strike === b.strike && a.raised === b.raised;
 /** Dots or a line that fill the space up to something, as in a contents page or “Name: ______”. */
 const FILL = /(?:[.·…]\s?){6,}|_{5,}/;

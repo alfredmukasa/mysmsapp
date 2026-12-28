@@ -25,6 +25,9 @@ const near = (a: number, b: number, t = 2.5) => Math.abs(a - b) <= t;
 const inside = (r: Run, b: Rect, t = 1.5) => { const x = (r.x + r.right) / 2; const y = r.base - r.size * 0.3; return x > b.x0 - t && x < b.x1 + t && y > b.y0 - t && y < b.y1 + t; };
 const chars = (l: Line) => l.runs.reduce((n, r) => n + r.text.length, 0);
 
+/** What a line says, with a space where the page leaves room for one. */
+export const words = (l: Line) => { let s = ''; let edge: number | null = null; for (const r of l.runs) { if (edge !== null && Math.abs(r.x - edge) > r.size * 0.16 && !s.endsWith(' ') && !r.rtl) s += ' '; s += r.text; edge = r.right; } return s; };
+
 /* ---- fonts ---- */
 
 const KNOWN: Array<[RegExp, string]> = [

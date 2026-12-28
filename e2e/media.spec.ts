@@ -102,15 +102,15 @@ test.describe('without the plan', () => {
   });
 });
 
-test('a spreadsheet is converted to PDF by the server', async ({ page }) => {
+test('an old document is converted to PDF by the server', async ({ page }) => {
   await signIn(page);
   await page.goto('/');
-  await page.locator('input[type=file]').first().setInputFiles(fixture('sheet.csv'));
+  await page.locator('input[type=file]').first().setInputFiles({ name: 'letter.rtf', mimeType: 'application/rtf', buffer: Buffer.from('{\\rtf1\\ansi Hello from an old document}') });
   await page.locator('.ws-go').first().click();
   const saving = page.waitForEvent('download', { timeout: 120_000 });
-  await page.locator('a[download="sheet.pdf"]').first().click({ timeout: 120_000 });
+  await page.locator('a[download="letter.pdf"]').first().click({ timeout: 120_000 });
   const saved = await saving;
-  expect(saved.suggestedFilename()).toBe('sheet.pdf');
+  expect(saved.suggestedFilename()).toBe('letter.pdf');
   expect(fs.readFileSync(await saved.path()).subarray(0, 5).toString()).toBe('%PDF-');
 });
 

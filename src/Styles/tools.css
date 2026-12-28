@@ -396,3 +396,25 @@ a.ph-save:hover { color: #000; }
 
 @media (pointer: coarse) { .ws-start { inset: -2px; } }
 .ws-err::first-letter { text-transform: uppercase; }
+
+/* ---- a workbook as a table ---- */
+.sv { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.sv-tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: thin; }
+.sv-tabs button { flex: none; max-width: 200px; min-height: 32px; padding: 0 12px; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: none; color: var(--muted); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
+.sv-tabs button.is-on { border-color: rgb(var(--accent)); color: var(--ink); }
+.sv-scroll { max-height: clamp(180px, 42vh, 380px); overflow: auto; border: 1px solid var(--line); border-radius: 8px; scrollbar-width: thin; }
+.sv-scroll:focus-visible, .sv-tabs button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.sv table { border-collapse: separate; border-spacing: 0; color: var(--ink); font-size: 12.5px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.sv :is(td, th) { max-width: 260px; padding: 5px 9px; border: 0 solid var(--line); border-width: 0 1px 1px 0; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; vertical-align: top; }
+.sv th { position: sticky; z-index: 1; background: #1b1b1f; color: var(--muted); font-weight: 500; text-align: center; }
+.sv thead th { top: 0; }
+.sv tbody th { left: 0; }
+.sv thead th:first-child { left: 0; z-index: 2; }
+.sv td.is-number { text-align: right; }
+.sv td.is-bold, .sv .is-head td { font-weight: 650; }
+.sv-more { margin: 0; color: var(--muted); font-size: 12.5px; }
+.sv.is-small { pointer-events: none; }
+.sv.is-small .sv-scroll { max-height: clamp(160px, 36vh, 300px); overflow: hidden; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
+.sv.is-small td { max-width: 130px; padding: 4px 7px; font-size: 12px; }
+.rd-view > .sv { height: 100%; padding: 18px; }
+.rd-view > .sv .sv-scroll { flex: 1; max-height: none; }

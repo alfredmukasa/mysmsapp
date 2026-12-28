@@ -1794,7 +1794,7 @@ option { background: #18181b; color: #f4f4f5; }
 .ws-drop-icon { color: var(--muted); animation: ws-float 4s ease-in-out infinite; }
 .ws-drop h2 { margin: 8px 0 0; font-size: 1.5rem; font-weight: 600; letter-spacing: -0.02em; }
 .ws-drop p { margin: 0 0 18px; color: var(--muted); }
-.ws-quick { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 26px; }
+.ws-quick { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 620px; margin: 26px auto 0; }
 .ws-quick button { padding: 7px 14px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--muted); font-size: 13px; cursor: pointer; transition: all .15s; }
 .ws-quick button:hover { color: var(--ink); border-color: var(--line-strong); background: var(--hover); }
 

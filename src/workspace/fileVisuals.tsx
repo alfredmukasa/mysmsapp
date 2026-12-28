@@ -1,7 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion, useSpring, useTransform } from 'framer-motion';
 import {
+  FaEnvelope,
+  FaFile,
   FaFileAlt,
+  FaFileCsv,
   FaFileExcel,
   FaFileImage,
   FaFilePdf,
@@ -15,15 +18,22 @@ export const FileIcon = ({ name, size = 22 }: { name: string; size?: number }) =
   const n = name.toLowerCase();
   if (n.endsWith('.pdf')) return <FaFilePdf size={size} color="#f25c54" />;
   if (/\.(docx?|docm|dotx?|odt|rtf|pages)$/.test(n)) return <FaFileWord size={size} color="#4a8bf5" />;
-  if (/\.(xlsx?|xlsm|ods|csv|numbers)$/.test(n)) return <FaFileExcel size={size} color="#3ebd7a" />;
+  if (/\.(csv|tsv)$/.test(n)) return <FaFileCsv size={size} color="#3ebd7a" />;
+  if (/\.(eml|msg)$/.test(n)) return <FaEnvelope size={size} color="#e0b84c" />;
+  if (/\.(xls[xmb]?|xltx|ods|numbers)$/.test(n)) return <FaFileExcel size={size} color="#3ebd7a" />;
   if (/\.(pptx?|pptm|pps|ppsx|odp|key)$/.test(n)) return <FaFilePowerpoint size={size} color="#f0883e" />;
   if (/\.(txt|md|pub|wpd|xps)$/.test(n)) return <FaFileAlt size={size} color="#a1a1aa" />;
+  // Things that came out of an email can be anything.
+  if (/\.(zip|rar|7z|gz|ics|vcf|html?|xml|json|bin|dat|p7s|p7m|mp[34]|mov|wav|m4a)$/.test(n)) return <FaFile size={size} color="#a1a1aa" />;
   return <FaFileImage size={size} color="#b48cf2" />;
 };
 
 /* Icon for a conversion target, chosen by the service id. */
 export const ServiceIcon = ({ serviceId, kind, size = 30 }: { serviceId: string; kind?: FileKind; size?: number }) => {
   if (serviceId === 'word') return <FaFileWord size={size} color="#4a8bf5" />;
+  if (serviceId === 'excel') return <FaFileExcel size={size} color="#3ebd7a" />;
+  if (serviceId === 'csv') return <FaFileCsv size={size} color="#3ebd7a" />;
+  if (serviceId === 'mail') return <FaEnvelope size={size} color="#e0b84c" />;
   if (serviceId === 'txt') return <FaFileAlt size={size} color="#a1a1aa" />;
   // Compress and Split give back the same type of file, so a PDF stays a PDF.
   if (serviceId === 'pdf' || kind === 'pdf') return <FaFilePdf size={size} color="#f25c54" />;

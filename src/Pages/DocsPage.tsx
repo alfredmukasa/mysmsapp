@@ -15,9 +15,9 @@ const DocsPage = () => (
 
         <h2>Convert</h2>
         <p>
-          Drop in a file and pick what to turn it into. Pictures, PDFs and newer Word files (.docx)
-          are converted on your own device. Excel, PowerPoint and older Word files are converted
-          on our server. You can also join, split or shrink PDFs, and pull text out of a PDF or a picture.
+          Drop in a file and pick what to turn it into. Pictures, PDFs, Word (.docx), Excel (.xlsx),
+          CSV and email files (.eml and .msg) are converted on your own device. PowerPoint and older Office files are
+          converted on our server. You can also join, split or shrink PDFs, and pull text out of a PDF or a picture.
         </p>
         <p>
           Add several files together and give each one its own job: the list next to a file shows only what

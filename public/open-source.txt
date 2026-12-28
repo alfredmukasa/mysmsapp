@@ -15,6 +15,12 @@ MediaPipe Tasks Vision and its face
   model (finds the face in a photo)      Apache-2.0   https://github.com/google-ai-edge/mediapipe
 node-qrcode                              MIT          https://github.com/soldair/node-qrcode
 JSZip                                    MIT          https://github.com/Stuk/jszip
+numfmt (shows numbers as Excel does)     MIT          https://github.com/borgar/numfmt
+postal-mime (reads .eml emails)          MIT-0        https://github.com/postalsys/postal-mime
+msgreader and decompressrtf
+  (read Outlook .msg emails)             Apache-2.0, BSD-2-Clause
+                                                      https://github.com/HiraokaHyperTools/msgreader
+DOMPurify (makes emails safe to show)    Apache-2.0   https://github.com/cure53/DOMPurify
 Arimo, Tinos, Cousine and Carlito fonts  OFL-1.1      https://fontsource.org
 
 The licence of heic-to follows.
