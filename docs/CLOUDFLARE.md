@@ -3,12 +3,11 @@
 One Worker serves the app and `/api/*`. D1 stores jobs and usage; R2 stores files
 privately; a Queue feeds long jobs to a container that runs the existing Node backend.
 
-> **Status (26 December 2026):** staging and production are live on their `workers.dev` addresses,
-> deployed with `MEDIA_CONTAINER=off` and without accounts, so sign-in, plans, video links, downloads,
-> transcription and server conversion are switched off. Accounts and payments are finished and tested
-> against Stripe's sandbox; to turn them on they need a domain that can send email (step 3) and live
-> Stripe keys, and the media tools need Workers Paid. See [the test evidence](CLOUDFLARE-EVIDENCE.md),
-> written before accounts replaced Cloudflare Access.
+> **Status (29 December 2026):** production is live at `https://stationarry.com` with email accounts on,
+> sending from `hello@mail.stationarry.com`. Accounts work only on that address, not on the `workers.dev` one.
+> It is deployed with `MEDIA_CONTAINER=off`, so video links, downloads, transcription and server conversion
+> are switched off. Payments still need live Stripe keys. Staging is on its `workers.dev` address, without
+> accounts. See [the test evidence](CLOUDFLARE-EVIDENCE.md), written before accounts replaced Cloudflare Access.
 
 ## Everyday commands
 
@@ -122,8 +121,8 @@ the old GitHub Pages site; that is now `npm run deploy:github-pages`.
 
 ## The old Vercel address
 
-`vercel.json` forwards every page of `mysmsapp.vercel.app` to the production Worker's
-`workers.dev` address. Change it there when production gets its own domain. The redirect is temporary (307), so
+`vercel.json` forwards every page of `mysmsapp.vercel.app` to
+`https://stationarry.com`. The redirect is temporary (307), so
 browsers do not remember it. To bring the Vercel site back, remove `redirects`.
 
 ## Rolling back
