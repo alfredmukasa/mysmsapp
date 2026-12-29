@@ -33,6 +33,8 @@ export class MediaContainer extends DurableObject<Env> {
 
   /** Forward a request. The path has already been authorised and rewritten by the Worker. */
   async fetch(request: Request): Promise<Response> {
+    // No container deployed (MEDIA_CONTAINER=off): say so, rather than that it is still starting.
+    if (!this.local && !this.ctx.container) return Response.json({ message: 'Video and server conversion are not available yet.', code: 'not_available' }, { status: 503 });
     try { await this.ensure(); } catch { return Response.json({ message: 'The media service is starting. Try again in a moment.', code: 'starting' }, { status: 503, headers: { 'Retry-After': '10' } }); }
     return this.inner(request);
   }
