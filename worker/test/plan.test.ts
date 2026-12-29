@@ -150,7 +150,7 @@ describe('the monthly plan', () => {
     const app = await freeApp(keys);
     expect((await buy(app)).url).toMatch(/^https:\/\/checkout\.stripe\.com\//);
     expect(stripe.state.prices).toMatchObject([{ unit_amount: 600, currency: 'usd', interval: 'month', product: { tax_code: 'txcd_10103000' } }]);
-    expect(stripe.state.sessions[0]).toMatchObject({ success_url: `${ORIGIN}/account?paid=1` });
+    expect(stripe.state.sessions[0]).toMatchObject({ success_url: `${ORIGIN}/account?paid=1`, managed_payments: { enabled: true } }); // Stripe adds the sales tax
     expect((await plan(app)).paid).toBe(false); // opening the page buys nothing
     const sub = stripe.pay(last());
     expect((await tell(app, 'customer.subscription.created', sub)).status).toBe(200);
@@ -273,6 +273,87 @@ describe('the monthly plan', () => {
     expect(max.url).not.toBe(monthly.url);
     expect(stripe.state.sessions.map((s) => s.status)).toEqual(['expired', 'open']);
     expect((await body(app.post('/api/billing/checkout', { plan: 'max' }, free))).url).toBe(max.url);
+  });
+
+  describe('bought inside the phone app', () => {
+    const inApp = { ...keys, STRIPE_PUBLISHABLE_KEY: 'pk_test_x', APP_PAYMENTS: 'ios,android' };
+    const start = (app: App, plan = 'monthly', init: object = free) => body(app.post('/api/billing/app', { plan }, init));
+    const subs = () => stripe.state.subscriptions as Array<{ id: string; status: string }>;
+
+    it('opens Stripe’s panel, and starts the plan only when the payment went through', async () => {
+      const app = await freeApp(inApp);
+      const got = await start(app);
+      expect(got).toMatchObject({ key: 'pk_test_x', country: 'CA', cents: 600, currency: 'usd', customer: stripe.state.customers[0].id });
+      expect(got.payment).toMatch(/_secret_/); expect(got.customerSession).toMatch(/secret/);
+      expect(stripe.state.subscriptions[0]).toMatchObject({ status: 'incomplete', behavior: 'default_incomplete', metadata: { app: 'mysmsapp', made: 'app' } });
+      expect((await body(app.post('/api/billing/refresh', {}, free))).active).toBe(false);
+      stripe.payInApp(subs()[0].id);
+      expect((await body(app.post('/api/billing/refresh', {}, free))).active).toBe(true);
+      expect(await plan(app)).toMatchObject({ paid: true, tier: 'monthly' });
+      expect((await start(app)).code).toBe('has_plan');
+      expect(JSON.stringify(got)).not.toContain('sk_test');
+    });
+
+    it('never leaves two plans that could both be paid', async () => {
+      const app = await freeApp(inApp);
+      const [a, b] = await Promise.all([start(app), start(app)]);
+      expect(a.payment).toBe(b.payment);
+      expect((await start(app)).payment).toBe(a.payment);
+      expect((await start(app, 'max')).cents).toBe(1500); // the other plan instead
+      expect(subs().map((s) => s.status)).toEqual(['canceled', 'incomplete']);
+      await buy(app); // and then on the website
+      expect(subs().map((s) => s.status)).toEqual(['canceled', 'canceled']);
+      expect((await start(app)).cents).toBe(600); // and back in the app
+      expect(stripe.state.sessions.map((s) => s.status)).toEqual(['expired']);
+      expect(subs().filter((s) => s.status === 'incomplete').length).toBe(1);
+    });
+
+    it('goes from Monthly to Max for the price that was shown', async () => {
+      const app = await freeApp(inApp);
+      const change = (at?: unknown) => body(app.post('/api/billing/upgrade', at === undefined ? {} : { at }, free));
+      expect((await change()).code).toBe('not_monthly');
+      await start(app); stripe.payInApp(subs()[0].id);
+      const shown = await change();
+      expect(shown).toMatchObject({ cents: 900, currency: 'usd' });
+      expect(await plan(app)).toMatchObject({ tier: 'monthly' }); // asking changes nothing
+      for (const bad of ['now', shown.at - 7200, shown.at + 9999, 1.5]) expect((await change(bad)).code, String(bad)).toBe('price_old');
+      stripe.state.cardFails = true;
+      expect((await change(shown.at)).code).toBe('card_declined');
+      expect(await plan(app)).toMatchObject({ tier: 'monthly' });
+      stripe.state.cardFails = false;
+      expect(await change(shown.at)).toMatchObject({ active: true, cents: 1500 });
+      expect(await plan(app)).toMatchObject({ tier: 'max' });
+      expect(subs().length).toBe(1);
+    });
+
+    it('can be ended for the end of the month, and kept after all', async () => {
+      const app = await freeApp(inApp);
+      const end = (value: unknown, init: object = free) => body(app.post('/api/billing/end', { end: value }, init));
+      expect((await end(true)).code).toBe('no_plan');
+      await start(app); stripe.payInApp(subs()[0].id); await app.post('/api/billing/refresh', {}, free);
+      expect(await end(true)).toMatchObject({ active: true, ending: true });
+      expect(await end(false)).toMatchObject({ active: true, ending: false });
+      Object.assign(stripe.state.subscriptions[0], { cancel_at: Math.floor(Date.now() / 1000) + 86400 }); // set on Stripe's page
+      expect(await end(false)).toMatchObject({ ending: false });
+      expect((await end('yes')).code).toBe('bad_request');
+      await app.who('ben@example.test', { plan: false });
+      expect((await end(true, { user: 'ben@example.test' })).code).toBe('no_plan');
+      for (const all of [stripe.state.customers, stripe.state.subscriptions]) all.length = 0; // another test account: the plan is not there
+      expect((await end(true)).code).toBe('no_plan');
+      expect(await plan(app)).toMatchObject({ paid: false });
+    });
+
+    it('is off without its key, with the wrong kind of key, and in each store that is not named', async () => {
+      const sells = async (over: object) => (await body((await freeApp({ ...inApp, ...over })).call('/api/config', { user: null }))).plan.inApp;
+      expect(await sells({})).toEqual({ ios: true, android: true });
+      expect(await sells({ APP_PAYMENTS: 'android' })).toEqual({ ios: false, android: true });
+      const off = { ios: false, android: false };
+      for (const over of [{ APP_PAYMENTS: '' }, { STRIPE_PUBLISHABLE_KEY: '' }, { STRIPE_PUBLISHABLE_KEY: 'pk_live_x' }, { STRIPE_PUBLISHABLE_KEY: 'sk_test_x' }, { STRIPE_SECRET_KEY: '' }]) expect(await sells(over), JSON.stringify(over)).toEqual(off);
+      const app = await freeApp({ ...inApp, APP_PAYMENTS: '' });
+      expect((await start(app)).code).toBe('app_payments_unavailable');
+      expect((await app.post('/api/billing/app', {}, { user: null })).status).toBe(401);
+      expect((await app.post('/api/billing/app', {}, { ...free, headers: { origin: 'https://evil.example' } })).status).toBe(403);
+    });
   });
 
   it('is private: nobody can open or change somebody else’s', async () => {

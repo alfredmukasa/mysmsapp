@@ -56,7 +56,8 @@ const TermsPage = () => {
             billed through Stripe. A plan renews
             automatically each month until you cancel, which you can do at any time from your{' '}
             <Link to="/account">account</Link>; your access then continues to the end of the paid period.
-            Prices are in US dollars and tax is added where the law requires. Refunds are governed by our{' '}
+            Prices are in US dollars and tax is added where the law requires. Plans bought on this website are sold through
+            Link, a Stripe service, which adds the tax and sends your receipt. Your card statement shows LINK.COM. Refunds are governed by our{' '}
             <Link to="/refunds">Refund Policy</Link>.
           </p>
 

@@ -19,6 +19,12 @@ export function testKey(root) {
   return undefined;
 }
 
+/** Its public half, which the phone app needs for Stripe's payment panel. Without it the app sends people to the website. */
+export function publishableKey(root) {
+  const file = path.join(root, '.env.stripe.local');
+  return fs.existsSync(file) ? /^\s*STRIPE_PUBLISHABLE_KEY\s*=\s*["']?(pk_test_[^\s"']+)/m.exec(fs.readFileSync(file, 'utf8'))?.[1] : undefined;
+}
+
 /** Hands every new message to the app, once each. Returns a function that stops it. */
 export function passMessagesOn({ key, secret, app, every = 10_000, stripe = 'https://api.stripe.com' }) {
   const done = new Set(); const since = Math.floor(Date.now() / 1000) - 60;

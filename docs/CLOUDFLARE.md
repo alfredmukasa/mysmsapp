@@ -60,7 +60,12 @@ privately; a Queue feeds long jobs to a container that runs the existing Node ba
      `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`,
      `invoice.paid` and `invoice.payment_failed`. Its signing secret is `STRIPE_WEBHOOK_SECRET`.
    - The app creates the $6 Monthly and $15 Max products and prices by itself, as online software, which is the tax category
-     Stripe needs. Sales tax is added on Stripe's page where the law asks for it.
+     Stripe needs.
+   - Sales tax: every purchase on the website uses Stripe's **Managed Payments**. Stripe is the seller ("Sold through Link"),
+     adds the tax, pays it to each country and handles disputes, for an extra fee. **Turn it on first** in the live account at
+     `https://dashboard.stripe.com/settings/managed-payments`: while it is off Stripe refuses the purchase, so nobody can buy.
+     Set a support email in Stripe too: Link sends customer questions there, and may refund if nobody answers within 48 hours.
+     Plans bought inside the phone app cannot use it, so no tax is added to those.
 
    **Settings.** Export these before deploying (none are secret):
 
@@ -69,6 +74,8 @@ privately; a Queue feeds long jobs to a container that runs the existing Node ba
    | `PUBLIC_ORIGIN` | `https://your.host`, no trailing slash. The app's own address |
    | `MAIL_FROM` | The sender from step 3. Accounts stay off without it |
    | `GOOGLE_SIGN_IN`, `APPLE_SIGN_IN`, `FACEBOOK_SIGN_IN`, `PAYMENTS` | `on` once their keys are in the secrets file |
+   | `STRIPE_PUBLISHABLE_KEY` | Stripe's public key (`pk_live_…`, for staging `pk_test_…`). Only for paying inside the phone app |
+   | `APP_PAYMENTS` | Where the phone app may sell plans itself: `ios`, `android` or `ios,android`. Unset: the app opens the website. Apple and Google limit this for digital plans, so read their payment rules first |
    | `ADMIN_EMAILS` | Comma separated. These accounts need no plan and can see container diagnostics |
    | `CONFIRM_EMAIL` | Leave unset (or `on`) to confirm emails. Set to `off` for a beta with no confirm step: sign-up signs people straight in. An `ADMIN_EMAILS` address always confirms by email even when off, so the owner account cannot be seized by registering its address |
    | `MEDIA_CONTAINER` | `on` (default) or `off`, see step 1 |
