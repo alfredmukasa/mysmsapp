@@ -114,10 +114,18 @@ Deploy to the `workers.dev` address first and repeat the checks. Only then point
 **Keep the current host running** until the new one has been healthy for a while: moving the domain
 back is the quickest rollback.
 
-From GitHub, use *Actions → Deploy → Run workflow*. It only runs from `main`. Before first use,
-create the `staging` and `production` environments, add required reviewers, limit them to `main`, and
-store the secrets there. Pull requests never receive secrets. `npm run deploy` no longer publishes
-the old GitHub Pages site; that is now `npm run deploy:github-pages`.
+**From GitHub.** Merging to `main` publishes production by itself once CI passes (`.github/workflows/deploy.yml`).
+For staging, or to publish again, use *Actions → Deploy → Run workflow*. It only runs from `main`, and pull
+requests never receive secrets. Each environment (*Settings → Environments*, limited to `main`) holds its own:
+
+| Kind | Names |
+| --- | --- |
+| Secrets | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`; production also `APP_SECRETS` (the whole `.secrets.production` file, unchanged) and `ADMIN_EMAILS` |
+| Variables | `MEDIA_CONTAINER`; production also `PUBLIC_ORIGIN` and `MAIL_FROM`. The other settings above go here too |
+
+The repository is public, so its logs are too: keep anything private in a secret. A setting changed in GitHub
+takes effect at the next deploy. `npm run deploy` no longer publishes the old GitHub Pages site; that is now
+`npm run deploy:github-pages`.
 
 ## The old Vercel address
 

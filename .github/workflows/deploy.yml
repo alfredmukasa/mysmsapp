@@ -1,8 +1,13 @@
 name: Deploy
-# Started by hand, from main only. Protect it in GitHub: Settings → Environments →
-# "staging" and "production" (add required reviewers, limit to the main branch) and keep
-# the secrets there, not at repository level.
+# Every change to main goes to production once CI has passed on it. Staging, or production again, is
+# started by hand from main. Secrets and settings live in GitHub: Settings → Environments → "staging"
+# and "Production", both limited to the main branch, not at repository level.
+# This repository is public, so its logs are too: anything private must be a secret, not a variable.
 on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       environment:
@@ -12,18 +17,25 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: deploy-${{ inputs.environment }}
+  group: deploy-${{ inputs.environment || 'production' }}
   cancel-in-progress: false
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/main'
+    # A pull request from a fork can also come from a branch called main, so check where the run came from.
+    if: >-
+      github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    environment: ${{ inputs.environment }}
+    environment: ${{ inputs.environment || 'production' }}
     env:
       CF_SEND_TELEMETRY: 'false'
     steps:
       - uses: actions/checkout@v6
+        with: { ref: '${{ github.event.workflow_run.head_sha || github.sha }}' }
       - uses: actions/setup-node@v6
         with: { node-version: 24, cache: npm }
       - run: npm ci
@@ -41,11 +53,18 @@ jobs:
           PAYMENTS: ${{ vars.PAYMENTS }}
           # The whole `.secrets.<environment>` file, AUTH_SECRET included, as one secret.
           APP_SECRETS: ${{ secrets.APP_SECRETS }}
-          ADMIN_EMAILS: ${{ vars.ADMIN_EMAILS }}
+          ADMIN_EMAILS: ${{ secrets.ADMIN_EMAILS }}
           MEDIA_CONTAINER: ${{ vars.MEDIA_CONTAINER }}
+          CONFIRM_EMAIL: ${{ vars.CONFIRM_EMAIL }}
+          STRIPE_PUBLISHABLE_KEY: ${{ vars.STRIPE_PUBLISHABLE_KEY }}
+          APP_PAYMENTS: ${{ vars.APP_PAYMENTS }}
           CONFIRM_PRODUCTION: 'yes'
-          TARGET: ${{ inputs.environment }}
+          TARGET: ${{ inputs.environment || 'production' }}
         run: |
+          # An empty setting would quietly switch sign-in off, or the container on.
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || { echo "::error::The $TARGET environment has no CLOUDFLARE_API_TOKEN."; exit 1; }
+          [ -n "$MEDIA_CONTAINER" ] || { echo "::error::Set MEDIA_CONTAINER to on or off in the $TARGET environment."; exit 1; }
+          if [ "$TARGET" = production ] && { [ -z "$MAIL_FROM" ] || [ -z "$ADMIN_EMAILS" ]; }; then echo "::error::Production needs MAIL_FROM and ADMIN_EMAILS."; exit 1; fi
           if [ -n "$MAIL_FROM" ]; then
             case "$APP_SECRETS" in *AUTH_SECRET=*) ;; *) echo "APP_SECRETS needs AUTH_SECRET: a new one each time would sign everybody out."; exit 1;; esac
             (umask 077; printf '%s\n' "$APP_SECRETS" > ".secrets.$TARGET")
