@@ -5,7 +5,7 @@
   "redirects": [
     {
       "source": "/(.*)",
-      "destination": "https://mysmsapp-production.alra-pro.workers.dev/$1",
+      "destination": "https://stationarry.com/$1",
       "permanent": false
     }
   ]
