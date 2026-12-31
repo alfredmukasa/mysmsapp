@@ -47,6 +47,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PUBLIC_ORIGIN: ${{ vars.PUBLIC_ORIGIN }}
           MAIL_FROM: ${{ vars.MAIL_FROM }}
+          SUPPORT_EMAIL: ${{ vars.SUPPORT_EMAIL }}
           GOOGLE_SIGN_IN: ${{ vars.GOOGLE_SIGN_IN }}
           APPLE_SIGN_IN: ${{ vars.APPLE_SIGN_IN }}
           FACEBOOK_SIGN_IN: ${{ vars.FACEBOOK_SIGN_IN }}

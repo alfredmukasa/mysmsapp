@@ -3,10 +3,9 @@
 One Worker serves the app and `/api/*`. D1 stores jobs and usage; R2 stores files
 privately; a Queue feeds long jobs to a container that runs the existing Node backend.
 
-> **Status (29 December 2026):** production is live at `https://stationarry.com` with email accounts on,
+> **Status (31 December 2026):** production is live at `https://stationarry.com` with email accounts on,
 > sending from `hello@mail.stationarry.com`. Accounts work only on that address, not on the `workers.dev` one.
-> It is deployed with `MEDIA_CONTAINER=off`, so video links, downloads, transcription and server conversion
-> are switched off. Payments still need live Stripe keys. Staging is on its `workers.dev` address, without
+> The media container, Google sign-in and Stripe payments are on. Staging is on its `workers.dev` address, without
 > accounts. See [the test evidence](CLOUDFLARE-EVIDENCE.md), written before accounts replaced Cloudflare Access.
 
 ## Everyday commands
@@ -75,6 +74,7 @@ privately; a Queue feeds long jobs to a container that runs the existing Node ba
    | `GOOGLE_SIGN_IN`, `APPLE_SIGN_IN`, `FACEBOOK_SIGN_IN`, `PAYMENTS` | `on` once their keys are in the secrets file |
    | `STRIPE_PUBLISHABLE_KEY` | Stripe's public key (`pk_live_…`, for staging `pk_test_…`). Only for paying inside the phone app |
    | `APP_PAYMENTS` | Where the phone app may sell plans itself: `ios`, `android` or `ios,android`. Unset: the app opens the website. Apple and Google limit this for digital plans, so read their payment rules first |
+   | `SUPPORT_EMAIL` | The address people write to, shown on the About page. It must be able to receive mail: `MAIL_FROM`, used when this is unset, only sends. Live: `hello@stationarry.com`, forwarded by Cloudflare Email Routing |
    | `ADMIN_EMAILS` | Comma separated. These accounts need no plan and can see container diagnostics |
    | `CONFIRM_EMAIL` | Leave unset (or `on`) to confirm emails. Set to `off` for a beta with no confirm step: sign-up signs people straight in. An `ADMIN_EMAILS` address always confirms by email even when off, so the owner account cannot be seized by registering its address |
    | `MEDIA_CONTAINER` | `on` (default) or `off`, see step 1 |
