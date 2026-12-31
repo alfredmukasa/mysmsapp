@@ -146,10 +146,19 @@ describe('the monthly plan', () => {
   const plan = async (app: App, init: object = free) => (await body(app.call('/api/account', init))) as { paid: boolean; plan: { active: boolean; status: string; renews: number | null; ending: boolean } };
   const last = () => stripe.state.sessions.at(-1).id as string;
 
+  it('renames a plan that Stripe still has under an earlier name', async () => {
+    const app = await freeApp(keys);
+    await buy(app);
+    Object.assign(stripe.state.prices[0].product, { name: 'My SMS App monthly plan', tax_code: 'txcd_chosen_by_owner' });
+    stripe.state.sessions[0].status = 'expired';
+    await buy(app);
+    expect(stripe.state.prices).toMatchObject([{ product: { name: 'Stationarry Monthly plan', tax_code: 'txcd_chosen_by_owner' } }]);
+  });
+
   it('is bought on Stripe’s page and switched on by Stripe', async () => {
     const app = await freeApp(keys);
     expect((await buy(app)).url).toMatch(/^https:\/\/checkout\.stripe\.com\//);
-    expect(stripe.state.prices).toMatchObject([{ unit_amount: 600, currency: 'usd', interval: 'month', product: { tax_code: 'txcd_10103000' } }]);
+    expect(stripe.state.prices).toMatchObject([{ unit_amount: 600, currency: 'usd', interval: 'month', product: { name: 'Stationarry Monthly plan', tax_code: 'txcd_10103000' } }]);
     expect(stripe.state.sessions[0]).toMatchObject({ success_url: `${ORIGIN}/account?paid=1`, managed_payments: { enabled: true } }); // Stripe adds the sales tax
     expect((await plan(app)).paid).toBe(false); // opening the page buys nothing
     const sub = stripe.pay(last());
