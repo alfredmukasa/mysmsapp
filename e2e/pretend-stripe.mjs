@@ -24,8 +24,8 @@ export function pretendStripe({ payUrl = 'https://checkout.stripe.com/c/pay' } =
     const [, kind, key, action] = /^\/v1\/(prices|products|customers|customer_sessions|invoices|subscriptions|checkout\/sessions|billing_portal\/configurations|billing_portal\/sessions)(?:\/([\w]+))?(?:\/(\w+))?$/.exec(path) ?? [];
     if (path === '/v1/account') return { id: 'acct_test', object: 'account', country: 'CA' };
     const make = (all, o) => { all.push(o); return o; };
-    if (kind === 'prices') return method === 'GET' ? list(s.prices.filter((p) => p.lookup_key === q.get('lookup_keys[0]'))) : make(s.prices, { id: id('price'), object: 'price', lookup_key: q.get('lookup_key'), unit_amount: Number(q.get('unit_amount')), currency: q.get('currency'), interval: q.get('recurring[interval]'), product: { id: id('prod'), object: 'product', tax_code: q.get('product_data[tax_code]') } });
-    if (kind === 'products') return Object.assign(s.prices.find((p) => p.product.id === key).product, { tax_code: q.get('tax_code') });
+    if (kind === 'prices') return method === 'GET' ? list(s.prices.filter((p) => p.lookup_key === q.get('lookup_keys[0]'))) : make(s.prices, { id: id('price'), object: 'price', lookup_key: q.get('lookup_key'), unit_amount: Number(q.get('unit_amount')), currency: q.get('currency'), interval: q.get('recurring[interval]'), product: { id: id('prod'), object: 'product', name: q.get('product_data[name]'), tax_code: q.get('product_data[tax_code]') } });
+    if (kind === 'products') return Object.assign(s.prices.find((p) => p.product.id === key).product, Object.fromEntries(['name', 'tax_code'].filter((k) => q.has(k)).map((k) => [k, q.get(k)])));
     if (kind === 'customers' && method === 'GET') return get(s.customers, key);
     if (kind === 'customers') return make(s.customers, { id: id('cus'), object: 'customer', email: q.get('email') });
     if (kind === 'subscriptions' && method === 'GET' && key) return get(s.subscriptions, key);

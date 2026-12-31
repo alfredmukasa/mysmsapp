@@ -12,7 +12,7 @@ import { PLAN, TIERS } from './plan.ts';
 const APP = 'mysmsapp';
 type Paid = 'monthly' | 'max';
 const LOOKUP: Record<Paid, string> = { monthly: `mysms_monthly_${PLAN.currency}_${TIERS.monthly.cents}`, max: `mysms_max_${PLAN.currency}_${TIERS.max.cents}` };
-const TITLE: Record<Paid, string> = { monthly: 'My SMS App monthly plan', max: 'My SMS App Max plan' };
+const TITLE: Record<Paid, string> = { monthly: 'Stationarry Monthly plan', max: 'Stationarry Max plan' };
 /** Software used online, for personal use. Stripe needs it to work out sales tax. */
 const TAX_CODE = 'txcd_10103000';
 /** Room for a renewal to be charged and reported, and for a failed card to be fixed. */
@@ -56,7 +56,8 @@ async function price(stripe: Stripe, tier: Paid): Promise<{ id: string; product:
     return { id: made.id, product: typeof made.product === 'string' ? made.product : made.product.id };
   }
   const product = known.product as Stripe.Product;
-  if (!product.tax_code) await stripe.products.update(product.id, { tax_code: TAX_CODE });
+  // Receipts show this name, so a plan made under an earlier one is renamed.
+  if (!product.tax_code || product.name !== TITLE[tier]) await stripe.products.update(product.id, { name: TITLE[tier], ...(!product.tax_code && { tax_code: TAX_CODE }) });
   return { id: known.id, product: product.id };
 }
 
