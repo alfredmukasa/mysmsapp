@@ -132,7 +132,7 @@ export async function driveUpload(request: Request, env: Env, user: User): Promi
   const ask = (url: string, body: object, headers: Record<string, string> = {}) =>
     fetch(url, { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json; charset=UTF-8', ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) }).catch(() => { throw BUSY(); });
   const makeFolder = async () => {
-    const r = await ask('https://www.googleapis.com/drive/v3/files?fields=id', { name: 'My SMS App', mimeType: 'application/vnd.google-apps.folder' });
+    const r = await ask('https://www.googleapis.com/drive/v3/files?fields=id', { name: 'Stationarry', mimeType: 'application/vnd.google-apps.folder' });
     const { id } = r.ok ? await r.json<{ id?: string }>() : {};
     if (!id) { log('drive.folder_failed', { status: r.status }); throw BUSY(); }
     await env.DB.prepare('UPDATE saving SET drive_folder = ? WHERE user_id = ?').bind(id, user.id).run();

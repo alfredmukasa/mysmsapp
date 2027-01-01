@@ -14,14 +14,14 @@ const TermsPage = () => {
           <h1>Terms &amp; Conditions</h1>
           <p className="legal-updated">Last updated: December 2026</p>
           <p>
-            These terms are the agreement between you and My SMS App (&ldquo;we&rdquo;, &ldquo;us&rdquo;)
+            These terms are the agreement between you and Stationarry (&ldquo;we&rdquo;, &ldquo;us&rdquo;)
             when you use our website and tools. By using the service you accept them. Please read them
             alongside our <Link to="/refunds">Refund Policy</Link>.
           </p>
 
           <h2>1. The service</h2>
           <p>
-            My SMS App provides file conversion, text extraction, media tools and message drafting.
+            Stationarry provides file conversion, text extraction, media tools and message drafting.
             Many tools run in your browser and are free to use without an account. Some tools run on our
             servers and need either your one free try or an active monthly plan.
           </p>

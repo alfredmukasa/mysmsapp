@@ -1,4 +1,4 @@
-# Running MySMSApp on Cloudflare
+# Running Stationarry on Cloudflare
 
 One Worker serves the app and `/api/*`. D1 stores jobs and usage; R2 stores files
 privately; a Queue feeds long jobs to a container that runs the existing Node backend.

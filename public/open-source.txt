@@ -1,5 +1,5 @@
-Open-source software in My SMS App
-==================================
+Open-source software in Stationarry
+===================================
 
 The tools that run in your browser are built with these projects. Thank you to the people who make them.
 

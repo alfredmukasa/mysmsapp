@@ -7,7 +7,7 @@ const DocsPage = () => (
     <div className="container">
       <div className="workspace-shell about-page">
         <p className="eyebrow">Documentation</p>
-        <h1>How My SMS App works</h1>
+        <h1>How Stationarry works</h1>
         <p>
           Everything runs from one workspace. Most file work happens right in your browser;
           video, transcription and document conversion run on the server.

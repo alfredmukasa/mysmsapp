@@ -12,7 +12,7 @@ const AboutPage = () => {
           <p className="eyebrow">About us</p>
           <h1>One practical digital toolkit</h1>
           <p>
-            My SMS App brings file conversion, text extraction, media tools and message drafting
+            Stationarry brings file conversion, text extraction, media tools and message drafting
             into one simple workspace. It started from a plain idea: the small jobs we all do online
             &mdash; turning a photo into a PDF, pulling the words out of a document, saving a video,
             writing a message worth sending &mdash; should take seconds, not a hunt through a dozen
@@ -55,7 +55,7 @@ const AboutPage = () => {
           </p>
 
           <p className="about-legal">
-            By using My SMS App you agree to our <Link to="/terms">Terms &amp; Conditions</Link> and{' '}
+            By using Stationarry you agree to our <Link to="/terms">Terms &amp; Conditions</Link> and{' '}
             <Link to="/refunds">Refund Policy</Link>.
           </p>
         </div>

@@ -351,6 +351,6 @@ test('addresses of the old tools still lead somewhere useful', async ({ page }) 
   for (const old of ['/tools/web', '/tools/qr-code']) {
     await page.goto(old);
     await expect(page).toHaveURL('/qr-code');
-    await expect(page).toHaveTitle('QR code | My SMS App');
+    await expect(page).toHaveTitle('QR code | Stationarry');
   }
 });

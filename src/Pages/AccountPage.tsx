@@ -150,7 +150,7 @@ export default function AccountPage() {
   // Back from Google.
   useEffect(() => {
     if (!drivePart) return;
-    if (drivePart === 'connected') setInfo('Google Drive is connected. Finished files will be saved there, in a folder called My SMS App.');
+    if (drivePart === 'connected') setInfo('Google Drive is connected. Finished files will be saved there, in a folder called Stationarry.');
     else setError(drivePart === 'cancelled' ? 'Google Drive was not connected, because the permission was not given.' : 'Google Drive could not be connected. Try again.');
     setQuery({}, { replace: true });
   }, [drivePart, setQuery]);
