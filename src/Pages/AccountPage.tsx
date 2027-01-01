@@ -1,7 +1,7 @@
 import { AudioLines, CirclePlay, Cloud, Download, FileText, Folder, Images, LogOut, MessageSquareText, Pencil, Share2, SlidersHorizontal, Smartphone, Trash2 } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { FaDropbox, FaGoogleDrive } from 'react-icons/fa';
-import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { API_BASE_URL } from '../apiConfig';
 import { api, leavingNow, priceOf, refreshConfig, useConfig } from '../api/client';
 import { onWindow, openWindow } from '../api/from';
@@ -152,6 +152,11 @@ export default function AccountPage() {
       if (window.location.pathname === '/account') setQuery({}, { replace: true });
     })();
   }, [managed, signedIn, load, setQuery]);
+
+  // A link to one part of this page, like /account#saving. That part is only there once everything has arrived.
+  const { hash } = useLocation();
+  const arrived = Boolean(account);
+  useEffect(() => { if (arrived && hash) document.getElementById(hash.slice(1))?.scrollIntoView(); }, [arrived, hash]);
 
   // Back from Google.
   useEffect(() => {

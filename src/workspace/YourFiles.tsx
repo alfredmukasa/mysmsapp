@@ -98,7 +98,7 @@ export function YourFiles({ first, only, without }: { first?: FolderId; only?: F
       {config?.signIn && !shownFolder && (
         <div className="yf-keep">
           {!user ? <p><Link to={withNext('/signin', pathname)}>Sign in</Link> to keep finished files here.</p>
-            : user.saveTo === 'drive' ? <p>New files go to your Google Drive.</p>
+            : user.saveTo === 'drive' ? <p>New files go to your Google Drive. <Link to="/account#saving">Change</Link></p>
               : <label><Clock size={17} strokeWidth={1.9} aria-hidden="true" /><span>Keep new files for {keptFor(hours)}</span><input type="checkbox" role="switch" checked={user.saveTo === 'app'} onChange={(e) => { void keep(e.target.checked); }} /></label>}
           {problem && <p className="sh-err" role="alert">{problem}</p>}
         </div>

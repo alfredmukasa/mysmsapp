@@ -123,3 +123,14 @@ test('the Video page shows only its own folders, and Convert is above the files'
   const go = page.locator('.ws-go'); await expect(go).toBeVisible();
   expect((await go.boundingBox())!.y).toBeLessThan((await page.locator('.ws-file').boundingBox())!.y);
 });
+
+test('somebody whose files go to Google Drive reads that beside the folders, and can change it', async ({ page }) => {
+  await signIn(page, { plan: false });
+  await page.route('**/api/config', async (route) => { const now = await (await route.fetch()).json(); await route.fulfill({ json: { ...now, user: { ...now.user, saveTo: 'drive' } } }); });
+  await page.goto('/');
+  const files = page.getByRole('region', { name: 'Your files', exact: true });
+  await expect(files).toContainText('New files go to your Google Drive.'); await expect(files.getByRole('switch')).toHaveCount(0);
+  await files.getByRole('link', { name: 'Change' }).click();
+  await expect(page.getByRole('group', { name: 'Where to save files' })).toBeInViewport();
+  await page.unrouteAll({ behavior: 'wait' });
+});
