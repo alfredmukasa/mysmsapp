@@ -1,7 +1,7 @@
 /** Every way a document can be converted: what arrives, what its report says, and both sides of Compare. */
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, test } from './helpers';
+import { asMember, expect, test } from './helpers';
 import { addFiles, go, openPdf, save, wordXml, type Input } from './made';
 import { openDocx, sample } from './conversion';
 import { form } from './papers';
@@ -53,7 +53,7 @@ test('text holds only words, so it has no report', async ({ page }) => {
 
 test('a real slideshow, as our server’s own program prints it, is found complete', async ({ page }) => {
   const at = (name: string) => fs.readFileSync(path.join(import.meta.dirname, 'fixtures/conversion', name));
-  await page.route('**/api/config', async (route) => { const res = await route.fetch(); await route.fulfill({ json: { ...(await res.json()), user: { email: 'someone@example.com', name: 'Someone', admin: false, paid: true, tier: 'max', saveTo: 'device' } } }); });
+  await asMember(page);
   await page.route('**/convert-to-image', (route) => route.fulfill({ contentType: 'application/pdf', body: at('slides.pdf') })); await page.goto('/');
   await page.locator('main input[type=file]').first().setInputFiles({ name: 'slides.pptx', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', buffer: at('slides.pptx') });
   await page.locator('.ws-pick select').first().selectOption('pdf'); await go(page, 'Convert'); await expect(card(page)).toHaveAttribute('data-quality', 'good'); await expect(card(page)).toContainText('1 of 1 picture included'); await expect(card(page)).toContainText('All text included');

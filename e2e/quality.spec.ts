@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import JSZip from 'jszip';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
-import { expect, test } from './helpers';
+import { asMember, expect, test } from './helpers';
 import { addFiles, go, openPdf, save, type Input } from './made';
 import { asOfficeSees, hasOffice, openDocx, sample } from './conversion';
 import { article, form, ledger, letter, marked, mixed } from './papers';
@@ -220,9 +220,6 @@ test('locked, damaged and oversized files say what is wrong, and can be tried ag
   await expect(row(page, 'colour-test.pdf').locator('.qy')).toHaveAttribute('data-quality', 'good'); await expect(page.locator('.ws-result')).toHaveCount(1);
   await row(page, 'half.xlsx').getByRole('button', { name: 'Try again' }).click(); await settled(page, names); await expect(says('half.xlsx')).toContainText('may be damaged'); await expect(page.locator('.ws-result')).toHaveCount(1);
 });
-
-/** The page takes the visitor for someone who is signed in. */
-const asMember = (page: Page) => page.route('**/api/config', async (route) => { const res = await route.fetch(); await route.fulfill({ json: { ...(await res.json()), user: { email: 'someone@example.com', name: 'Someone', admin: false, paid: true, tier: 'max', saveTo: 'device' } } }); });
 
 test('a file that had to be mended counts once, and one that was kept back not at all', async ({ page }) => {
   await asMember(page);

@@ -69,6 +69,7 @@ test.describe('adding files from elsewhere', () => {
     const connect = page.getByRole('button', { name: 'Connect Dropbox' }); await expect(connect).toBeVisible();
     connected = true; await connect.click();
     await page.getByRole('button', { name: 'Disconnect Dropbox' }).click(); await expect(connect).toBeVisible();
+    await page.unrouteAll({ behavior: 'wait' }); // the page asks once more when it is shown again
   });
 
   test('somebody who is signed out is asked to sign in', async ({ page }) => {
