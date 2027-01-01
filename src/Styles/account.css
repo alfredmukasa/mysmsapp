@@ -101,6 +101,9 @@
 /* Small to look at; the tap area reaches past the edge so it is still easy to hit */
 .ws-btn.ac-tiny { position: relative; justify-self: start; min-height: 32px; padding: 5px 14px; border-radius: 8px; font-size: 13px; }
 .ac-tiny::after { content: ''; position: absolute; inset: -6px 0; }
+.ac-quiet { min-height: 40px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 13px; text-decoration: underline; text-underline-offset: 4px; }
+.ac-quiet:hover:not(:disabled) { color: var(--ink); }
+.ac-quiet:focus-visible { outline: 2px solid var(--press-hover); outline-offset: 2px; border-radius: 6px; }
 
 /* Three equal rows; icon, name and action each keep their own line down the list */
 .ac-places { min-width: 0; margin: 0; padding: 0; border: 1px solid var(--line-strong); border-radius: 14px; }

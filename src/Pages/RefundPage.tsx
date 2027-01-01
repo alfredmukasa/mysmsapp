@@ -26,7 +26,7 @@ const RefundPage = () => {
           <h2>Cancel any time</h2>
           <p>
             The plan is {priceOf(config)} a month with no lock-in. You can cancel whenever you like from
-            your <Link to="/account">account</Link>. When you cancel, your plan stays active until the end
+            your <Link to="/account#settings">account</Link>. When you cancel, your plan stays active until the end
             of the month you have already paid for, and you are not charged again.
           </p>
 

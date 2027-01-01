@@ -159,12 +159,26 @@ test.describe('the monthly plan', () => {
     await expect(page.getByText('Thank you. Your plan is on.')).toBeVisible();
     await expect(page).toHaveURL('/account');
     await expect(page.getByText(/^Renews on /)).toBeVisible();
+    // Small, and in the settings: the plan itself has no button for it. The help pages lead straight there.
+    await expect(page.locator('#plan').getByRole('button')).toHaveCount(0);
+    await page.goto('/refunds');
+    await page.getByRole('main').getByRole('link', { name: 'account' }).first().click();
+    await expect(page.locator('#settings').getByRole('button', { name: 'Change card or cancel' })).toBeInViewport();
     await button(page, 'Change card or cancel').click();
     await button(page, 'Cancel plan').click();
     await expect(page.getByText(/You can use everything until /)).toBeVisible();
     await expect(button(page, 'Keep plan or change card')).toBeVisible(); // the way back, by its name
     await expect(button(page, 'Change card or cancel')).toHaveCount(0);
   });
+});
+
+test('a failed payment asks for a card beside the plan, where it is seen', async ({ page }) => {
+  await signIn(page);
+  await page.route('**/api/account', async (route) => { const now = await (await route.fetch()).json(); await route.fulfill({ json: { ...now, paid: false, plan: { ...now.plan, active: false, status: 'past_due' } } }); });
+  await page.goto('/account');
+  await expect(page.locator('#plan').getByRole('button', { name: 'Update card' })).toBeVisible();
+  await expect(page.locator('#plan')).toContainText('Your last payment did not go through');
+  await expect(button(page, 'Change card or cancel')).toHaveCount(0);
 });
 
 test.describe('Max', () => {
