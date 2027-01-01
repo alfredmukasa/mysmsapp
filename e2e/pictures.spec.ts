@@ -261,7 +261,7 @@ test.describe('pictures', () => {
 test('Convert is one clean page, and each kind of file has every job in one list', async ({ page }) => {
   await page.goto('/');
   const main = page.locator('main');
-  await expect(main.getByRole('link')).toHaveCount(0);
+  await expect(main.getByRole('link')).toHaveText(['Sign in']); // beside the folders, and no other
   await expect(main).not.toContainText(/tools/i);
   const jobs = page.locator('.ws-pick select option:not([hidden])');
   await addFiles(page, asPhoto('beach.jpg', await photo(page, 300, 200)));
