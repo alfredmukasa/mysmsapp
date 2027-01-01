@@ -60,8 +60,10 @@ function run(bin, args, { env, cwd, timeoutMs = 120000, signal, maxOutput = 32 *
     child.stderr.on('data', (d) => { err = (err + d.toString()).slice(-16384); });
     const finish = () => { clearTimeout(timer); if (watch) clearInterval(watch); if (signal) signal.removeEventListener('abort', onAbort); };
     child.on('error', (e) => { finish(); reject(e); });
-    child.on('close', (code) => {
+    child.on('close', (code, killedBy) => {
       finish();
+      // Nobody here stopped it, so the system did: that happens when the memory of the whole container runs out.
+      if (!reason && killedBy === 'SIGKILL') reason = 'memory';
       if (reason === 'aborted') return reject(new ProcessError('aborted', { aborted: true }));
       if (reason === 'timeout') return reject(new ProcessError('This took too long and was stopped.', { stderr: err, timedOut: true }));
       if (reason === 'memory') return reject(new ProcessError('This used too much memory and was stopped.', { stderr: err, oversized: true }));

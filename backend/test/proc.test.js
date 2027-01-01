@@ -12,8 +12,13 @@ test('a command that runs too long is stopped', async () => {
 
 // The RSS watchdog reads /proc, so it only does its job on Linux (the production container).
 test('a process that eats memory is stopped', { skip: process.platform !== 'linux' ? 'needs /proc (Linux)' : false }, async () => {
-  const hog = 'const a = []; const t = setInterval(() => { for (let i = 0; i < 20; i++) a.push(Buffer.alloc(1e7, 1)); }, 20);';
-  await assert.rejects(run(process.execPath, ['-e', hog], { maxRssMb: 200, timeoutMs: 10000 }), (e) => e.oversized === true);
+  // Fast, but not so fast that the container itself is full before the watchdog has looked.
+  const hog = 'const a = []; setInterval(() => a.push(Buffer.alloc(1e7, 1)), 20);';
+  await assert.rejects(run(process.execPath, ['-e', hog], { maxRssMb: 200, timeoutMs: 10000 }), (e) => e.oversized === true && !/exited/.test(e.message));
+});
+
+test('a command that the system stops for its memory says the same', { skip: process.platform === 'win32' }, async () => {
+  await assert.rejects(run('sh', ['-c', 'kill -9 $$']), (e) => e.oversized === true && /too much memory/.test(e.message));
 });
 
 test('a program’s complaint never says where files lie on the server', () => {
