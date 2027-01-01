@@ -10,15 +10,18 @@ import {
   CirclePlay,
   CircleUserRound,
   LayoutGrid,
+  Menu,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   QrCode,
   type LucideIcon,
   PenLine,
-  Plus,
   ScanLine,
   Share,
   SlidersHorizontal,
   Sun,
+  X,
 } from 'lucide-react';
 
 type NavItem = {
@@ -42,60 +45,89 @@ const links: NavItem[] = [
 /** Where files can be shared, that comes second. */
 const sharing: NavItem[] = [links[0], { to: '/share', label: 'Share', more: ' files', icon: Share }, ...links.slice(1)];
 
-/** A phone has room for this many, and a plus with the rest behind it. */
-const ON_A_PHONE = 3;
+const Tools = ({ of }: { of: NavItem[] }) => (
+  <nav className="ws-top" aria-label="Main navigation">
+    {of.map(({ to, label, more, icon: Icon, end }) => (
+      <NavLink key={to} to={to} end={end}>
+        <Icon size={19} strokeWidth={1.7} />
+        <span>{label}{more && <span className="ws-more-name">{more}</span>}</span>
+      </NavLink>
+    ))}
+  </nav>
+);
 
+const Brand = () => (
+  <NavLink className="ws-brand" to="/" end>
+    <Logo />
+    <span>
+      Stationarry
+      <small className="ws-brand-caption">Everyday tools</small>
+    </span>
+  </NavLink>
+);
+
+/** Signed-in people reach their account here; sign-in lives in the top bar. */
+function Mine() {
+  const config = useConfig();
+  if (!config?.signIn || !config.user) return null;
+  return (
+    <div className="ws-rail-foot">
+      {config.user.admin && <NavLink className="ws-rail-about" to="/settings"><SlidersHorizontal size={17} strokeWidth={1.7} /><span>Admin</span></NavLink>}
+      <NavLink className="ws-rail-about" to="/account" title={config.user.email}><CircleUserRound size={17} strokeWidth={1.7} /><span>Account</span></NavLink>
+    </div>
+  );
+}
+
+const RAIL = 'mysms.rail';
+/** The sidebar with its names, or only its icons. public/theme.js puts the choice back before the page is drawn. */
+function useRail(): [boolean, () => void] {
+  const [icons, setIcons] = React.useState(() => document.documentElement.dataset.rail === 'icons');
+  const turn = () => {
+    if (icons) delete document.documentElement.dataset.rail;
+    else document.documentElement.dataset.rail = 'icons';
+    try { localStorage.setItem(RAIL, icons ? 'names' : 'icons'); } catch { /* storage is off: it lasts until the page is left */ }
+    setIcons(!icons);
+  };
+  return [icons, turn];
+}
+
+/** A sidebar on a computer. On phones and tablets a button at the top opens the same menu from the side. */
 export function AppNav() {
   const config = useConfig();
-  const { pathname } = useLocation();
-  const more = React.useRef<HTMLDialogElement>(null);
-  // A tap in it closes it. Going back does too, which no tap announces.
-  React.useEffect(() => {
-    const shut = () => more.current?.close();
-    window.addEventListener('popstate', shut);
-    return () => window.removeEventListener('popstate', shut);
-  }, []);
   const tools = config?.sharing ? sharing : links;
-  const rest = tools.slice(ON_A_PHONE);
+  const [icons, turn] = useRail();
+  const drawer = React.useRef<HTMLDialogElement>(null);
+  // A tap in it closes it. So does going back, which no tap announces, and a window that grows until the sidebar is there.
+  React.useEffect(() => {
+    const shut = () => drawer.current?.close();
+    const wide = window.matchMedia('(min-width: 1025px)');
+    window.addEventListener('popstate', shut); wide.addEventListener('change', shut);
+    return () => { window.removeEventListener('popstate', shut); wide.removeEventListener('change', shut); };
+  }, []);
+  const tap = (e: React.MouseEvent<HTMLDialogElement>) => { if (e.target === e.currentTarget || (e.target as Element).closest('a, button')) e.currentTarget.close(); };
+  const Turn = icons ? PanelLeftOpen : PanelLeftClose;
+  const turnName = icons ? 'Show names' : 'Show only icons';
   return (
     <header className="ws-shell-header">
       <a className="ws-skip" href="#workspace-start">
         Skip to workspace
       </a>
-      <NavLink className="ws-brand" to="/" end>
-        <Logo />
-        <span>
-          Stationarry
-          <small className="ws-brand-caption">Everyday tools</small>
-        </span>
-      </NavLink>
-      <span className="ws-rail-label">Workspace</span>
-      <nav className="ws-top" aria-label="Main navigation">
-        {tools.map(({ to, label, more: full, icon: Icon, end }, i) => (
-          <NavLink key={to} to={to} end={end} className={i < ON_A_PHONE ? undefined : 'is-more'}>
-            <Icon size={19} strokeWidth={1.7} />
-            <span>{label}{full && <span className="ws-more-name">{full}</span>}</span>
-          </NavLink>
-        ))}
-        <button type="button" className={`ws-plus${rest.some((l) => l.to === pathname) ? ' is-on' : ''}`} aria-label="More tools" aria-haspopup="dialog" onClick={() => more.current?.showModal()}><span><Plus size={28} strokeWidth={2.2} aria-hidden="true" /></span></button>
-      </nav>
-      <dialog ref={more} className="ws-tools" aria-label="More tools" onClick={(e) => e.currentTarget.close()}>
-        {rest.map(({ to, label, more: full, icon: Icon }) => <NavLink key={to} to={to}><Icon size={26} strokeWidth={1.6} aria-hidden="true" />{label}{full}</NavLink>)}
-      </dialog>
-      {/* About and Docs live in the top bar now; the sidebar stays focused on the tools. */}
-      {/* Signed-in people reach their account here; sign-in lives in the top bar. */}
-      {config?.signIn && config.user && (
-        <div className="ws-rail-foot">
-          {config.user.admin && (
-            <NavLink className="ws-rail-about ws-rail-admin" to="/settings">
-              <SlidersHorizontal size={17} strokeWidth={1.7} /> Admin
-            </NavLink>
-          )}
-          <NavLink className="ws-rail-about ws-rail-session" to="/account" title={config.user.email}>
-            <CircleUserRound size={17} strokeWidth={1.7} /> Account
-          </NavLink>
+      <button type="button" className="ws-theme ws-open" aria-label="Open menu" aria-haspopup="dialog" onClick={() => drawer.current?.showModal()}><Menu size={22} strokeWidth={1.8} aria-hidden="true" /></button>
+      <Brand />
+      <div className="ws-rail-label">
+        <span>Workspace</span>
+        <button type="button" className="ws-theme" aria-label={turnName} title={turnName} onClick={turn}><Turn size={18} strokeWidth={1.7} aria-hidden="true" /></button>
+      </div>
+      <Tools of={tools} />
+      <Mine />
+      <dialog ref={drawer} className="ws-drawer" aria-label="Menu" onClick={tap}>
+        <div>
+          <span className="ws-drawer-head"><Brand /><button type="button" className="ws-theme" aria-label="Close menu"><X size={20} strokeWidth={1.8} aria-hidden="true" /></button></span>
+          <Tools of={tools} />
+          <nav className="ws-drawer-more" aria-label="About this site"><Link to="/pricing">Pricing</Link><Link to="/about">About</Link><Link to="/docs">Docs</Link></nav>
+          <Mine />
         </div>
-      )}
+      </dialog>
     </header>
   );
 }
@@ -123,7 +155,7 @@ export function TopBar() {
   return (
     <nav className={`ws-topbar${scrolled ? ' is-scrolled' : ''}`} aria-label="Site navigation and account">
       <span className="ws-topbar-group ws-topbar-left">
-        <NavLink to="/pricing">Pricing</NavLink>
+        <NavLink className="ws-topbar-more" to="/pricing">Pricing</NavLink>
         <NavLink className="ws-topbar-more" to="/about">About</NavLink>
         <NavLink className="ws-topbar-more" to="/docs">Docs</NavLink>
       </span>

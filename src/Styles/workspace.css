@@ -181,8 +181,10 @@
   }
 
   .ws-rail-label {
-    display: block;
-    margin: 40px 12px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 28px 2px 4px 12px;
   }
 
   .ws-top {
@@ -2232,8 +2234,6 @@ option { background: var(--pop); color: var(--ink); }
 .sms-row-out .sms-bubble, .sms-row-out .sms-bubble * { color: #000; }
 .sms-row-out .sms-bubble .sms-preview-label { color: rgba(0,0,0,.55); }
 
-.ws-rail-session { margin-left: 0; }
-@media (min-width: 1025px) { .ws-rail-session { margin-top: 0; } }
 /* The signed-in footer of the rail: Admin (owner only) above Account. */
 .ws-rail-foot { display: flex; align-items: center; gap: 4px; order: 2; margin-left: auto; }
 .ws-rail-foot .ws-rail-about { order: 0; margin-left: 0; margin-top: 0; }
@@ -2242,14 +2242,11 @@ option { background: var(--pop); color: var(--ink); }
 .app-content { overflow-x: clip; }
 
 /* ============================================================
-   Phones + tablets/iPads (≤1024): native-app shell —
-   a slim top bar for the brand, primary nav as a fixed
-   bottom tab bar. Sidebar returns at ≥1025.
+   Phones + tablets/iPads (≤1024): one slim bar at the top.
+   Its menu button opens the sidebar. Nothing floats at the
+   bottom. The sidebar itself returns at ≥1025.
    ============================================================ */
 @media (max-width: 1024px) {
-  /* The header's own blur would make it the containing block for a
-     position:fixed child, trapping the bottom bar inside it. Drop the
-     blur here and give it to the bar instead. */
   .ws-shell-header {
     position: sticky;
     top: 0;
@@ -2272,60 +2269,6 @@ option { background: var(--pop); color: var(--ink); }
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  /* About / session: compact, right-aligned, comfortable tap size */
-  .ws-rail-about,
-  .ws-rail-session {
-    order: 0;
-    margin: 0;
-    min-height: 40px;
-    padding: 8px 10px;
-  }
-
-  /* Primary nav → fixed bottom tab bar */
-  .ws-top {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 30;
-    order: 0;
-    width: auto;
-    display: flex;
-    flex-wrap: nowrap;
-    gap: 2px;
-    padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px));
-    background: var(--tabs-fill, rgba(12, 12, 14, 0.92));
-    backdrop-filter: blur(16px);
-    border-top: 1px solid var(--line);
-  }
-  .ws-top a {
-    flex: 1 1 0;
-    flex-direction: column;
-    gap: 3px;
-    min-width: 0;
-    min-height: 52px;
-    padding: 7px 4px;
-    border-radius: 12px;
-    font-size: 11px;
-    font-weight: 500;
-  }
-  .ws-top a > span {
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .ws-top a[aria-current="page"] {
-    background: var(--hover);
-    color: var(--ink);
-    font-weight: 600;
-  }
-
-  /* Keep page content clear of the fixed bottom bar (footers, rails, etc.). */
-  .app-content {
-    padding-bottom: calc(68px + env(safe-area-inset-bottom, 0px));
   }
 
   /* Comfortable tap targets (≥40px) for the compact controls on touch screens. */
@@ -2364,8 +2307,8 @@ option { background: var(--pop); color: var(--ink); }
   }
 }
 @media (min-width: 901px) and (max-width: 1024px) {
-  /* the sticky column stays clear of the top bar and the tab bar */
-  .ws-side { top: 70px; max-height: calc(100vh - 152px); }
+  /* the sticky column stays clear of the top bar */
+  .ws-side { top: 70px; max-height: calc(100vh - 86px); }
 }
 
 /* ===== Accounts: sign-in pages, account page, and the prompt that leads there ===== */
@@ -2432,7 +2375,7 @@ option { background: var(--pop); color: var(--ink); }
 .acc-prompt > svg { flex: none; color: var(--muted); }
 .acc-prompt p { flex: 1; min-width: 0; margin: 0; font-size: 14px; line-height: 1.45; }
 .acc-prompt .ws-btn { flex: none; min-height: 40px; padding: 9px 16px; font-size: 14px; text-decoration: none; }
-@media (max-width: 1024px) { .acc-prompt { right: 12px; bottom: calc(80px + env(safe-area-inset-bottom, 0px)); left: 12px; width: auto; margin-inline: auto; max-width: 560px; } }
+@media (max-width: 1024px) { .acc-prompt { right: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); left: 12px; width: auto; margin-inline: auto; max-width: 560px; } }
 @media (max-width: 820px) { .acc-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 480px) {
   .acc { padding-top: 20px; }
@@ -2477,15 +2420,13 @@ option { background: var(--pop); color: var(--ink); }
   .app-shell { display: flex; flex-wrap: wrap; align-content: flex-start; }
   .ws-shell-header { flex: 1 1 0; min-width: 56px; height: var(--bar); padding-right: 4px; } /* gives way first, so the links never drop to a second row */
   .ws-topbar { position: sticky; z-index: 9; top: 0; flex: none; height: var(--bar); padding: 0 16px 0 0; border-bottom: 1px solid var(--line); background: var(--bar-fill); }
-  .app-content { flex: none; width: 100%; padding-bottom: calc(65px + env(safe-area-inset-bottom, 0px)); } /* the tab bar's height */
-  .ws-shell-header .ws-rail-session { display: none; } /* Sign in is in the row beside it */
+  .app-content { flex: none; width: 100%; padding-bottom: env(safe-area-inset-bottom, 0px); }
 }
 @media (max-width: 640px) {
-  .ws-shell-header .ws-rail-about { display: none; } /* About is in the footer */
   .ws-topbar { gap: 0; padding-right: 12px; }
   .ws-topbar a { padding: 8px 9px; font-size: 13.5px; }
   .ws-topbar a.is-main { margin-left: 4px; padding-inline: 14px; }
-  .ws-topbar a.ws-topbar-more { display: none; }
+  .ws-topbar a.ws-topbar-more { display: none; } /* in the menu, and in the footer */
 }
 @media (max-width: 374px) { .ws-shell-header .ws-brand > span:last-child { display: none; } }
 
@@ -2634,35 +2575,41 @@ option { background: var(--pop); color: var(--ink); }
   .adm-two { grid-template-columns: 1fr; }
 }
 
-/* ===== Phones: three tools and a plus, in a bar that floats. The plus holds the rest. ===== */
-.ws-plus { display: none; }
-@media (max-width: 640px) {
-  :root { --tabs: 84px; } /* the bar and the space under it */
-  .ws-top { right: 16px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); left: 16px; gap: 0; align-items: center; height: 72px; padding: 0 8px; border: 0; border-radius: 36px; background: var(--raised); backdrop-filter: none; box-shadow: 0 14px 40px rgba(var(--shade),calc(.6*var(--deep))), inset 0 0 0 1px var(--line); }
-  .ws-top a { min-height: 0; padding: 0; background: none; }
-  .ws-top a > svg { box-sizing: content-box; width: 25px; height: 25px; padding: 14px; border-radius: 50%; transition: background .2s; }
-  .ws-top a > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .ws-top a:hover, .ws-top a[aria-current="page"] { background: none; }
-  .ws-top a[aria-current="page"] > svg { background: rgba(var(--accent),.18); color: var(--accent-ink); }
-  .ws-top a.is-more { display: none; }
-  .ws-plus { display: grid; flex: 1 1 0; place-items: center; min-width: 0; padding: 0; border: 0; background: none; color: var(--on-accent); }
-  .ws-plus span { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: rgb(var(--accent)); box-shadow: 0 6px 20px rgba(var(--accent),.3); transition: transform .15s; }
-  .ws-plus.is-on span { box-shadow: 0 0 0 2.5px var(--raised), 0 0 0 4.5px rgb(var(--accent)); }
-  .ws-plus:active span { transform: scale(.94); }
-  .ws-plus:focus-visible { outline: none; }
-  .ws-plus:focus-visible span { outline: 2px solid var(--ink); outline-offset: 3px; }
-  .app-content { padding-bottom: calc(var(--tabs) + env(safe-area-inset-bottom, 0px)); }
-  .acc-prompt { bottom: calc(var(--tabs) + 12px + env(safe-area-inset-bottom, 0px)); }
-  .msg-toast { bottom: calc(var(--tabs) + 14px + env(safe-area-inset-bottom, 0px)); }
+/* ===== The menu on phones and tablets: the sidebar, which comes in from the side ===== */
+.ws-shell-header > .ws-open { display: none; }
+@media (max-width: 1024px) {
+  .ws-shell-header > .ws-open { display: grid; margin-left: -8px; color: var(--ink); }
+  .ws-shell-header > :is(.ws-top, .ws-rail-foot) { display: none; }
 }
-.ws-tools { position: fixed; inset: auto 0 0; width: auto; max-width: none; margin: 0 16px calc(var(--tabs, 0px) + 10px + env(safe-area-inset-bottom, 0px)); padding: 10px; border: 0; border-radius: 26px; background: var(--menu); color: var(--ink); }
-.ws-tools::backdrop { background: rgba(var(--shade),calc(.6*var(--veil))); }
-.ws-tools[open] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; animation: ws-rise .24s cubic-bezier(.22,1,.36,1); }
-@keyframes ws-rise { from { transform: translateY(40px); opacity: 0; } }
-.ws-tools a { display: grid; justify-items: center; align-content: center; gap: 10px; min-height: 108px; padding: 12px; border-radius: 18px; background: rgba(var(--tint),.06); color: var(--ink); font-size: 14.5px; font-weight: 550; text-align: center; text-decoration: none; }
-.ws-tools a > svg { color: rgb(var(--accent)); }
-.ws-tools a[aria-current="page"] { box-shadow: inset 0 0 0 1.5px rgb(var(--accent)); }
-.ws-tools a:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.ws-drawer { position: fixed; inset: 0 auto 0 0; width: min(300px, 84vw); max-width: none; height: 100%; max-height: none; margin: 0; padding: 0; border: 0; border-right: 1px solid var(--line); background: var(--bar-fill); color: var(--ink); overflow-y: auto; overscroll-behavior: contain; }
+.ws-drawer::backdrop { background: rgba(var(--shade),calc(.6*var(--veil))); }
+.ws-drawer[open] { animation: ws-in .24s cubic-bezier(.22,1,.36,1); }
+@keyframes ws-in { from { transform: translateX(-100%); } }
+html:has(.ws-drawer[open]) { overflow: hidden; }
+.ws-drawer > div { display: flex; flex-direction: column; gap: 18px; min-height: 100%; padding: 10px 12px calc(16px + env(safe-area-inset-bottom, 0px)); }
+.ws-drawer-head { display: flex; align-items: center; justify-content: space-between; padding-left: 4px; }
+.ws-drawer .ws-top { display: grid; gap: 4px; order: 0; }
+.ws-drawer .ws-top a { min-height: 48px; gap: 14px; border-radius: 10px; font-size: 15.5px; }
+.ws-drawer .ws-top a[aria-current="page"] svg { color: var(--accent-ink); }
+.ws-drawer-more { display: flex; gap: 4px; padding-top: 12px; border-top: 1px solid var(--line); }
+.ws-drawer-more a { padding: 10px 12px; border-radius: 10px; color: var(--muted); font-size: 14px; text-decoration: none; }
+.ws-drawer-more a:hover { background: var(--hover); color: var(--ink); }
+.ws-drawer-more a:focus-visible { outline: 2px solid var(--press-hover); outline-offset: 2px; }
+@media (min-width: 641px) { .ws-drawer-more { display: none; } } /* there is room for them in the top bar */
+.ws-drawer .ws-rail-foot { flex-direction: column; align-items: stretch; order: 0; margin: auto 0 0; }
+
+/* ===== The sidebar with only its icons. Each name comes back beside its icon while you point at it. ===== */
+@media (min-width: 1025px) {
+  .ws-shell-header { transition: width .2s ease; }
+  .app-content { transition: padding-inline-start .2s ease; }
+  .ws-topbar { transition: background .25s ease, margin-left .2s ease; }
+  :root[data-rail="icons"] { --rail-width: 76px; }
+  [data-rail="icons"] .ws-shell-header .ws-brand > span, [data-rail="icons"] .ws-rail-label > span { display: none; }
+  [data-rail="icons"] .ws-rail-label { justify-content: center; margin-inline: 0; }
+  [data-rail="icons"] .ws-shell-header :is(.ws-top a, .ws-rail-about) { position: relative; }
+  [data-rail="icons"] .ws-shell-header :is(.ws-top a, .ws-rail-about) > span { position: absolute; top: 50%; left: calc(100% + 8px); padding: 7px 12px; border-radius: 9px; background: var(--raised); box-shadow: 0 8px 24px rgba(var(--shade),calc(.4*var(--deep))), inset 0 0 0 1px var(--line); color: var(--ink); font-size: 13.5px; font-weight: 500; opacity: 0; pointer-events: none; transform: translate(-4px, -50%); transition: opacity .12s, transform .12s; }
+  [data-rail="icons"] .ws-shell-header :is(.ws-top a, .ws-rail-about):is(:hover, :focus-visible) > span { opacity: 1; transform: translate(0, -50%); }
+}
 
 /* ===== Cream or dark ===== */
 .ws-theme { display: grid; flex: none; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--muted); pointer-events: auto; transition: background-color .15s ease, color .15s ease; }
@@ -2671,10 +2618,10 @@ option { background: var(--pop); color: var(--ink); }
 @media (max-width: 430px) {
   /* the name beside the logo keeps its room */
   .ws-theme { width: 34px; }
-  .ws-shell-header { padding-inline: 12px 0; }
+  .ws-shell-header { gap: 8px 4px; padding-inline: 12px 0; }
   .ws-topbar { padding-right: 8px; }
   .ws-topbar a { padding-inline: 6px; }
   .ws-topbar a.is-main { margin-left: 0; padding-inline: 8px; }
 }
 ::view-transition-group(root) { animation-duration: .28s; }
-@media (prefers-reduced-motion: reduce) { .ws-tools[open] { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .ws-drawer[open] { animation: none; } .ws-shell-header, .app-content, .ws-topbar, .ws-rail-about > span, .ws-top a > span { transition: none !important; } }

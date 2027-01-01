@@ -23,7 +23,7 @@
   --menu: #fffefa; --pop: #fffefa; --raised: #fffefa; --bar-fill: #fdfaf1;
   --well: #fffefa; --well-deep: rgba(128, 96, 20, .09);
   --good: #0c7040; --bad: #a3261d; --danger: #b3261e;
-  --tabs-fill: rgba(253, 250, 241, .95); --tick-edge: #fbf6e8;
+  --tick-edge: #fbf6e8;
 }
 /* The test site is blue here too. */
 :root[data-theme="light"][data-copy="staging"] { --accent: 37, 99, 235; --accent-ink: #1d4ed8; }

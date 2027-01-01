@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { expect, openTool, test } from './helpers';
+import { expect, openMenu, openTool, test } from './helpers';
 import { asPhoto, facePhoto } from './made';
 
 const PAGES: Array<[string, RegExp]> = [
@@ -78,39 +78,77 @@ test('scanning fits the screen', async ({ page }) => {
 
 test('navigation moves between tools', async ({ page }) => {
   await page.goto('/');
-  const nav = page.getByRole('navigation', { name: 'Main navigation' });
   // Sharing is only there where it is switched on.
   const { sharing } = await (await page.request.get('/api/config')).json();
   const tools = ['Convert', ...(sharing ? ['Share files'] : []), 'Compress', 'Scan a document', 'QR code', 'Video', 'Messages'];
-  const plus = page.getByRole('button', { name: 'More tools' });
-  const sheet = page.getByRole('dialog', { name: 'More tools' });
-  // A phone has room for three; the plus beside them opens the rest. Everywhere else they are all there.
-  const small = page.viewportSize()!.width <= 640;
-  await expect(nav.getByRole('link')).toHaveText(small ? tools.slice(0, 3) : tools);
-  await expect(plus).toBeVisible({ visible: small });
+  const nav = page.getByRole('navigation', { name: 'Main navigation' });
+  const drawer = page.getByRole('dialog', { name: 'Menu' });
+  const open = page.getByRole('button', { name: 'Open menu' });
+  // On phones and tablets the menu waits behind a button at the top. Nothing stands over the page at the bottom.
+  const small = page.viewportSize()!.width <= 1024;
+  await expect(page.getByRole('heading', { name: 'Convert Any File' })).toBeVisible();
+  await expect(open).toBeVisible({ visible: small });
+  await expect(nav).toBeVisible({ visible: !small });
   if (small) {
-    await plus.click();
-    await expect(sheet.getByRole('link')).toHaveText(tools.slice(3));
-    await page.keyboard.press('Escape');
-    await expect(sheet).toBeHidden();
+    expect(await page.evaluate(() => [...document.querySelectorAll('header *, nav')].filter((e) => getComputedStyle(e).position === 'fixed' && e.getClientRects().length).map((e) => e.className))).toEqual([]);
+    await open.click();
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByRole('button', { name: 'Close menu' })).toBeVisible();
   }
-  // Nothing in the menu may be cut off, also where it is a bar at the bottom of a tablet. A phone shows only the icons.
-  if (!small) expect(await nav.locator('a > span').evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent))).toEqual([]);
+  await expect(nav.getByRole('link')).toHaveText(tools);
+  expect(await nav.locator('a > span').evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent))).toEqual([]); // no name is cut off
+  if (small) {
+    // It closes with the button, with Escape, and with a tap beside it.
+    await drawer.getByRole('button', { name: 'Close menu' }).click(); await expect(drawer).toBeHidden();
+    await open.click(); await page.keyboard.press('Escape'); await expect(drawer).toBeHidden();
+    await open.click(); await expect(drawer).toBeVisible(); await page.mouse.click(page.viewportSize()!.width - 8, 300); await expect(drawer).toBeHidden();
+  }
   await openTool(page, 'Video');
   await expect(page).toHaveURL('/video-downloader');
-  await expect(sheet).toBeHidden();
+  await expect(drawer).toBeHidden();
   await openTool(page, 'Messages');
   await expect(page.getByRole('heading', { name: 'Messages', level: 1 })).toBeVisible();
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'Video Studio' })).toBeVisible();
 });
 
+test('the sidebar can show only its icons, and remembers that', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/');
+  const names = page.getByRole('button', { name: 'Show names' });
+  const icons = page.getByRole('button', { name: 'Show only icons' });
+  const qr = page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'QR code' }); // the name stays for a screen reader
+  const look = () => page.evaluate(() => {
+    const box = (s: string) => document.querySelector(s)!.getBoundingClientRect();
+    const [side, bar, title] = ['.ws-shell-header', '.ws-topbar', 'h1'].map(box);
+    return { side: Math.round(side.width), bar: Math.round(bar.left), clear: title.left > side.right, fits: document.documentElement.scrollWidth <= innerWidth, shown: getComputedStyle(document.querySelector('.ws-top a[href="/qr-code"] > span')!).opacity };
+  });
+  const wide = { side: 224, bar: 224, clear: true, fits: true, shown: '1' };
+  const slim = { side: 76, bar: 76, clear: true, fits: true, shown: '0' };
+  await expect.poll(look).toEqual(wide);
+  await icons.click();
+  await expect(names).toBeVisible();
+  await expect.poll(look).toEqual(slim);
+  await qr.hover(); await expect.poll(look).toEqual({ ...slim, shown: '1' }); // pointing at an icon says its name
+  await qr.click(); await expect(page).toHaveURL('/qr-code');
+  await page.reload(); await page.mouse.move(700, 600);
+  await expect.poll(look).toEqual(slim);
+  // A phone has the whole menu all the same.
+  await page.setViewportSize({ width: 390, height: 780 });
+  const menu = await openMenu(page);
+  await expect(menu.getByText('QR code')).toBeVisible();
+  expect(await menu.locator('a > span').evaluateAll((all) => all.every((e) => getComputedStyle(e).opacity === '1' && e.getBoundingClientRect().width > 20))).toBe(true);
+  await page.setViewportSize({ width: 1280, height: 720 }); // the window grows: the sidebar takes over
+  await expect(page.getByRole('dialog', { name: 'Menu' })).toBeHidden();
+  await names.click();
+  await expect.poll(look).toEqual(wide);
+});
+
 test('the menu has only what the site offers, with and without sharing', async ({ page }) => {
   for (const sharing of [undefined, true]) {
     await page.route('**/api/config', async (route) => { const now = await (await route.fetch()).json(); await route.fulfill({ json: { ...now, sharing } }); });
     await page.goto('/');
-    const first = page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link');
-    await expect(first.nth(1)).toHaveText(sharing ? 'Share files' : 'Compress');
+    await expect((await openMenu(page)).getByRole('link').nth(1)).toHaveText(sharing ? 'Share files' : 'Compress');
     await expect(page.locator('body')).not.toContainText(/passport/i);
     await page.unrouteAll({ behavior: 'wait' });
   }
@@ -234,18 +272,17 @@ test('the top bar lines up with the sidebar and stays; the footer rests at the b
   for (const path of ['/about', '/', '/messages', '/pricing']) {
     await page.goto(path);
     const bar = page.getByRole('navigation', { name: 'Site navigation and account' });
-    await expect(bar.getByRole('link', { name: 'Pricing' })).toBeVisible();
+    await expect(bar.getByRole('link', { name: 'Pricing' })).toBeVisible({ visible: page.viewportSize()!.width > 640 }); // on a phone it is in the menu
     await expect(page.locator('h1').first()).toBeVisible();
-    // Footer against the bottom of the screen, or against the tab bar on phones and tablets.
     await expect.poll(() => page.evaluate(() => {
       scrollTo(0, document.documentElement.scrollHeight);
       const box = (s: string) => document.querySelector(s)!.getBoundingClientRect();
       const side = innerWidth > 1024;
-      const [bar, frame, foot, tabs] = ['.ws-topbar', '.ws-shell-header', '.ws-foot', 'nav.ws-top'].map(box);
+      const [bar, frame, foot] = ['.ws-topbar', '.ws-shell-header', '.ws-foot'].map(box);
       return {
         lined: Math.abs(side ? bar.left - frame.right : bar.bottom - frame.bottom) < 1,
         stays: Math.abs(bar.top) < 1,
-        bottom: Math.abs(foot.bottom - (side ? innerHeight : tabs.top)) < 1.5,
+        bottom: Math.abs(foot.bottom - innerHeight) < 1.5,
         fits: document.documentElement.scrollWidth <= innerWidth,
       };
     }), path).toEqual({ lined: true, stays: true, bottom: true, fits: true });
