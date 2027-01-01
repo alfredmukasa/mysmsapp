@@ -119,8 +119,8 @@ test('the sidebar can show only its icons, and remembers that', async ({ page })
   const icons = page.getByRole('button', { name: 'Show only icons' });
   const qr = page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'QR code' }); // the name stays for a screen reader
   const look = () => page.evaluate(() => {
-    const box = (s: string) => document.querySelector(s)!.getBoundingClientRect();
-    const [side, bar, title] = ['.ws-shell-header', '.ws-topbar', 'h1'].map(box);
+    const [side, bar, title] = ['.ws-shell-header', '.ws-topbar', 'h1'].map((s) => document.querySelector(s)?.getBoundingClientRect());
+    if (!side || !bar || !title) return 'not drawn yet'; // the page itself arrives after the menu
     return { side: Math.round(side.width), bar: Math.round(bar.left), clear: title.left > side.right, fits: document.documentElement.scrollWidth <= innerWidth, shown: getComputedStyle(document.querySelector('.ws-top a[href="/qr-code"] > span')!).opacity };
   });
   const wide = { side: 224, bar: 224, clear: true, fits: true, shown: '1' };
