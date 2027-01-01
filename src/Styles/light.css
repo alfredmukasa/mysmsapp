@@ -55,3 +55,4 @@
 [data-theme="light"] :is(.adm-chip-free-used, .adm-warn, .ph-say.is-stop, .ph-stop, .ph-say.is-stop > svg, .ph-checks .is-check, .ph-checks .is-check svg, .ph-unread) { color: #7d4b00; }
 [data-theme="light"] .sc-n i { background: #b46a00; }
 [data-theme="light"] .vt-hint { opacity: 1; }
+[data-theme="light"] .qy { --warn: #9a5f00; }

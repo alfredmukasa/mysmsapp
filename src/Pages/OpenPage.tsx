@@ -40,7 +40,7 @@ export default function OpenPage() {
     setBusy(false);
   };
   return (
-    <main className="ws sh" aria-busy={now.at === 'loading'}>
+    <main className="ws sh is-gift" aria-busy={now.at === 'loading'}>
       <div className="sh-stage is-small">
         {now.at === 'code' && (
           <form className="sh-card sh-hi" onSubmit={(e) => { void submit(e); }}>

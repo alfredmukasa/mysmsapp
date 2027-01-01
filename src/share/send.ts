@@ -6,23 +6,50 @@
  * only the pieces that are missing or different are sent.
  */
 import { useSyncExternalStore } from 'react';
-import { ApiProblem, api, isAbort, retry, store } from '../api/client';
+import { ApiProblem, api, isAbort, onSignedOut, retry, store } from '../api/client';
+import * as kept from './kept';
 import { asIs, shrink } from './shrink';
 
 export type Shared = { id: string; name: string; size: number; was: number; status: string; expires: number; link?: string; code?: string };
 export type Sending =
   | { step: 'start' }
-  | { step: 'sending'; name: string; total: number; part: number; /** Seconds to go, once that can be told. */ left?: number; waiting?: boolean }
-  | { step: 'failed'; name: string; total: number; message: string; code: string }
-  | { step: 'done'; file: Shared };
+  | { step: 'sending'; files: File[]; name: string; total: number; part: number; /** Seconds to go, once that can be told. */ left?: number; waiting?: boolean }
+  | { step: 'failed'; message: string; code: string };
 type Dropped = File & { path?: string };
 type Upload = { id: string; partSize: number; /** What the server has of each piece. */ have: Map<number, string> };
 
 const now = store<Sending>({ step: 'start' });
 export const useSending = () => useSyncExternalStore(now.subscribe, now.get);
-export const show = (file: Shared) => now.set({ step: 'done', file });
+/** The finished file that shows its link. It has nothing to do with an upload that may be running beside it. */
+const opened = store<{ file: Shared; /** It has just arrived. */ isNew?: boolean } | null>(null);
+export const useOpened = () => useSyncExternalStore(opened.subscribe, opened.get);
+export const show = (file: Shared | null) => opened.set(file && { file });
+onSignedOut(() => { if (opened.get()) opened.set(null); });
 let stop: AbortController | null = null;
-let last: Dropped[] = [];
+
+export type Rules = { days: number; code: boolean };
+/** What was chosen and not sent yet. It stays while another page of the app is open. */
+const picked = store<{ files: Dropped[]; rules: Rules }>({ files: [], rules: { days: 7, code: true } });
+export const usePicked = () => useSyncExternalStore(picked.subscribe, picked.get);
+const JUNK = /^(\.DS_Store|Thumbs\.db|desktop\.ini)$/i;
+/** What went wrong may not be true any more after a change. */
+const change = (next: { files: Dropped[]; rules: Rules }) => { if (now.get().step === 'failed') now.set({ step: 'start' }); picked.set(next); };
+const markOf = (f: Dropped) => `${pathOf(f)}\n${f.size}\n${f.lastModified}`;
+/** Adds to what was chosen. The same file twice counts once. During an upload these wait for their turn. */
+export function pick(more: File[]) {
+  const { files, rules } = picked.get(); const have = new Set(files.map(markOf));
+  const fresh = (more as Dropped[]).filter((f) => !JUNK.test(f.name) && !have.has(markOf(f)) && have.add(markOf(f)));
+  if (fresh.length) change({ files: [...files, ...fresh], rules });
+}
+export const unpick = (file: File) => change({ ...picked.get(), files: picked.get().files.filter((f) => f !== file) });
+export const setRules = (rules: Partial<Rules>) => change({ ...picked.get(), rules: { ...picked.get().rules, ...rules } });
+/** Signing in can leave the page. What was chosen waits in this browser until then. */
+export const keepPicked = () => { void kept.keep(picked.get().files, picked.get().rules); };
+export async function bringBack(): Promise<void> {
+  if (picked.get().files.length) { await kept.forget(); return; }
+  const back = await kept.take();
+  if (back && !picked.get().files.length) picked.set(back);
+}
 
 const AT_ONCE = 3;
 const PART_MS = 10 * 60_000;
@@ -98,7 +125,7 @@ async function work(files: Dropped[], name: string, total: number, signal: Abort
   const say = () => {
     const spent = (performance.now() - from.at) / 1000;
     const did = most - from.part;
-    now.set({ step: 'sending', name, total, part: most, waiting, ...(spent > 2 && did > 0.01 ? { left: (spent / did) * (1 - most) } : {}) });
+    now.set({ step: 'sending', files, name, total, part: most, waiting, ...(spent > 2 && did > 0.01 ? { left: (spent / did) * (1 - most) } : {}) });
   };
   const tell = (part: number) => { if (signal.aborted || part <= most) return; most = Math.min(part, 0.99); say(); };
   const wait = (on: boolean) => { if (waiting === on || signal.aborted) return; waiting = on; if (!on) from = { at: performance.now(), part: most }; say(); };
@@ -213,33 +240,37 @@ async function pack(files: Dropped[], { total, partSize, put, tell, signal, keep
 const hold = (e: BeforeUnloadEvent) => { e.preventDefault(); };
 type Lock = { release: () => Promise<void> };
 
-export async function send(chosen: File[]): Promise<void> {
-  const files = (chosen as Dropped[]).filter((f) => !/^(\.DS_Store|Thumbs\.db|desktop\.ini)$/i.test(f.name));
+/** Sends what was chosen and makes its link. */
+export async function send(): Promise<void> {
+  const { files, rules } = picked.get();
   if (!files.length || now.get().step === 'sending') return;
-  last = files;
   const name = nameFor(files);
   const total = files.reduce((n, f) => n + f.size, 0);
   const mine = new AbortController();
   stop = mine;
-  now.set({ step: 'sending', name, total, part: 0 });
+  now.set({ step: 'sending', files, name, total, part: 0 });
   window.addEventListener('beforeunload', hold);
   const awake = await (navigator as { wakeLock?: { request: (kind: 'screen') => Promise<Lock> } }).wakeLock?.request('screen').catch(() => null);
   try {
     const file = await work(files, name, total, mine.signal);
-    if (!mine.signal.aborted) now.set({ step: 'done', file });
+    // Should only the link fail, the file is there and the page offers to make the link again.
+    const done = await patient((s) => api<Shared>(`/transfers/${file.id}/link`, { method: 'POST', json: rules, signal: s }), mine.signal, () => undefined).catch(() => file);
+    if (mine.signal.aborted) { void api(`/transfers/${file.id}`, { method: 'DELETE' }).catch(() => undefined); return; }
+    picked.set({ ...picked.get(), files: picked.get().files.filter((f) => !files.includes(f)) }); // some may have been added meanwhile
+    now.set({ step: 'start' });
+    opened.set({ file: done, isNew: true });
   } catch (e) {
     if (mine.signal.aborted || isAbort(e)) return;
     const said = e instanceof ApiProblem;
-    now.set({ step: 'failed', name, total, message: said ? e.message : 'The upload stopped. Check your internet.', code: said ? e.code : '' });
+    now.set({ step: 'failed', message: said ? e.message : 'The upload stopped. Check your internet.', code: said ? e.code : '' });
   } finally {
     if (stop === mine) window.removeEventListener('beforeunload', hold);
     void awake?.release().catch(() => undefined);
   }
 }
-export const again = () => send(last);
-/** Back to the start. An upload that was still running is thrown away. */
-export function reset() {
-  stop?.abort(); stop = null; last = [];
+/** Stops the upload and throws it away. What was chosen stays. Also puts a refusal away. */
+export function cancel() {
+  stop?.abort(); stop = null;
   window.removeEventListener('beforeunload', hold);
   now.set({ step: 'start' });
 }

@@ -14,14 +14,15 @@ import {
   CopyCheck,
   Download,
   Ellipsis,
+  FileSearch,
   FileUp,
   HardDrive,
   Link as LinkIcon,
   Play,
   Plus,
   RefreshCw,
+  Square,
   Trash2,
-  UploadCloud,
 } from 'lucide-react';
 import {
   detectKind,
@@ -47,11 +48,17 @@ import {
   targets,
   type Target,
 } from '../workspace/services';
+import { DropArt } from '../workspace/DropArt';
+import { DropBox } from '../workspace/DropBox';
+import { FormatGuide } from '../workspace/FormatGuide';
+import { Side } from '../workspace/Side';
 import { FileIcon, ServiceIcon, StatusMark, type MarkStatus } from '../workspace/fileVisuals';
 import { changesIn } from '../workspace/edit';
+import { MODES } from '../workspace/quality/ModeChoice';
+import { ReportCard } from '../workspace/quality/ReportCard';
 import { Preview } from '../workspace/Preview';
 import { SheetView } from '../workspace/SheetView';
-import { useDrop } from '../workspace/useDrop';
+import { useDrop, useTouch } from '../workspace/useDrop';
 import { usePageTitle } from '../workspace/usePageTitle';
 import { saveSession, loadSession, clearSession, onSessionReset } from '../workspace/session';
 
@@ -122,23 +129,15 @@ const DOING: Record<string, string> = { compress: 'Compressing…', split: 'Spli
 /* The button says what it is about to do. */
 const GO: Record<string, string> = { compress: 'Compress', split: 'Split', resize: 'Resize', crop: 'Crop', rotate: 'Rotate' };
 
+/** Documents that can be converted in three ways. */
+const hasModes = (s?: Service) => Boolean(s && /^(to-word|sheet-to-word)$/.test(actionOf(s).id));
+/** The finished file as something to open again and look at. */
+const lookAt = (result?: ToolResult) => { const o = result?.outputs[0]; return o && result.report && /\.(docx|pdf|xlsx)$/i.test(o.name) ? new File([o.blob], o.name, { type: o.blob.type }) : undefined; };
+
 const goFor = (s?: Service) => GO[s?.id ?? ''] ?? 'Convert';
 
 /** For the list on the account page. */
 const doneAs = ({ id, label }: { id: string; label: string }) => (({ compress: 'Compressed', split: 'Split', txt: 'Text taken out' } as Record<string, string>)[id] ?? `Converted to ${label}`);
-
-const QUICK: { label: string; target?: Target; service?: string }[] = [
-  { label: 'PDF to Word', target: 'word' },
-  { label: 'PDF to Excel', target: 'excel' },
-  { label: 'PNG to JPG', target: 'jpg' },
-  { label: 'JPG to PDF', target: 'pdf' },
-  { label: 'Word to PDF', target: 'pdf' },
-  { label: 'Excel to PDF', target: 'pdf' },
-  { label: 'Email to PDF', target: 'pdf' },
-  { label: 'Image to text', target: 'txt' },
-  { label: 'HEIC to JPG', target: 'jpg' },
-  { label: 'Resize a picture', service: 'resize' },
-];
 
 /* Conversions the idle hero rotates through, one per minute, as a demo of what the app does.
    srcId picks the left-card icon (pdf / word / excel / mail → their icons, anything else → image). */
@@ -169,7 +168,6 @@ const HomePage = () => {
   const [target, setTarget] = useState<Target>(() => loadSession<Target>('convert.want') ?? 'jpg');
   const [targetMenu, setTargetMenu] = useState(false);
   const [sourceMenu, setSourceMenu] = useState(false);
-  const [showDrop, setShowDrop] = useState(false);
   const [urlOpen, setUrlOpen] = useState(false);
   const [url, setUrl] = useState('');
   const [urlBusy, setUrlBusy] = useState(false);
@@ -177,6 +175,10 @@ const HomePage = () => {
   /** Someone pressed Convert while no file was ready, so every row says what it is waiting for. */
   const [nudged, setNudged] = useState(false);
   const [zipping, setZipping] = useState(false);
+  /** Some files need a look, so the ZIP asks first. */
+  const [zipAsk, setZipAsk] = useState(false);
+  /** Read out to people who can’t see the marks. */
+  const [said, setSaid] = useState('');
   const [copied, setCopied] = useState(false);
   const [spread, setSpread] = useState('');
   const [groups, setGroups] = useState<Partial<Record<FileKind, GroupRun>>>({});
@@ -242,7 +244,6 @@ const HomePage = () => {
       if (!fresh.length) return;
       setItems((prev) => [...prev, ...fresh]);
       setSelectedId((cur) => cur || fresh[0].id);
-      setShowDrop(false);
       setUrlOpen(false);
       setSourceMenu(false);
       for (const item of fresh) {
@@ -258,7 +259,12 @@ const HomePage = () => {
   const openPicker = (want = '') => { wanted.current = want; inputRef.current?.click(); };
 
   /* whole-page drop: no permanent drop box needed */
+  const touch = useTouch();
   const dragging = useDrop(useCallback((files: File[]) => addFiles(files), [addFiles]));
+
+  /* on a phone the menu can open under the bar at the bottom: bring all of it into view */
+  const sourceRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (sourceMenu) sourceRef.current?.scrollIntoView({ block: 'nearest', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }, [sourceMenu]);
 
   /* close menus on outside click */
   useEffect(() => {
@@ -308,6 +314,14 @@ const HomePage = () => {
   /* ----- running ----- */
 
   const revoke = (outputs?: ToolOutput[]) => outputs?.forEach((o) => URL.revokeObjectURL(o.url));
+  /** The files being worked on, each with its own way to stop. */
+  const stoppers = useRef(new Map<string, AbortController>());
+  useEffect(() => { const all = stoppers.current; return () => all.forEach((s) => s.abort()); }, []);
+  /** Stops a file, or takes it out of the line. What was made of it so far is thrown away. */
+  const stop = (ids: string[]) => {
+    ids.forEach((id) => stoppers.current.get(id)?.abort());
+    setItems((prev) => prev.map((i) => (ids.includes(i.id) && (i.queued || i.status === 'running') ? { ...i, ...FRESH } : i)));
+  };
 
   const runItem = useCallback(
     async (id: string, floorMs = 900) => {
@@ -323,10 +337,11 @@ const HomePage = () => {
         const left = floorMs - (Date.now() - startedAt);
         if (left > 0) await new Promise((r) => window.setTimeout(r, left));
       };
+      const stopper = new AbortController(); const { signal } = stopper; stoppers.current.set(id, stopper);
       patch(id, { ...FRESH, status: 'running', progress: 2 });
       // gentle creep so single-step tools still show motion
       const timer = window.setInterval(() => {
-        setItems((prev) =>
+        if (!signal.aborted) setItems((prev) =>
           prev.map((i) =>
             i.id === id && i.status === 'running' ? { ...i, progress: Math.min(92, i.progress + (92 - i.progress) * 0.07) } : i,
           ),
@@ -335,23 +350,31 @@ const HomePage = () => {
       try {
         const result = await action.run([item.file], {
           options: item.options,
-          onProgress: (pct) =>
-            setItems((prev) => prev.map((i) => (i.id === id ? { ...i, progress: Math.max(i.progress, pct) } : i))),
+          signal,
+          onProgress: (pct) => { if (!signal.aborted) setItems((prev) => prev.map((i) => (i.id === id ? { ...i, progress: Math.max(i.progress, pct) } : i))); },
         });
-        await settle();
-        if (!itemsRef.current.some((i) => i.id === id)) { revoke(result.outputs); return; } // it was removed meanwhile
-        if (!result.outputs.length && result.failures?.length) {
+        if (!signal.aborted) await settle();
+        if (signal.aborted || !itemsRef.current.some((i) => i.id === id)) { revoke(result.outputs); return; } // it was stopped or removed meanwhile
+        const { report } = result;
+        if (report?.level === 'broken') {
+          // A damaged file is never handed out, saved or zipped.
+          revoke(result.outputs); const error = `The finished file was damaged, so it was kept back. ${report.issues[0]?.what ?? ''}`.trim();
+          patch(id, { status: 'error', progress: 0, error, result: { outputs: [], message: '', report } }); setSaid(`${item.file.name}: ${error}`);
+        } else if (!result.outputs.length && result.failures?.length) {
           patch(id, { status: 'error', progress: 0, error: result.failures[0], result: undefined });
         } else {
-          patch(id, { status: 'done', progress: 100, result });
+          patch(id, { status: 'done', progress: 100, result }); setSaid(`${item.file.name}: ${report?.level === 'check' ? 'finished, but check it. ' : 'finished. '}${[...(report?.facts ?? []), ...(report?.issues ?? []).map((l) => l.what)].join('. ')}`);
           void saveFinished(result.outputs);
           void noteDone('convert', result.did ?? doneAs(service), item.file.name, result.outputs);
         }
       } catch (e) {
-        await settle();
-        patch(id, { status: 'error', progress: 0, error: e instanceof Error ? e.message : 'Something went wrong.' });
+        if (!signal.aborted) await settle();
+        if (signal.aborted) return;
+        const error = e instanceof Error ? e.message : 'Something went wrong.';
+        patch(id, { status: 'error', progress: 0, error }); setSaid(`${item.file.name}: ${error}`);
       } finally {
         window.clearInterval(timer);
+        if (stoppers.current.get(id) === stopper) stoppers.current.delete(id);
       }
     },
     [patch],
@@ -431,6 +454,7 @@ const HomePage = () => {
   };
 
   const removeItem = (id: string) => {
+    stoppers.current.get(id)?.abort();
     const item = itemsRef.current.find((i) => i.id === id);
     revoke(item?.result?.outputs);
     setItems((prev) => prev.filter((i) => i.id !== id));
@@ -438,13 +462,13 @@ const HomePage = () => {
   };
 
   const clearAll = () => {
+    stoppers.current.forEach((s) => s.abort()); setZipAsk(false);
     itemsRef.current.forEach((i) => revoke(i.result?.outputs));
     Object.values(groups).forEach((g) => revoke(g?.result?.outputs));
     setItems([]);
     setGroups({});
     setNudged(false);
     setSelectedId('');
-    setShowDrop(false);
   };
 
   /* merge PDFs / combine images into one PDF */
@@ -478,8 +502,9 @@ const HomePage = () => {
   /* ----- downloads ----- */
 
   const allOutputs = items.flatMap((i) => i.result?.outputs ?? []);
+  const doubtful = items.filter((i) => i.result?.outputs.length && i.result.report?.level === 'check'); const left = items.filter((i) => i.status === 'error');
   const downloadZip = async () => {
-    setZipping(true);
+    setZipAsk(false); setZipping(true);
     try {
       const zip = new JSZip();
       const used = new Set<string>();
@@ -511,14 +536,14 @@ const HomePage = () => {
   const sourceMenuEl = (
     <div className="ws-split" data-menu>
       <button type="button" className="ws-btn" onClick={() => openPicker()}>
-        <FileUp size={17} /> Select File
+        <Plus size={18} strokeWidth={2} aria-hidden="true" /> Add files
       </button>
       <button type="button" className="ws-btn ws-btn-caret" onClick={() => setSourceMenu((v) => !v)} aria-label="File source">
         <ChevronDown size={17} />
       </button>
       <AnimatePresence>
         {sourceMenu && (
-          <motion.div className="ws-menu" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }}>
+          <motion.div ref={sourceRef} className="ws-menu" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }}>
             <button type="button" onClick={() => { setSourceMenu(false); openPicker(); }}>
               <HardDrive size={15} /> My computer
             </button>
@@ -572,6 +597,7 @@ const HomePage = () => {
 
   return (
     <main className="ws">
+      <p className="qy-said" role="status">{said}</p>
       <input
         ref={inputRef}
         type="file"
@@ -587,21 +613,19 @@ const HomePage = () => {
       <AnimatePresence>
         {dragging && (
           <motion.div className="ws-overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-            <UploadCloud size={44} strokeWidth={1.4} />
+            <DropArt name="convert" />
             <strong>Drop to add</strong>
           </motion.div>
         )}
       </AnimatePresence>
 
-      <header className={`ws-hero${hasItems ? ' is-compact' : ''}`}>
+      <header className="ws-hero is-compact">
         <div className="ws-hero-copy">
           <h1>Convert Any File</h1>
           {!hasItems && <p>Drop a file and pick what to turn it into — images and documents, right in your browser.</p>}
         </div>
 
         <div className="ws-viz">
-          <div className="ws-radar" aria-hidden="true"><span /><span /><span /></div>
-
           <button type="button" className="ws-card" onClick={() => openPicker()} title={hasItems ? 'Add files' : 'Choose files'}>
             <AnimatePresence mode="wait" initial={false}>
               <motion.span
@@ -658,20 +682,13 @@ const HomePage = () => {
       {notice && <p className="ws-notice" role="alert">{notice}</p>}
 
       {!hasItems && (
-        <motion.section className="ws-drop" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }}>
-          <UploadCloud size={36} strokeWidth={1.4} className="ws-drop-icon" />
-          <h2>Select your file to convert</h2>
-          <p>or drop it anywhere on this page</p>
-          {sourceMenuEl}
-          {urlForm}
-          <div className="ws-quick">
-            {QUICK.map((q) => (
-              <button key={q.label} type="button" onClick={() => { setRotating(false); if (q.target) setTarget(q.target); openPicker(q.service); }}>
-                {q.label}
-              </button>
-            ))}
+        <>
+          <div className="ws-grid is-start">
+            <DropBox art="convert" label="Add files" title={touch ? 'Choose your files' : 'Drop files here'} hint={touch ? 'Any kind, from this device' : 'or choose from your device'} action={sourceMenuEl} below={urlForm} />
+            <Side title="Preview" empty Icon={FileSearch} />
           </div>
-        </motion.section>
+          <FormatGuide onPick={(to) => { setRotating(false); if (targets.some((t) => t.id === to)) { setTarget(to as Target); openPicker(); } else openPicker(to); }} />
+        </>
       )}
 
       {hasItems && (
@@ -679,25 +696,10 @@ const HomePage = () => {
           {/* ---- files ---- */}
           <MotionConfig reducedMotion="user">
           <section className="ws-list" aria-label="Files">
+            <DropBox art="convert" small title={touch ? 'More files' : 'Drop files here'} action={sourceMenuEl} below={urlForm} />
             <div className="ws-list-head">
               <strong>Files <span>{items.length}</span></strong>
-              <button type="button" className="ws-ghost" onClick={() => setShowDrop((v) => !v)}>
-                <Plus size={15} /> Add files
-              </button>
             </div>
-
-            <AnimatePresence initial={false}>
-              {showDrop && (
-                <motion.div className="ws-adder" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }}>
-                  <div className="ws-adder-in">
-                    <UploadCloud size={22} strokeWidth={1.5} />
-                    <span>Drop files here</span>
-                    {sourceMenuEl}
-                    {urlForm}
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
 
             <ul>
               <AnimatePresence initial={false}>
@@ -708,6 +710,7 @@ const HomePage = () => {
                   const isSel = item.id === selected?.id;
                   const running = item.status === 'running';
                   const outputs = item.result?.outputs ?? [];
+                  const report = item.result?.report;
                   const problems = [...(item.status === 'error' && item.error ? [item.error] : []), ...((item.status === 'done' && item.result?.failures) || [])]
                     .map((f) => f.replace(`${item.file.name}: `, '')); // the row already shows the name
                   // Before → after size for the Compress tool.
@@ -722,6 +725,8 @@ const HomePage = () => {
                       ? 'Waiting…'
                       : waits && service && items.length > 1
                         ? 'Not set up yet'
+                      : hasModes(service) && item.options.mode !== 'smart'
+                        ? MODES[item.options.mode].name
                       : item.pages
                         ? `${item.pages} page${item.pages === 1 ? '' : 's'}`
                         : item.dims
@@ -774,13 +779,18 @@ const HomePage = () => {
                               </button>
                             );
                           })}
+                          {(running || item.queued) && (
+                            <button type="button" className="ws-x is-stop" onClick={() => stop([item.id])} aria-label={`Stop ${item.file.name}`} title="Stop">
+                              <Square size={12} fill="currentColor" aria-hidden="true" />
+                            </button>
+                          )}
                           <button type="button" className="ws-x" onClick={() => removeItem(item.id)} aria-label={`Remove ${item.file.name}`} title="Remove">
                             <Trash2 size={14} />
                           </button>
                         </div>
 
                         <span className="ws-mark-box">
-                          <StatusMark status={item.status} progress={item.progress} />
+                          <StatusMark status={item.status} progress={item.progress} warn={report?.level === 'check'} />
                           {items.length > 1 && item.status === 'idle' && !item.queued && !waits && (
                             <button type="button" className="ws-start" onClick={(e) => { e.stopPropagation(); start([item.id]); }} aria-label={`${goFor(service)} only ${item.file.name}`} title={`${goFor(service)} only this file`}>
                               <Play size={12} fill="currentColor" aria-hidden="true" />
@@ -789,16 +799,18 @@ const HomePage = () => {
                         </span>
 
                         <AnimatePresence initial={false}>
-                          {(outputs.length > 0 || problems.length > 0 || (nudged && waits)) && !running && (
+                          {(outputs.length > 0 || problems.length > 0 || report || (nudged && waits)) && !running && (
                             <motion.div key="more" className="ws-file-more" {...revealAfterRing} onClick={(e) => e.stopPropagation()}>
                               {nudged && waits && <p className="ws-ask" role="alert">{waits}</p>}
                               {problems.map((f) => <p key={f} className="ws-err">{f}</p>)}
                               {item.status === 'error' && items.length > 1 && !item.queued && <button type="button" className="ws-ghost ws-again" onClick={() => start([item.id])}><RefreshCw size={13} aria-hidden="true" /> Try again</button>}
-                              {outputs.slice(0, 4).map((o) => (
+                              {report && !item.queued && <ReportCard key={outputs[0]?.url ?? 'kept-back'} report={report} file={item.file} output={lookAt(item.result)} onOriginal={hasModes(service) ? () => { setOptions(item.id, { mode: 'original' }); start([item.id]); } : undefined} />}
+                              {outputs.slice(0, 4).map((o, n) => (
                                 <a key={o.url} className="ws-result" href={o.url} download={o.name} title={`Download ${o.name}`}>
                                   <FileIcon name={o.name} size={16} />
                                   <span>{o.name}</span>
                                   <small>{formatSize(o.blob.size)}</small>
+                                  {n === 0 && report?.level === 'check' && <small className="is-anyway">Download anyway</small>}
                                   {saved !== null && (
                                     <small className={saved > 0 ? 'is-down' : 'is-up'}>
                                       {saved > 0 ? `${saved}% smaller` : saved === 0 ? 'same size' : `${-saved}% larger`}
@@ -847,14 +859,22 @@ const HomePage = () => {
               );
             })}
 
+            {zipAsk && allOutputs.length > 1 && (doubtful.length > 0 || left.length > 0) && (
+              <div className="qy-zip" role="alert">
+                {doubtful.length > 0 && <p><b>Check {doubtful.length === 1 ? 'this file' : 'these files'} first:</b> {doubtful.map((i) => i.file.name).join(', ')}</p>}
+                {left.length > 0 && <p><b>Not in the ZIP:</b> {left.map((i) => i.file.name).join(', ')}</p>}
+                <button type="button" className="ws-ghost" onClick={downloadZip}><Archive size={14} aria-hidden="true" /> Download anyway</button>
+              </div>
+            )}
             <div className="ws-actions">
               <button type="button" className="ws-ghost" onClick={clearAll}><Trash2 size={14} /> Clear</button>
               {allOutputs.length > 1 && (
-                <button type="button" className="ws-ghost" onClick={downloadZip} disabled={zipping}>
+                <button type="button" className="ws-ghost" onClick={() => { if (doubtful.length || left.length) setZipAsk((v) => !v); else void downloadZip(); }} disabled={zipping} aria-expanded={doubtful.length || left.length ? zipAsk : undefined}>
                   <Archive size={14} /> {zipping ? 'Zipping…' : `ZIP (${allOutputs.length})`}
                 </button>
               )}
               {doneCount > 0 && <span className="ws-count">{doneCount}/{items.length} done</span>}
+              {busy && items.length > 1 && <button type="button" className="ws-ghost" onClick={() => stop(items.map((i) => i.id))}><Square size={11} fill="currentColor" aria-hidden="true" /> Stop all</button>}
               <button type="button" className="ws-go" onClick={press} disabled={!ready.length && !(busy ? 0 : waiting.length + failed.length)}>{go}</button>
             </div>
           </section>

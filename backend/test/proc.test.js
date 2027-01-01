@@ -15,3 +15,10 @@ test('a process that eats memory is stopped', { skip: process.platform !== 'linu
   const hog = 'const a = []; const t = setInterval(() => { for (let i = 0; i < 20; i++) a.push(Buffer.alloc(1e7, 1)); }, 20);';
   await assert.rejects(run(process.execPath, ['-e', hog], { maxRssMb: 200, timeoutMs: 10000 }), (e) => e.oversized === true);
 });
+
+test('a program’s complaint never says where files lie on the server', () => {
+  const { cleanErr } = require('../lib/proc');
+  for (const line of ['ERROR: Postprocessing: file:/work/media/1/media.mkv: Invalid data', 'error: cannot open /work/media/1/in.pdf', "Error opening '/app/x/y'"]) assert.equal(cleanErr(line), 'This file could not be processed.');
+  assert.equal(cleanErr('ERROR: [youtube] abc: Video unavailable, error 410'), 'abc: Video unavailable, error 410');
+  assert.equal(cleanErr('ERROR: Unsupported URL: https://example.com/a/b error'), 'Unsupported URL: https://example.com/a/b error');
+});

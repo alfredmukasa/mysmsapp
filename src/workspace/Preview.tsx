@@ -24,7 +24,7 @@ const kindOf = (f: File): 'pdf' | 'word' | 'sheet' | 'mail' | 'picture' | null =
 export type Source = { sizes: Size[]; doc?: PDFDocumentProxy; pictures?: string[]; close: () => void };
 
 const A4: Size = { width: 595, height: 842 };
-const shape = (s: Size) => s.width / s.height || 1;
+export const shape = (s: Size) => s.width / s.height || 1;
 
 export async function openPages(file: Blob): Promise<Source> {
   const { readPdf } = await import('./pdf/pdfjs');
@@ -62,7 +62,7 @@ async function openPicture(file: File): Promise<Source> {
 }
 
 /** One page. It is drawn when it comes near the screen and let go again when it is far away, so a long PDF stays light. */
-const Sheet = ({ source, index, width, root }: { source: Source; index: number; width: number; root?: React.RefObject<HTMLElement> }) => {
+export const PageView = ({ source, index, width, root }: { source: Source; index: number; width: number; root?: React.RefObject<HTMLElement> }) => {
   const box = useRef<HTMLSpanElement>(null);
   const [near, setNear] = useState(false);
   const { doc, pictures } = source;
@@ -109,7 +109,7 @@ const pagesOf = async (file: File, kind: 'word' | 'mail') => {
   const [{ readMail }, { mailToPdf }, { usualPaper }] = await Promise.all([import('./office/readMail'), import('./office/mailTo'), import('./paperSize')]);
   return (await mailToPdf(await readMail(file), { paper: usualPaper(), attached: 'list', title: file.name })).bytes;
 };
-const STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
+export const STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 
 /** Slides in over the page. Esc, the button, the handle on its edge or a click beside it hides it again. */
 export function Reader({ name, shown: { source, text, tables, busy }, at, onPage, onHidden }: { name: string; shown: Shown; /** The page to open on, counted from 0. */ at: number; onPage?: (index: number) => void; onHidden: () => void }) {
@@ -210,7 +210,7 @@ export function Reader({ name, shown: { source, text, tables, busy }, at, onPage
             <div className="rd-rail" ref={rail}>
               {source.sizes.map((s, i) => (
                 <button key={i} type="button" className={i === page ? 'is-on' : ''} aria-current={i === page ? 'true' : undefined} aria-label={`Go to page ${i + 1}`} onClick={() => go(i)}>
-                  <span className="rd-small" style={{ aspectRatio: shape(s) }}><Sheet source={source} index={i} width={92} root={rail} /></span>
+                  <span className="rd-small" style={{ aspectRatio: shape(s) }}><PageView source={source} index={i} width={92} root={rail} /></span>
                   {i + 1}
                 </button>
               ))}
@@ -223,7 +223,7 @@ export function Reader({ name, shown: { source, text, tables, busy }, at, onPage
             {tables && <SheetView sheets={tables} />}
             {source && room.width > 0 && source.sizes.map((s, i) => (
               <figure key={i} className="rd-page" style={{ width: widthOf(s) }}>
-                <span style={{ aspectRatio: shape(s) }}><Sheet source={source} index={i} width={widthOf(s)} root={view} /></span>
+                <span style={{ aspectRatio: shape(s) }}><PageView source={source} index={i} width={widthOf(s)} root={view} /></span>
                 {count > 1 && <figcaption>{i + 1}</figcaption>}
               </figure>
             ))}
@@ -236,6 +236,21 @@ export function Reader({ name, shown: { source, text, tables, busy }, at, onPage
 }
 
 /* ---- the small one ---- */
+
+/** The preview pushes the settings below it down when it appears. During a press that would pull a button away from under
+    the finger and the click would be lost, so it waits for the release, and never longer than a second. */
+function afterPress() {
+  let pressed = false; let waiting: (() => void) | undefined; let timer = 0;
+  const down = (e: PointerEvent) => { pressed = e.button === 0; };
+  const go = () => { clearTimeout(timer); const run = waiting; waiting = undefined; run?.(); };
+  // The click itself comes right after the release.
+  const up = () => { pressed = false; if (waiting) { clearTimeout(timer); timer = window.setTimeout(go); } };
+  document.addEventListener('pointerdown', down, true); document.addEventListener('pointerup', up, true); document.addEventListener('pointercancel', up, true);
+  return {
+    run: (what: () => void) => { if (!pressed) { what(); return; } waiting = what; clearTimeout(timer); timer = window.setTimeout(go, 1000); },
+    stop: () => { clearTimeout(timer); waiting = undefined; document.removeEventListener('pointerdown', down, true); document.removeEventListener('pointerup', up, true); document.removeEventListener('pointercancel', up, true); },
+  };
+}
 
 const ROW = 40;
 /** The preview beside the files. Clicking any page opens it large. Give it a `key`, so another file starts afresh. */
@@ -250,15 +265,16 @@ export function Preview({ file, about }: { file: File; /** Shown when there is n
   const row = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    let gone = false; let open: Source | undefined;
-    const keep = (s: Source) => { if (gone) s.close(); else { open = s; setShown({ source: s }); } };
-    const none = () => { if (!gone) setShown({}); };
+    let gone = false; let open: Source | undefined; const press = afterPress();
+    const show = (what: Shown) => { if (!gone) press.run(() => setShown(what)); };
+    const keep = (s: Source) => { if (gone) s.close(); else { open = s; show({ source: s }); } };
+    const none = () => show({});
     if (kind === 'pdf') openPages(file).then(keep, none);
     else if (kind === 'picture') openPicture(file).then(keep, none);
-    else if (kind === 'word' || kind === 'mail') wordsOf(file, kind).then((t) => { if (!gone) setShown({ text: t }); }, none);
-    else if (kind === 'sheet') import('./office/readBook').then(({ readBook }) => readBook(file)).then(({ sheets }) => { if (!gone) setShown({ tables: sheets }); }, none);
+    else if (kind === 'word' || kind === 'mail') wordsOf(file, kind).then((t) => show({ text: t }), none);
+    else if (kind === 'sheet') import('./office/readBook').then(({ readBook }) => readBook(file)).then(({ sheets }) => show({ tables: sheets }), none);
     else none();
-    return () => { gone = true; open?.close(); };
+    return () => { gone = true; press.stop(); open?.close(); };
   }, [file, kind]);
 
   // A Word file or an email shows its words at once. Its real pages are laid out only when someone wants to read them.
@@ -292,7 +308,7 @@ export function Preview({ file, about }: { file: File; /** Shown when there is n
           {shown.busy && <div className="ws-empty"><Loader2 size={20} className="tw-spin" /></div>}
           {source && (
             <button type="button" className="pv-main" style={{ '--shape': shape(source.sizes[0]) } as React.CSSProperties} onClick={() => open(0)} aria-label={count > 1 ? 'Read page 1' : 'See it large'}>
-              <Sheet source={source} index={0} width={340} />
+              <PageView source={source} index={0} width={340} />
               <i aria-hidden="true"><Expand size={15} /></i>
             </button>
           )}
@@ -300,7 +316,7 @@ export function Preview({ file, about }: { file: File; /** Shown when there is n
             <div className="ws-pages" role="group" aria-label="More pages" ref={row}>
               {source.sizes.slice(1, ROW).map((s, i) => (
                 <button key={i} type="button" onClick={() => open(i + 1)} aria-label={`Read page ${i + 2}`}>
-                  <span style={{ aspectRatio: shape(s) }}><Sheet source={source} index={i + 1} width={64} root={row} /></span>{i + 2}
+                  <span style={{ aspectRatio: shape(s) }}><PageView source={source} index={i + 1} width={64} root={row} /></span>{i + 2}
                 </button>
               ))}
               {count > ROW && <button type="button" className="ws-more" onClick={() => open(ROW)}>+{count - ROW} more</button>}

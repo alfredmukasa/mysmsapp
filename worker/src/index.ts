@@ -200,7 +200,10 @@ const OPEN = new RegExp(`^/api/open/${TRANSFER_ID}(?:/(file|report))?$`);
 const sharingNow = (env: Env) => sharingOffered(env) && serviceOn(env, 'SHARING') && !maintenanceOn(env);
 
 async function route(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-  const { pathname } = new URL(request.url);
+  const url = new URL(request.url);
+  const { pathname } = url;
+  // Links to shared messages and files that were passed on with www in front (the pages themselves do this in src/mainAddress.ts).
+  if (request.method === 'GET' && url.hostname.startsWith('www.') && !pathname.startsWith('/api/')) { url.hostname = url.hostname.slice(4); return new Response(null, { status: 301, headers: { Location: url.href } }); }
   const at = `${request.method} ${pathname}`;
   if (at === 'GET /api/health') {
     await env.DB.prepare('SELECT 1 FROM jobs LIMIT 1').first();

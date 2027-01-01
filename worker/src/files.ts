@@ -84,4 +84,6 @@ export async function deleteFiles(env: Env, user: User): Promise<Response> {
   }
 }
 
-export const cleanName = (name: unknown) => str(name).replace(/[\\/\p{Cc}]/gu, '_').slice(-200);
+/** Letters that change the direction of the text around them. In a name they can make `…exe.pdf` out of a program. */
+const TURNERS = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu;
+export const cleanName = (name: unknown) => str(name).replace(TURNERS, '').replace(/[\\/\p{Cc}\p{Zl}\p{Zp}]/gu, '_').slice(-200);

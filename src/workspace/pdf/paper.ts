@@ -9,7 +9,7 @@ export const PT = 72 / 96;
 export const PAGE_MARK = '\uE001'; export const COUNT_MARK = '\uE002';
 
 export type Look = { face: Omit<Face, 'subset'>; size: number; colour: RGB; css: string; paint: string; underline: boolean; strike: boolean; link: string; heading: boolean; upper: boolean };
-type Word = { x: number; top: number; bottom: number; width: number; text: string; look: Look };
+type Word = { x: number; top: number; bottom: number; width: number; text: string; look: Look; /** The next piece belongs to the same word, in another style. */ glued?: boolean };
 type Box = { x: number; top: number; bottom: number; width: number; fill?: RGB; edges: Array<{ side: 'top' | 'right' | 'bottom' | 'left'; width: number; colour: RGB }> };
 type Pic = { x: number; top: number; bottom: number; width: number; img: HTMLImageElement; crop: number[] };
 /** A line under or through words, drawn in one piece so it doesn't break at every space. */
@@ -97,7 +97,9 @@ export function read(root: Element, origin: DOMRect, cache: Map<Element, Look>):
         const words = value.slice(from, to);
         layer.words.push({ x: r.left - origin.left, top: r.top - origin.top, bottom: r.bottom - origin.top, width: r.width, text: look.upper ? words.toUpperCase() : words, look });
       };
+      const last = layer.words[layer.words.length - 1]; const count = layer.words.length;
       add(m.index, m.index + m[0].length);
+      const first = layer.words[count]; if (last && first && m.index === 0 && Math.abs(first.x - last.x - last.width) < 0.6 && Math.abs(first.bottom - last.bottom) < (first.bottom - first.top) * 0.4) last.glued = true;
     }
   }
   for (const el of root.querySelectorAll<HTMLElement>('*')) {
@@ -243,7 +245,7 @@ export class Painter {
         const squeeze = Math.abs(fit - 1) > 0.005;
         if (squeeze) page.pushOperators(setCharacterSqueeze(fit * 100));
         let x = w.x * PT;
-        parts.forEach((p, i) => { page.drawText(i === parts.length - 1 ? `${p.text} ` : p.text, { x, y: base, size, font: p.font, color: look.colour }); x += p.font.widthOfTextAtSize(p.text, size) * fit; });
+        parts.forEach((p, i) => { page.drawText(i === parts.length - 1 && !w.glued ? `${p.text} ` : p.text, { x, y: base, size, font: p.font, color: look.colour }); x += p.font.widthOfTextAtSize(p.text, size) * fit; });
         if (squeeze) page.pushOperators(setCharacterSqueeze(100));
       }
       const [x1, x2] = [w.x * PT, (w.x + w.width) * PT];

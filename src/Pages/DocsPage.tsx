@@ -30,6 +30,24 @@ const DocsPage = () => {
           files you have not set up yet, stay as they are. The round button on a file starts only that one.
         </p>
 
+        <h2>Three ways to make a Word file</h2>
+        <p>
+          When you turn a PDF, Excel or CSV file into Word, you choose how for each file. <strong>Smart Conversion</strong> keeps
+          the layout close to the original, and you can edit the text and tables. <strong>Preserve Original</strong> copies
+          every page as a sharp picture, so it looks the same but its text can’t be edited or searched. <strong>Fully
+          Editable</strong> makes as much as possible editable, and reads the words in scans, but spacing and page breaks may change.
+        </p>
+        <p>
+          Every finished document is opened again and checked against yours. Report says what arrived, what changed and what
+          nobody could check, and Compare shows both side by side. A damaged file is never handed out. The right side of Compare is our own
+          drawing of the file, so Word may place things a little differently.
+        </p>
+        <p>
+          Some things can’t come along: fonts that Word doesn’t have are replaced, some kinds of charts become pictures or are left out, pictures that
+          an Excel file only links to are never fetched, macros never run, and a digital signature is no longer valid in Word.
+          Converting, checking and comparing these files all happen on your device.
+        </p>
+
         <h2>Pictures</h2>
         <p>
           Add a picture on <Link to="/">Convert</Link> and open the list next to its name. Besides changing the format,
@@ -42,9 +60,9 @@ const DocsPage = () => {
           <>
             <h2>Sharing files</h2>
             <p>
-              Drop files or a whole folder on <Link to="/share">Share files</Link>. They are made smaller on your device, put into one
-              ZIP and sent. Then choose how long the link lasts, up to a month, and whether it asks for a code. Whoever
-              gets the link needs no account. When it ends, the file is deleted.
+              Drop files or a whole folder on <Link to="/share">Share files</Link>, choose how long the link lasts, up to a month, and press
+              Create link. The files are made smaller on your device, put into one ZIP and sent. The link then shows under Your files. Link settings has the code:
+              with it on, only someone who has the code can open the link. They need no account. When the link ends, the file is deleted.
             </p>
             <p>
               You can share up to {size(tiers.free.shareBytes ?? 0)} for free, {size(tiers.monthly.shareBytes ?? 0)} on Monthly, {size(tiers.max.shareBytes ?? 0)} on
@@ -58,7 +76,7 @@ const DocsPage = () => {
         <h2>Making files smaller</h2>
         <p>
           <Link to="/compress">Compress</Link> makes videos, sound, photos, PDFs and other files smaller on your own device. Videos, sound and photos
-          lose a little quality, so keep the original if you need it. A file that cannot get smaller is left as it is.
+          lose a little quality, so keep the original if you need it. What is ready moves to Smaller files. A file that cannot get smaller is left as it is.
         </p>
 
         <h2>Passport and visa photos</h2>

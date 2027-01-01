@@ -1,6 +1,6 @@
 /** Passport and visa photos: add a photo, choose the country, download. The face is found by itself, and never changed. */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Download, FileText, IdCard, RotateCw, ScanFace, ShieldCheck, SlidersHorizontal, Trash2, Undo2, UserRound, UserRoundX } from 'lucide-react';
+import { Check, Download, IdCard, RotateCw, ScanFace, ShieldCheck, SlidersHorizontal, Trash2, Undo2, UserRound, UserRoundX } from 'lucide-react';
 import { saveFinished } from '../api/saving';
 import { noteDone } from '../workspace/activity';
 import { Choice, Field, NumberBox } from '../workspace/fields';
@@ -15,6 +15,7 @@ import { shapeOf } from '../workspace/passport/rules';
 import { useFace } from '../workspace/passport/useFace';
 import { DropAnywhere, PhotoButtons, StartBox } from '../workspace/PhotoDrop';
 import { size } from '../workspace/plan';
+import { Side } from '../workspace/Side';
 import { clearSession, loadSession, onSessionReset, saveSession } from '../workspace/session';
 import { detectKind } from '../workspace/toolActions';
 import { usePageTitle } from '../workspace/usePageTitle';
@@ -100,16 +101,16 @@ const PassportPage = () => {
   const byHand = () => { const start = head ?? guess; if (start) { set({ head: start }); setFixing(true); } };
   return (
     <main className="ws">
-      <DropAnywhere onFiles={add} />
+      <DropAnywhere art="passport" onFiles={add} />
       <PageTop title="Passport photo" line={LINE} Icon={ScanFace} from={{ Icon: UserRound, label: 'PHOTO' }} to={{ Icon: IdCard, label }} />
       {(error || problem) && <p className="ws-notice" role="alert">{error || problem}</p>}
       {!file || problem ? (
-        <>
-          {rule?.way === 'office' ? <StartBox title="No photo needed" Icon={Check}><p className="ph-why">{rule.notes![0]}</p>{where}</StartBox>
-            : rule?.way === 'studio' ? <StartBox title="Go to a photographer" Icon={FileText} info="They only accept a photo from a professional. Take the rules along, so the size is right the first time.">{where}{failed && <p className="ph-stop">{failed}</p>}{save}{asks && <PhotoButtons quiet button="Check a file" onFiles={add} />}</StartBox>
-              : <StartBox title="Add your photo" info="Best taken by someone else, in front of a plain wall, with some room around the head.">{where}<PhotoButtons button="Choose a photo" onFiles={add} /></StartBox>}
-          {rule && rule.id !== 'own' && <section className="ph-under" aria-label="Rules"><Facts rule={rule} /></section>}
-        </>
+        <div className="ws-grid is-start">
+          {rule?.way === 'office' ? <StartBox art="passport" title="No photo needed"><p className="ph-why">{rule.notes![0]}</p>{where}</StartBox>
+            : rule?.way === 'studio' ? <StartBox art="passport" title="Go to a photographer" info="They only accept a photo from a professional. Take the rules along, so the size is right the first time.">{where}{failed && <p className="ph-stop">{failed}</p>}{save}{asks && <PhotoButtons quiet button="Check a file" onFiles={add} />}</StartBox>
+              : <StartBox art="passport" title="Add your photo" info="Best taken by someone else, in front of a plain wall, with some room around the head." action={<PhotoButtons button="Add photo" onFiles={add} />}>{where}</StartBox>}
+          {rule && rule.id !== 'own' ? <Side title="Rules" empty={false}><Facts rule={rule} /></Side> : <Side title="Your photo" empty Icon={ScanFace} />}
+        </div>
       ) : (
         <div className={`ws-grid ph${rule ? '' : ' is-open'}`}>
           <section className="ws-panel pe ph-view" aria-label="Your photo">

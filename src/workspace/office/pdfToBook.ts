@@ -15,7 +15,7 @@ function fromTable(t: Table, page: number, shift: number): Found {
     if (runs.length && runs.every((r) => r.bold)) look.bold = true;
     if (c.fill && c.fill !== 'FFFFFF') look.fill = c.fill;
     const ink = runs[0]?.colour; if (ink && ink !== '000000' && runs.every((r) => r.colour === ink)) look.colour = ink;
-    if (t.ruled) { const line = `1px solid #${t.ink ?? '000000'}`; look.edges = { top: line, right: line, bottom: line, left: line }; }
+    if (t.ruled && !c.bare) { const line = `1px solid #${t.ink ?? '000000'}`; look.edges = { top: line, right: c.open?.[1] ? undefined : line, bottom: line, left: c.open?.[0] ? undefined : line }; }
     const link = runs.find((r) => r.link)?.link;
     if (text || look.fill || look.edges) rows[c.row][c.col] = { text, look, link: runs.every((r) => r.link === link) ? link : undefined } satisfies Cell;
     if (c.rows * c.cols > 1) spans.push({ row: c.row + shift, col: c.col, rows: c.rows, cols: c.cols });

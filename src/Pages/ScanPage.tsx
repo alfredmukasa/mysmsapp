@@ -8,8 +8,11 @@ import { FileIcon } from '../workspace/fileVisuals';
 import { canvasToBlob, loadPages, newCanvas, posed } from '../workspace/images';
 import { Info } from '../workspace/Info';
 import { PageTop } from '../workspace/PageTop';
+import { DropBox } from '../workspace/DropBox';
+import { useTouch } from '../workspace/useDrop';
 import { DropAnywhere, PhotoButtons, StartBox } from '../workspace/PhotoDrop';
 import { size } from '../workspace/plan';
+import { Side } from '../workspace/Side';
 import { CornerStage } from '../workspace/scan/CornerStage';
 import { findCorners, flatPage, scanPage, scansToPdf, wholePage, type Corners, type Finish, type Marks } from '../workspace/scan/page';
 import { clearSession, loadSession, onSessionReset, saveSession } from '../workspace/session';
@@ -98,6 +101,7 @@ function Editor({ sheet, finish, busy, set }: { sheet: Sheet; finish: Finish; bu
 }
 
 const ScanPage = () => {
+  const touch = useTouch();
   usePageTitle('Scan a document', LINE);
   const [sheets, setSheets] = useState<Sheet[]>(() => loadSession<Sheet[]>('scan.sheets') ?? []);
   const [picked, setPicked] = useState('');
@@ -192,15 +196,19 @@ const ScanPage = () => {
 
   return (
     <main className="ws">
-      <DropAnywhere onFiles={add} />
+      <DropAnywhere art="scan" onFiles={add} />
       <PageTop title="Scan a document" line={LINE} Icon={ScanLine} from={{ Icon: ImageUp, label: sheets.length > 1 ? `${sheets.length} PHOTOS` : 'PHOTO' }} to={{ Icon: FileText, label: finish.as.toUpperCase() }} />
       {error && <p className="ws-notice" role="alert">{error}</p>}
       {!sheet ? (
-        <StartBox title="Add your pages" info="One photo for each page. A page on a darker table is found best."><PhotoButtons button="Choose photos" multiple onFiles={add} /></StartBox>
+        <div className="ws-grid is-start">
+          <StartBox art="scan" title="Add your pages" info="One photo for each page. A page on a darker table is found best." action={<PhotoButtons button="Add photos" multiple onFiles={add} />} />
+          <Side title="Your scan" empty Icon={ScanLine} />
+        </div>
       ) : (
         <div className="ws-grid sc">
           <section className="ws-list" aria-label="Pages">
-            <div className="ws-list-head"><strong>Pages <span>{sheets.length}</span></strong><div className="sc-do"><PhotoButtons quiet button="Add" multiple onFiles={add} /><button type="button" className="ws-ghost" disabled={busy} onClick={clear}><Trash2 size={14} aria-hidden="true" /> Clear</button></div></div>
+            <DropBox art="scan" small title={touch ? 'More pages' : 'Drop photos here'} action={<PhotoButtons button="Add" multiple onFiles={add} />} />
+            <div className="ws-list-head"><strong>Pages <span>{sheets.length}</span></strong><button type="button" className="ws-ghost" disabled={busy} onClick={clear}><Trash2 size={14} aria-hidden="true" /> Clear</button></div>
             <ol className="sc-cards">{sheets.map((s, n) => <Card key={s.id} sheet={s} n={n + 1} on={s === sheet} finish={finish} onPick={() => setPicked(s.id)} onRemove={sheets.length > 1 && !busy ? () => drop(s) : undefined} />)}</ol>
             {sheets.length > 1 && (
               <div className="ph-bar sc-moves">

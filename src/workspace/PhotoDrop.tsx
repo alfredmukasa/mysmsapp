@@ -1,12 +1,14 @@
 import React, { useRef } from 'react';
-import { Camera, FileUp, UploadCloud, type LucideIcon } from 'lucide-react';
+import { Camera, FileUp, Plus } from 'lucide-react';
+import type { Art } from './DropArt';
+import { DropBox, Overlay } from './DropBox';
 import { Info } from './Info';
 import { useDrop } from './useDrop';
 
 /** Takes files dropped anywhere on the page. Without it the browser would leave the page to show the file. */
-export function DropAnywhere({ onFiles }: { onFiles: (files: File[]) => void }) {
+export function DropAnywhere({ art, onFiles }: { art: Art; onFiles: (files: File[]) => void }) {
   const dragging = useDrop(onFiles);
-  return dragging ? <div className="ws-overlay"><UploadCloud size={44} strokeWidth={1.4} /><strong>Drop to add</strong></div> : null;
+  return dragging ? <Overlay art={art} /> : null;
 }
 
 type Pick = { button: string; multiple?: boolean; onFiles: (files: File[]) => void; quiet?: boolean };
@@ -19,17 +21,13 @@ export function PhotoButtons({ button, multiple = false, onFiles, quiet = false 
     <div className="pd-buttons">
       <input ref={pick} type="file" hidden accept="image/*,.heic,.heif,.tif,.tiff" multiple={multiple} onChange={take} aria-label={button} />
       <input ref={shoot} type="file" hidden accept="image/*" capture="environment" onChange={take} aria-label="Take a photo" />
-      <button type="button" className={quiet ? 'ws-ghost' : 'ws-btn'} onClick={() => pick.current?.click()}><FileUp size={quiet ? 15 : 17} aria-hidden="true" /> {button}</button>
-      <button type="button" className={`pd-camera ${quiet ? 'ws-ghost' : 'ws-btn ws-btn-line'}`} onClick={() => shoot.current?.click()} aria-label="Take a photo"><Camera size={quiet ? 15 : 17} aria-hidden="true" /> {!quiet && 'Take a photo'}</button>
+      <button type="button" className={quiet ? 'ws-ghost' : 'ws-btn'} onClick={() => pick.current?.click()}>{quiet ? <FileUp size={15} aria-hidden="true" /> : <Plus size={18} strokeWidth={2} aria-hidden="true" />} {button}</button>
+      <button type="button" className={`pd-camera ${quiet ? 'ws-ghost' : 'ws-btn ws-btn-line'}`} onClick={() => shoot.current?.click()} aria-label="Take a photo"><Camera size={quiet ? 15 : 17} aria-hidden="true" /> {!quiet && <span>Take a photo</span>}</button>
     </div>
   );
 }
 
 /** The box a page starts with. */
-export const StartBox = ({ title, info, Icon = UploadCloud, children }: { title: string; info?: React.ReactNode; Icon?: LucideIcon; children: React.ReactNode }) => (
-  <section className="ws-drop pd" aria-label={title}>
-    <Icon size={36} strokeWidth={1.4} className="ws-drop-icon" aria-hidden="true" />
-    <h2>{title}{info && <Info about={title.toLowerCase()}>{info}</Info>}</h2>
-    {children}
-  </section>
+export const StartBox = ({ art, title, info, action, children }: { art: Art; title: string; info?: React.ReactNode; action?: React.ReactNode; children?: React.ReactNode }) => (
+  <DropBox art={art} label={title} title={<>{title}{info && <Info about={title.toLowerCase()}>{info}</Info>}</>} action={action}>{children}</DropBox>
 );

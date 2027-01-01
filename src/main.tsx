@@ -1,3 +1,4 @@
+import './mainAddress'; // first: nothing else should start at the other address
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import 'bootstrap/dist/css/bootstrap.css';  // Import Bootstrap CSS
@@ -11,6 +12,8 @@ import '@fortawesome/fontawesome-free/css/all.min.css';
 
 
 watchForUpdates();
+// Files that waited for someone to sign in do not stay behind when nobody came back.
+try { if (localStorage.getItem('mysms.share.kept')) void import('./share/kept').then((k) => k.sweep()); } catch { /* storage is off */ }
 createRoot(document.getElementById('root')!).render(
   <App />
 );

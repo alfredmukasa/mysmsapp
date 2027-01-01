@@ -94,6 +94,9 @@ known.subscribe(() => {
   if (now.user) { wasIn = true; leaving = false; if (ousted.get()) ousted.set(false); } else if (wasIn) { wasIn = false; if (!leaving) ousted.set(true); leaving = false; }
 });
 
+/** Runs when nobody is signed in any more, so that the next person does not see what was open. */
+export const onSignedOut = (fn: () => void) => known.subscribe(() => { const now = known.get(); if (now && !now.user) fn(); });
+
 /** Somebody may have signed this device out while the page was in the background, so look when they come back to it. */
 export function watchSignIn(): () => void {
   let last = Date.now();

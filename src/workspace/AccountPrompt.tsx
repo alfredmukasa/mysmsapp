@@ -14,6 +14,7 @@ export function AccountPrompt() {
   // Signed out from another device. What was open stays open; the sign-in page says it by itself.
   const need = ousted ? (pathname === '/signin' ? null : { code: 'signin', message: 'You were signed out on this device.' }) : wanted;
   const signIn = need?.code === 'signin';
+  if (ousted && !need) return null; // at once, or both would say it while this one fades
   return (
     <AnimatePresence>
       {need && (

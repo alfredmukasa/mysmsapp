@@ -1,8 +1,8 @@
 import React, { DragEvent, FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import {
-  AlignLeft, Clapperboard, Copy, Download, FileDown, FileText, Globe,
-  Link2, Play, Plus, RotateCcw, UploadCloud, X,
+  AlignLeft, Copy, Download, FileDown, FileText, Globe,
+  Link2, Play, Plus, RotateCcw, X,
 } from 'lucide-react';
 import type { IconType } from 'react-icons';
 import {
@@ -17,6 +17,10 @@ import { ApiProblem, cancelJob, getConfig, needsAccount, postWhenFree, problem, 
 import { saveFinished } from '../api/saving';
 import { noteDone } from '../workspace/activity';
 import { clock as fmt } from '../workspace/clock';
+import { DropArt } from '../workspace/DropArt';
+import { DropBox } from '../workspace/DropBox';
+import { useTouch } from '../workspace/useDrop';
+import { Side } from '../workspace/Side';
 import { WorkCard, type Work } from '../workspace/WorkCard';
 import { saveSession, loadSession, clearSession, saveLocal, loadLocal, clearLocal, onSessionReset } from '../workspace/session';
 
@@ -238,6 +242,7 @@ const VideoDownload = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url, file, info, probing]);
 
+  const touch = useTouch();
   /* ---------- pick / drop a local file ---------- */
   const takeFile = (f: File) => {
     // The limit is not known until the settings arrive; the server checks the size again before an upload.
@@ -548,7 +553,7 @@ const VideoDownload = () => {
       <AnimatePresence>
         {dragging && (
           <motion.div className="ws-overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-            <UploadCloud size={44} strokeWidth={1.4} />
+            <DropArt name="video" />
             <strong>Drop a video or link</strong>
           </motion.div>
         )}
@@ -578,13 +583,7 @@ const VideoDownload = () => {
       {notice && <p className="ws-notice" role="status">{notice}</p>}
 
       {!hasSource && showPicker && (
-        <motion.section className="ws-drop" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }}>
-          <Clapperboard size={34} strokeWidth={1.4} className="ws-drop-icon" />
-          <h2>Add a video to start</h2>
-          <p>Paste a link, or drop a file anywhere on this page</p>
-          <button type="button" className="ws-btn ws-btn-solid" onClick={() => fileInput.current?.click()}>
-            <Plus size={16} /> Select file
-          </button>
+        <div className="ws-grid is-start"><DropBox art="video" label="Add a video" title={touch ? 'Choose a video' : 'Drop a video here'} hint="or paste a link below" action={<button type="button" className="ws-btn" onClick={() => fileInput.current?.click()}><Plus size={18} strokeWidth={2} aria-hidden="true" /> Add file</button>} below={<div className="vt-start">
           <form className="vt-urlform" onSubmit={probe}>
             <span className="vt-urlin">
               <Link2 size={16} strokeWidth={1.7} />
@@ -615,7 +614,7 @@ const VideoDownload = () => {
           </div>
 
           <p className="vt-hint">Only download videos you have the right to use.</p>
-        </motion.section>
+        </div>} /><Side title="Transcript" empty Icon={AlignLeft} /></div>
       )}
 
       {hasSource && (

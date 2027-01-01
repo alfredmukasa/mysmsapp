@@ -85,6 +85,14 @@ const TIERS = [
 const MAX_DOWNLOAD = `${Number(process.env.MAX_DOWNLOAD_MB) || 1024}M`;
 const MAX_SECONDS = Number(process.env.MAX_MEDIA_SECONDS) || 4 * 60 * 60;
 
+const DEMUXERS = 'mov,matroska,webm,avi,mp3,wav,flac,ogg,aac,asf,flv,mpeg,mpegts,mpegvideo,m4v,amr,aiff,caf,3gp,mp4,w64,ac3,eac3,opus,ape,wv';
+/* What ffmpeg and ffprobe may open: sound and video only. Without this a list of other files, sent under the name of
+   a video, would make them open those files. */
+const ONLY_MEDIA = `-protocol_whitelist file,pipe -format_whitelist ${DEMUXERS}`;
+// yt-dlp wants it said for each of its steps: a setting for ffmpeg's input in general is quietly ignored.
+const STEPS = ['VideoRemuxer', 'VideoConvertor', 'ExtractAudio', 'Merger', 'FixupM3u8', 'FixupM4a', 'FixupStretched', 'FixupTimestamp', 'FixupDuration', 'FixupDuplicateMoov'];
+const ONLY_MEDIA_ARGS = STEPS.flatMap((step) => [`${step}+ffmpeg_i`, `${step}+ffprobe`]).flatMap((tool) => ['--postprocessor-args', `${tool}:${ONLY_MEDIA}`]);
+
 /** Every yt-dlp call: ignore local config, no plugins, bounded network, guarded egress. */
 async function ytdlp(args, url, options = {}) {
   const link = egress.parsePublicUrl(url).href;
@@ -92,7 +100,8 @@ async function ytdlp(args, url, options = {}) {
   return [
     ytdlpPath,
     ['--ignore-config', '--no-plugin-dirs', '--no-cache-dir', '--no-playlist', '--no-warnings', '--no-progress',
-      '--socket-timeout', '20', '--retries', '2', '--hls-prefer-native', '--ffmpeg-location', ffmpegDir, ...net.args, ...args, '--', link],
+      '--socket-timeout', '20', '--retries', '2', '--hls-prefer-native', '--ffmpeg-location', ffmpegDir,
+      ...ONLY_MEDIA_ARGS, ...net.args, ...args, '--', link],
     { ...options, env: net.env },
   ];
 }
@@ -236,7 +245,6 @@ async function streamFormat(url, qualityId, req, res) {
 
 /* Containers that hold media. Playlist formats are left out on purpose: they can point
    ffmpeg at other files or addresses. */
-const DEMUXERS = 'mov,matroska,webm,avi,mp3,wav,flac,ogg,aac,asf,flv,mpeg,mpegts,mpegvideo,m4v,amr,aiff,caf,3gp,mp4,w64,ac3,eac3,opus,ape,wv';
 
 /** ffmpeg → 16 kHz mono PCM on disk, so long files do not have to fit in memory. */
 async function extractPcm(input, output, signal, maxSeconds = MAX_SECONDS) {

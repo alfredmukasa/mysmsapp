@@ -1,13 +1,16 @@
 /** Makes files smaller on the person's own device. Nothing is uploaded. */
-import { ArrowDownToLine, Check, Download, FileMinus2, Share, X } from 'lucide-react';
+import { ArrowDownToLine, Check, Download, Share, Trash2, X } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { isAbort, useConfig } from '../api/client';
+import { useConfig } from '../api/client';
 import { saveFinished } from '../api/saving';
-import { Bar, DropArea, FileRow } from '../share/parts';
-import { send } from '../share/send';
+import { Bar, FileRow, useDropped } from '../share/parts';
+import { Side } from '../workspace/Side';
+import { pick } from '../share/send';
 import { asIs, isTight, shrink } from '../share/shrink';
 import { noteDone } from '../workspace/activity';
+import { TapBox } from '../workspace/DropBox';
+import { useTouch } from '../workspace/useDrop';
 import { FileIcon } from '../workspace/fileVisuals';
 import { size } from '../workspace/plan';
 import { usePageTitle } from '../workspace/usePageTitle';
@@ -40,39 +43,52 @@ async function make(file: File, tell: (part: number) => void, signal: AbortSigna
   return blob.size < file.size * 0.95 ? { name: `${file.name}.zip`, blob } : null;
 }
 
+/** The queue is on the left, under the box. What became smaller moves to the right. */
 export default function CompressPage() {
   usePageTitle('Compress', 'Make videos, sound, photos, PDFs and other files smaller on your own device.');
   const config = useConfig();
   const navigate = useNavigate();
+  const touch = useTouch();
   const [rows, setRows] = useState<Row[]>([]);
   const [all, setAll] = useState(false);
-  const stop = useRef<AbortController | null>(null);
+  const count = useRef(0);
+  const queue = useRef<Array<{ id: number; file: File }>>([]);
+  const now = useRef<{ id: number; stop: AbortController } | null>(null);
+  const fresh = useRef<Array<{ name: string; blob: Blob; was: string }>>([]); // finished, and not written down yet
   const urls = useRef<string[]>([]);
-  const clear = () => { stop.current?.abort(); stop.current = null; urls.current.forEach((u) => URL.revokeObjectURL(u)); urls.current = []; };
-  useEffect(() => clear, []);
-  const start = async (files: File[]) => {
-    clear();
-    const mine = new AbortController();
-    stop.current = mine;
-    const made: Array<{ name: string; blob: Blob }> = [];
-    setRows(files.map((file, id) => ({ id, file, part: 0, state: 'waiting' })));
-    const put = (id: number, over: Partial<Row>) => { if (!mine.signal.aborted) setRows((now) => now.map((r) => (r.id === id ? { ...r, ...over } : r))); };
-    for (const [id, file] of files.entries()) { // one at a time: each uses the whole device
-      if (mine.signal.aborted) return;
+  useEffect(() => () => { queue.current = []; now.current?.stop.abort(); fresh.current = []; urls.current.forEach((u) => URL.revokeObjectURL(u)); urls.current = []; }, []);
+  const put = (id: number, over: Partial<Row>) => setRows((old) => old.map((r) => (r.id === id ? { ...r, ...over } : r)));
+  const run = async () => { // one at a time: each uses the whole device
+    for (let job = queue.current.shift(); job; job = queue.current.shift()) {
+      const { id, file } = job; const stop = new AbortController();
+      now.current = { id, stop };
       put(id, { state: 'busy' });
       try {
-        const out = await make(file, (part) => put(id, { part }), mine.signal);
-        if (mine.signal.aborted) return;
+        const out = await make(file, (part) => { if (!stop.signal.aborted) put(id, { part }); }, stop.signal);
+        if (stop.signal.aborted) continue;
         if (!out) { put(id, { state: 'same' }); continue; }
         const url = URL.createObjectURL(out.blob);
-        urls.current.push(url); made.push(out);
+        urls.current.push(url); fresh.current.push({ ...out, was: file.name });
         put(id, { state: 'done', made: { ...out, url } });
-      } catch (e) { if (mine.signal.aborted || isAbort(e)) return; put(id, { state: 'failed' }); }
+      } catch { if (!stop.signal.aborted) put(id, { state: 'failed' }); }
     }
-    if (made.length) { void noteDone('compress', 'Made smaller', files.length === 1 ? files[0].name : `${files.length} files`, made); void saveFinished(made); }
+    now.current = null;
+    const made = fresh.current; fresh.current = [];
+    if (made.length) { void noteDone('compress', 'Made smaller', made.length === 1 ? made[0].was : `${made.length} files`, made); void saveFinished(made); }
   };
+  const add = (files: File[]) => {
+    const more = files.map((file) => { count.current += 1; return { id: count.current, file }; });
+    if (!more.length) return;
+    queue.current.push(...more);
+    setRows((old) => [...old, ...more.map((m): Row => ({ ...m, part: 0, state: 'waiting' }))]);
+    if (!now.current) void run();
+  };
+  const remove = (id: number) => { queue.current = queue.current.filter((j) => j.id !== id); if (now.current?.id === id) now.current.stop.abort(); setRows((old) => old.filter((r) => r.id !== id)); };
+  const over = useDropped(add);
+  const left = rows.filter((r) => r.state !== 'done');
+  const made = rows.flatMap((r) => (r.made ? [{ ...r.made, id: r.id, was: r.file.size, at: r.file.lastModified }] : []));
   const working = rows.some((r) => r.state === 'waiting' || r.state === 'busy');
-  const made = rows.flatMap((r) => (r.made ? [{ ...r.made, at: r.file.lastModified }] : []));
+  const clear = () => { made.forEach((m) => URL.revokeObjectURL(m.url)); fresh.current = []; setRows(left); };
   const together = async () => {
     setAll(true);
     try {
@@ -82,32 +98,42 @@ export default function CompressPage() {
     } finally { setAll(false); }
   };
   return (
-    <main className="ws sh">
-      <h1 className="visually-hidden">Compress files</h1>
-      <div className="sh-stage">
-        {!rows.length ? <DropArea text="Click or drop files to make them smaller" tap="Tap to make files smaller" onFiles={(files) => { void start(files); }} /> : (
-          <section className="sh-card">
-            <div className="sh-rows">
-              {rows.map((r, i) => (
-                <div key={r.id}>
-                  <FileRow icon={<span className="sh-kind"><FileIcon name={r.file.name} size={26} />{r.state === 'done' && <span className="sh-tick"><Check size={12} strokeWidth={3.4} /></span>}</span>} name={r.file.name}
-                    small={r.made ? <>{size(r.file.size)} → <i>{size(r.made.blob.size)}</i></> : r.state === 'same' ? `${size(r.file.size)} · Already as small as it gets` : r.state === 'failed' ? `${size(r.file.size)} · This file did not work` : size(r.file.size)}>
-                    {r.made && rows.length > 1 && <a className="sh-ic" href={r.made.url} download={r.made.name} aria-label={`Download ${r.made.name}`}><Download size={18} strokeWidth={1.8} /></a>}
-                    {i === 0 && <button type="button" className="sh-ic" aria-label="Close" onClick={() => { clear(); setRows([]); }}><X size={20} strokeWidth={1.8} /></button>}
-                  </FileRow>
-                  {r.state === 'busy' && <div className="sh-going"><Bar part={r.part} label={`Making ${r.file.name} smaller`} /></div>}
-                </div>
-              ))}
-            </div>
-            {!working && made.length === 1 && <a className="sh-main" href={made[0].url} download={made[0].name}><Download size={18} strokeWidth={2.2} aria-hidden="true" />Download</a>}
-            {!working && made.length > 1 && <button type="button" className="sh-main" disabled={all} onClick={() => { void together(); }}><ArrowDownToLine size={18} strokeWidth={2.2} aria-hidden="true" />Download all</button>}
-            {!working && made.length > 0 && config?.sharing && config.user && (
-              <button type="button" className="sh-main is-quiet" onClick={() => { void send(made.map((m) => new File([m.blob], m.name, { lastModified: m.at }))); navigate('/share'); }}><Share size={18} strokeWidth={2.2} aria-hidden="true" />Share</button>
-            )}
-            {!working && !made.length && <button type="button" className="sh-main is-quiet" onClick={() => setRows([])}><FileMinus2 size={18} strokeWidth={2} aria-hidden="true" />Try another file</button>}
-          </section>
+    <main className="ws sh is-page">
+      <header className="sh-top"><h1>Compress files</h1><p>Make them smaller, on your own device.</p></header>
+      <div className="sh-work">
+        <TapBox art="compress" small={rows.length > 0} over={over} onFiles={add} title={touch ? 'Choose your files' : 'Drop files here'} hint={touch ? 'Any kind, from this device' : 'or choose from your device'} />
+        {left.length > 0 && (
+          <ul className="sh-box sh-queue sh-in" aria-label="In progress">
+            {left.map((r) => (
+              <li key={r.id}>
+                <FileRow icon={<span className="sh-kind"><FileIcon name={r.file.name} size={26} /></span>} name={r.file.name}
+                  small={r.state === 'same' ? `${size(r.file.size)} · Already as small as it gets` : r.state === 'failed' ? `${size(r.file.size)} · This file did not work` : r.state === 'busy' ? `${size(r.file.size)} · ${Math.floor(r.part * 100)}%` : size(r.file.size)}>
+                  <button type="button" className="sh-ic" aria-label={`Remove ${r.file.name}`} onClick={() => remove(r.id)}><X size={18} strokeWidth={1.9} /></button>
+                </FileRow>
+                {r.state === 'busy' && <Bar part={r.part} label={`Making ${r.file.name} smaller`} />}
+              </li>
+            ))}
+          </ul>
         )}
       </div>
+      <Side title="Smaller files" empty={!made.length} head={made.length > 0 && <button type="button" className="sh-ic" aria-label="Clear" title="Clear" onClick={clear}><Trash2 size={18} strokeWidth={1.8} /></button>}>
+        <ul>
+          {made.map((m) => (
+            <li key={m.id} className="is-new">
+              <FileRow icon={<span className="sh-kind"><FileIcon name={m.name} size={26} /><span className="sh-tick"><Check size={12} strokeWidth={3.4} /></span></span>} name={m.name} small={<>{size(m.was)} → <i>{size(m.blob.size)}</i></>}>
+                {(made.length > 1 || working) && <a className="sh-ic" href={m.url} download={m.name} aria-label={`Download ${m.name}`}><Download size={18} strokeWidth={1.8} /></a>}
+              </FileRow>
+            </li>
+          ))}
+        </ul>
+        {!working && (
+          <div className="sh-do">
+            {made.length === 1 ? <a className="sh-main" href={made[0].url} download={made[0].name}><Download size={18} strokeWidth={2.2} aria-hidden="true" />Download</a>
+              : <button type="button" className="sh-main" disabled={all} onClick={() => { void together(); }}><ArrowDownToLine size={18} strokeWidth={2.2} aria-hidden="true" />Download all</button>}
+            {config?.sharing && config.user && <button type="button" className="sh-main is-quiet" onClick={() => { pick(made.map((m) => new File([m.blob], m.name, { lastModified: m.at }))); navigate('/share'); }}><Share size={18} strokeWidth={2.2} aria-hidden="true" />Share</button>}
+          </div>
+        )}
+      </Side>
     </main>
   );
 }

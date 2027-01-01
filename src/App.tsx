@@ -8,6 +8,7 @@ import { SaveNotice } from './workspace/SaveNotice';
 import { page } from './workspace/fresh';
 import { watchSignIn } from './api/client';
 import './Styles/workspace.css';
+import './Styles/drop.css';
 import './Styles/account.css';
 import './Styles/tools.css';
 import './Styles/light.css';

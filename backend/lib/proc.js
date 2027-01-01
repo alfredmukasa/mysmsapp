@@ -75,7 +75,9 @@ function run(bin, args, { env, cwd, timeoutMs = 120000, signal, maxOutput = 32 *
 function cleanErr(err) {
   const line = (err || '').split('\n').reverse().find((l) => /error/i.test(l));
   if (!line) return '';
-  return line.replace(/^ERROR:\s*/i, '').replace(/^\[[^\]]+\]\s*/, '').trim().slice(0, 300);
+  const said = line.replace(/^ERROR:\s*/i, '').replace(/^\[[^\]]+\]\s*/, '').trim().slice(0, 300);
+  // Where files lie on the server is nobody's business, and says nothing to the person.
+  return /^Postprocessing\b|(^|[\s"'(]|file:)\/[\w.-]+\//i.test(said) ? 'This file could not be processed.' : said;
 }
 
 /** Small counting gate. Work beyond the limit is refused so the caller can retry later. */

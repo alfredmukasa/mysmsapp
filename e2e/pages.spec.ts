@@ -7,6 +7,15 @@ const PAGES: Array<[string, RegExp]> = [
   ['/passport-photo', /^Passport photo$/], ['/scan', /^Scan a document$/], ['/qr-code', /^QR code$/], ['/share', /^(Share files|Sharing files is off right now)$/], ['/compress', /^Compress files$/], ['/tools/web', /^QR code$/], ['/tools', /./],
 ];
 
+test('the address with www in front leads to the one without it, and keeps the page', async ({ browser, baseURL }) => {
+  test.skip(!/localhost/.test(baseURL!), 'this copy has no second address');
+  const other = await browser.newPage();
+  await other.goto(`${baseURL!.replace('://', '://www.')}/about?a=1`);
+  await expect(other).toHaveURL(`${baseURL}/about?a=1`);
+  await expect(other.getByRole('heading', { level: 1 }).first()).toBeVisible();
+  await other.close();
+});
+
 for (const [path, heading] of PAGES) {
   test(`${path} loads directly and after a refresh`, async ({ page }) => {
     for (const go of [() => page.goto(path), () => page.reload()]) {
@@ -17,6 +26,22 @@ for (const [path, heading] of PAGES) {
     }
   });
 }
+
+test('a page with nothing on it yet has the box on the left, and a container of the same height on the right', async ({ page }) => {
+  const wide = page.viewportSize()!.width > 900;
+  for (const path of ['/', '/scan', '/passport-photo', '/video-downloader', '/compress']) {
+    await page.goto(path);
+    const [drop, side] = [page.locator('.ws-drop'), page.locator('.sh-side')];
+    await expect(drop).toBeVisible();
+    if (!wide) { if (path !== '/compress') await expect(side).toBeHidden(); continue; }
+    // The boxes slide into place when a page opens.
+    await expect.poll(async () => Math.abs((await drop.boundingBox())!.y - (await side.boundingBox())!.y), { message: path }).toBeLessThan(2);
+    const [a, b] = [(await drop.boundingBox())!, (await side.boundingBox())!];
+    expect(b.x, path).toBeGreaterThan(a.x + a.width);
+    expect(Math.abs(a.height - b.height), path).toBeLessThan(2);
+    expect(a.width / b.width, path).toBeGreaterThan(1.2);
+  }
+});
 
 test('the picture editor fits the screen, with nothing cut off', async ({ page }) => {
   await page.goto('/');

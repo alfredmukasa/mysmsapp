@@ -13,9 +13,13 @@ import type { Attached } from './office/mailTo';
 import type { Sheets } from './office/pdfToBook';
 import { usualPaper, type PaperName } from './paperSize';
 import type { PaperChoice } from './pdf/fromPictures';
+import type { Checked } from './quality/convert';
+import type { Report } from './quality/check';
+import { ModeChoice, type Mode } from './quality/ModeChoice';
 // The heavy parts (reading and writing PDFs and Word files) are fetched when they are first used.
 const core = () => import('./pdf/core');
 const pdfjs = () => import('./pdf/pdfjs');
+const quality = () => import('./quality/convert');
 
 export type FileKind = 'pdf' | 'docx' | 'sheet' | 'mail' | 'image' | 'server';
 export type CategoryId = 'documents' | 'images';
@@ -43,6 +47,8 @@ export type ToolOptions = Edit & {
   /** Tables of a PDF each on a sheet, or all on one. */
   sheets: Sheets;
   attached: Attached;
+  /** Close to the original, exactly like it, or as easy to change as possible. */
+  mode: Mode;
 };
 
 export const defaultOptions: ToolOptions = {
@@ -62,6 +68,7 @@ export const defaultOptions: ToolOptions = {
   take: 'tables',
   sheets: 'each',
   attached: 'beside',
+  mode: 'smart',
 };
 
 export type ToolOutput = { name: string; blob: Blob; url: string };
@@ -76,12 +83,16 @@ export type ToolResult = {
   notes?: string[];
   /** What was done, when the name of the service does not say it all. */
   did?: string;
+  /** What arrived, what changed and what is missing, for documents. */
+  report?: Report;
   inputBytes?: number;
 };
 
 export type RunContext = {
   options: ToolOptions;
   onProgress?: (pct: number) => void;
+  /** Set when someone stops the work. */
+  signal?: AbortSignal;
 };
 
 export type ControlProps = {
@@ -106,18 +117,27 @@ export type ToolAction = {
   lane?: 'read' | 'server' | 'word';
 };
 
+const WordControls: React.FC<ControlProps> = (props) => <ModeChoice {...props} />;
+const SheetWordControls: React.FC<ControlProps> = (props) => <><ModeChoice {...props} /><PaperSize {...props} /></>;
+
 /* ---- helpers ---- */
 
 const out = (name: string, blob: Blob): ToolOutput => ({ name, blob, url: URL.createObjectURL(blob) });
+/** A file that came inside an email. What the sender calls it does not count: unless it is a picture or a PDF it is only
+    something to save, so a web page sent along can never open as a page of this site. */
+const attached = (f: File): ToolOutput => out(f.name, /^(image\/(png|jpeg|gif|webp)|application\/pdf)$/.test(f.type) ? f : new Blob([f], { type: 'application/octet-stream' }));
 const stem = (name: string) => name.replace(/\.[^.]+$/, '');
 const counted = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
 const pdfOf = (bytes: Uint8Array) => new Blob([bytes as BlobPart], { type: 'application/pdf' });
+/** A finished document with its report. A file that would not open is kept back. */
+const judged = (made: Checked, ending: string, file: File, message = `Converted ${counted(made.pages ?? 1, 'page')}.`): ToolResult => ({ outputs: made.report.level === 'broken' ? [] : [out(`${stem(file.name)}.${ending}`, made.blob)], message, report: made.report });
 const textFile = (file: File, text: string) => out(`${stem(file.name)}.txt`, new Blob([text], { type: 'text/plain;charset=utf-8' }));
 const total = (files: File[]) => files.reduce((n, f) => n + f.size, 0);
 
 /* Shared preview: extract plain text from a .docx. */
 export const docxPreview = async (file: File): Promise<string> => {
-  const { default: mammoth } = await import('mammoth');
+  const [{ default: mammoth }, { openZip }] = await Promise.all([import('mammoth'), import('./office/unzip')]);
+  await openZip(file); // refuses one that would fill up the memory, before mammoth opens it
   return (await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() })).value.trim();
 };
 
@@ -288,10 +308,10 @@ export const actions: ToolAction[] = [
     label: 'PDF to Word',
     hint: 'A .docx you can edit',
     Icon: FileType,
-    run: async ([file], { onProgress }) => {
-      const { pdfToWord } = await import('./pdf/pdfToWord');
-      const { blob, notes } = await pdfToWord(file, onProgress);
-      return { outputs: [out(`${stem(file.name)}.docx`, blob)], message: 'Saved as a Word document.', notes };
+    Controls: WordControls,
+    run: async ([file], { options, onProgress, signal }) => {
+      const made = await (await quality()).pdfToWord(file, { mode: options.mode }, { title: stem(file.name), onProgress, signal });
+      return judged(made, 'docx', file, 'Saved as a Word document.');
     },
   },
   /* Documents · Word */
@@ -303,11 +323,7 @@ export const actions: ToolAction[] = [
     label: 'Word to PDF',
     hint: 'Convert .docx to PDF',
     Icon: FileUp,
-    run: async ([file], { onProgress }) => {
-      const { wordToPdf } = await import('./pdf/wordToPdf');
-      const { bytes, pages, notes } = await wordToPdf(file, onProgress);
-      return { outputs: [out(`${stem(file.name)}.pdf`, new Blob([bytes], { type: 'application/pdf' }))], message: `Converted ${pages} page${pages === 1 ? '' : 's'}.`, notes };
-    },
+    run: async ([file], { onProgress, signal }) => judged(await (await quality()).wordToPdf(file, { title: stem(file.name), onProgress, signal }), 'pdf', file),
   },
   {
     id: 'word-to-excel',
@@ -317,11 +333,9 @@ export const actions: ToolAction[] = [
     hint: 'Its tables as sheets',
     Icon: Table2,
     Controls: TakeControls,
-    run: async ([file], { options }) => {
-      const [{ docxToBook }, { writeXlsx }] = await Promise.all([import('./office/docxToBook'), import('./office/writeXlsx')]);
-      const book = await docxToBook(file, options.take);
-      const { blob, notes } = await writeXlsx(book.sheets);
-      return { outputs: [out(`${stem(file.name)}.xlsx`, blob)], tables: book.sheets, message: `Saved ${counted(book.sheets.length, 'sheet')}.`, notes: [...book.notes, ...notes] };
+    run: async ([file], { options, signal }) => {
+      const made = await (await quality()).wordToExcel(file, options.take, { title: stem(file.name), signal });
+      return { ...judged(made, 'xlsx', file, `Saved ${counted(made.book.sheets.length, 'sheet')}.`), tables: made.book.sheets };
     },
   },
   {
@@ -332,7 +346,7 @@ export const actions: ToolAction[] = [
     hint: 'Extract as .txt',
     Icon: FileText,
     run: async ([file]) => {
-      const text = await docxPreview(file).catch(() => { throw new Error('This Word file can’t be opened. It may be damaged or locked with a password.'); });
+      const text = await docxPreview(file).catch((e: Error) => { throw /too large/.test(e.message) ? e : new Error('This Word file can’t be opened. It may be damaged or locked with a password.'); });
       if (!text) throw new Error('No words were found in this Word file.');
       return { outputs: [textFile(file, text)], text, message: 'Text extracted.' };
     },
@@ -345,11 +359,9 @@ export const actions: ToolAction[] = [
     hint: 'Its tables as sheets',
     Icon: Table2,
     Controls: TablesControls,
-    run: async ([file], { options, onProgress }) => {
-      const [{ pdfToBook }, { writeXlsx }] = await Promise.all([import('./office/pdfToBook'), import('./office/writeXlsx')]);
-      const book = await pdfToBook(file, options.sheets, onProgress);
-      const { blob, notes } = await writeXlsx(book.sheets);
-      return { outputs: [out(`${stem(file.name)}.xlsx`, blob)], tables: book.sheets, message: `Found ${counted(book.tables, 'table')}.`, notes: [...book.notes, ...notes] };
+    run: async ([file], { options, onProgress, signal }) => {
+      const made = await (await quality()).pdfToExcel(file, options.sheets, { title: stem(file.name), onProgress, signal });
+      return { ...judged(made, 'xlsx', file, `Found ${counted(made.tables ?? 0, 'table')}.`), tables: made.book.sheets };
     },
   },
   /* Documents · Excel and CSV */
@@ -362,11 +374,7 @@ export const actions: ToolAction[] = [
     hint: 'Fitted to the page',
     Icon: FileUp,
     Controls: SheetControls,
-    run: async ([file], { options, onProgress }) => {
-      const [{ readBook }, { bookToPdf }] = await Promise.all([import('./office/readBook'), import('./office/bookToPdf')]);
-      const { bytes, pages, notes } = await bookToPdf(await readBook(file), { paper: options.paper, lines: options.lines, title: stem(file.name) }, onProgress);
-      return { outputs: [out(`${stem(file.name)}.pdf`, pdfOf(bytes))], message: `Converted ${counted(pages, 'page')}.`, notes };
-    },
+    run: async ([file], { options, onProgress, signal }) => judged(await (await quality()).sheetToPdf(file, { paper: options.paper, lines: options.lines }, { title: stem(file.name), onProgress, signal }), 'pdf', file),
   },
   {
     id: 'sheet-to-word',
@@ -375,12 +383,8 @@ export const actions: ToolAction[] = [
     label: 'Excel to Word',
     hint: 'Tables you can edit',
     Icon: FileType,
-    Controls: PaperSize,
-    run: async ([file], { options }) => {
-      const [{ readBook }, { bookToWord }] = await Promise.all([import('./office/readBook'), import('./office/bookToWord')]);
-      const { blob, notes } = await bookToWord(await readBook(file), { paper: options.paper, title: stem(file.name) });
-      return { outputs: [out(`${stem(file.name)}.docx`, blob)], message: 'Saved as a Word document.', notes };
-    },
+    Controls: SheetWordControls,
+    run: async ([file], { options, onProgress, signal }) => judged(await (await quality()).sheetToWord(file, { mode: options.mode, paper: options.paper }, { title: stem(file.name), onProgress, signal }), 'docx', file, 'Saved as a Word document.'),
   },
   {
     id: 'sheet-to-excel',
@@ -389,12 +393,7 @@ export const actions: ToolAction[] = [
     label: 'CSV to Excel',
     hint: 'A real .xlsx',
     Icon: Table2,
-    run: async ([file]) => {
-      const [{ readBook }, { writeXlsx }] = await Promise.all([import('./office/readBook'), import('./office/writeXlsx')]);
-      const book = await readBook(file);
-      const { blob, notes } = await writeXlsx(book.sheets);
-      return { outputs: [out(`${stem(file.name)}.xlsx`, blob)], message: 'Saved as an Excel file.', notes: [...book.notes, ...notes] };
-    },
+    run: async ([file], { signal }) => judged(await (await quality()).sheetToExcel(file, { title: stem(file.name), signal }), 'xlsx', file, 'Saved as an Excel file.'),
   },
   {
     id: 'sheet-to-csv',
@@ -406,13 +405,11 @@ export const actions: ToolAction[] = [
     Controls: CsvControls,
     run: async ([file], { options }) => {
       const [{ readBook }, { writeCsv, startsLikeFormula }, { sheetNames }] = await Promise.all([import('./office/readBook'), import('./office/csv'), import('./office/book')]);
-      const { sheets, notes } = await readBook(file);
+      const book = await readBook(file); const { sheets } = book;
       const names = sheetNames(sheets.map((s) => s.name.replace(/["<>|]/g, ' ')));
-      return {
-        outputs: sheets.map((s, i) => out(sheets.length > 1 ? `${stem(file.name)}-${names[i]}.csv` : `${stem(file.name)}.csv`, writeCsv(s, { mark: options.mark, full: options.numbers === 'full' }))),
-        message: `Saved ${counted(sheets.length, 'CSV file')}.`,
-        notes: [...notes, ...(sheets.some(startsLikeFormula) ? ['Some cells start with =, +, - or @. Excel may read them as formulas when it opens the CSV.'] : [])],
-      };
+      const blobs = sheets.map((s) => writeCsv(s, { mark: options.mark, full: options.numbers === 'full' }));
+      const report = await (await quality()).csvReport(file, book, blobs, sheets.some(startsLikeFormula) ? ['Some cells start with =, +, - or @. Excel may read them as formulas when it opens the CSV.'] : []);
+      return { outputs: blobs.map((b, i) => out(sheets.length > 1 ? `${stem(file.name)}-${names[i]}.csv` : `${stem(file.name)}.csv`, b)), message: `Saved ${counted(sheets.length, 'CSV file')}.`, report };
     },
   },
   /* Documents · email */
@@ -425,10 +422,12 @@ export const actions: ToolAction[] = [
     hint: 'With sender, date and attachments',
     Icon: MailIcon,
     Controls: MailControls,
-    run: async ([file], { options, onProgress }) => {
-      const [{ readMail }, { mailToPdf }] = await Promise.all([import('./office/readMail'), import('./office/mailTo')]);
-      const { bytes, pages, files, notes } = await mailToPdf(await readMail(file), { paper: options.paper, attached: options.attached, title: stem(file.name) }, onProgress);
-      return { outputs: [out(`${stem(file.name)}.pdf`, pdfOf(bytes)), ...files.map((f) => out(f.name, f))], message: `Converted ${counted(pages, 'page')}.`, notes };
+    run: async ([file], { options, onProgress, signal }) => {
+      const [{ readMail }, { mailToPdf, mailToText }, { mailReport }] = await Promise.all([import('./office/readMail'), import('./office/mailTo'), quality()]);
+      const mail = await readMail(file); signal?.throwIfAborted();
+      const { bytes, pages, files, notes } = await mailToPdf(mail, { paper: options.paper, attached: options.attached, title: stem(file.name) }, onProgress); signal?.throwIfAborted();
+      const blob = pdfOf(bytes); const made = judged({ blob, pages, report: await mailReport(blob, 'pdf', (await mailToText(mail)).text, notes, pages) }, 'pdf', file);
+      return { ...made, outputs: [...made.outputs, ...files.map(attached)] };
     },
   },
   {
@@ -440,10 +439,12 @@ export const actions: ToolAction[] = [
     hint: 'A .docx you can edit',
     Icon: MailIcon,
     Controls: PaperSize,
-    run: async ([file], { options }) => {
-      const [{ readMail }, { mailToWord }] = await Promise.all([import('./office/readMail'), import('./office/mailTo')]);
-      const { blob, files, notes } = await mailToWord(await readMail(file), { paper: options.paper, title: stem(file.name) });
-      return { outputs: [out(`${stem(file.name)}.docx`, blob), ...files.map((f) => out(f.name, f))], message: 'Saved as a Word document.', notes };
+    run: async ([file], { options, signal }) => {
+      const [{ readMail }, { mailToWord, mailToText }, { mailReport }] = await Promise.all([import('./office/readMail'), import('./office/mailTo'), quality()]);
+      const mail = await readMail(file); signal?.throwIfAborted();
+      const { blob, files, notes } = await mailToWord(mail, { paper: options.paper, title: stem(file.name) }); signal?.throwIfAborted();
+      const made = judged({ blob, report: await mailReport(blob, 'word', (await mailToText(mail)).text, notes) }, 'docx', file, 'Saved as a Word document.');
+      return { ...made, outputs: [...made.outputs, ...files.map(attached)] };
     },
   },
   {
@@ -456,7 +457,7 @@ export const actions: ToolAction[] = [
     run: async ([file]) => {
       const [{ readMail }, { mailToText }] = await Promise.all([import('./office/readMail'), import('./office/mailTo')]);
       const { text, files, notes } = await mailToText(await readMail(file));
-      return { outputs: [textFile(file, text), ...files.map((f) => out(f.name, f))], text, message: 'Text extracted.', notes };
+      return { outputs: [textFile(file, text), ...files.map(attached)], text, message: 'Text extracted.', notes };
     },
   },
   /* Images */
@@ -553,9 +554,13 @@ export const actions: ToolAction[] = [
         },
         onProgress,
       );
+      // The server hands back a PDF. Whether everything is in it is looked up here, where the original is.
+      const report = ext === 'pdf' && files.length === 1 && outputs.length === 1 ? await (await quality()).checkServed(files[0], outputs[0].blob) : undefined;
+      if (report?.level === 'broken') { outputs.forEach((o) => URL.revokeObjectURL(o.url)); outputs.length = 0; }
       return {
         outputs,
         failures,
+        report,
         inputBytes: files.reduce((n, f) => n + f.size, 0),
         message: summary(`Converted to ${ext.toUpperCase()}:`, outputs.length, failures.length),
       };

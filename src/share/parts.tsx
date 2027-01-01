@@ -1,5 +1,5 @@
 /** The pieces that the pages for sending, opening and shrinking files have in common. */
-import { Check, CloudUpload, Copy } from 'lucide-react';
+import { Check, Copy } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
 import { dropped } from './send';
 
@@ -27,10 +27,9 @@ export const Bar = ({ part, label }: { part: number; label: string }) => (
   <div className="sh-bar" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.floor(part * 100)}><i style={{ width: `${part * 100}%` }} /></div>
 );
 
-/** The whole area is the button. */
-export function DropArea({ text, tap, onFiles }: { text: string; /** What it says where there is nothing to drop with. */ tap: string; onFiles: (files: File[]) => void }) {
+/** Files can be dropped anywhere on the page. Tells whether something is being held over it. */
+export function useDropped(onFiles: (files: File[]) => void): boolean {
   const [over, setOver] = useState(false);
-  const [touch] = useState(() => window.matchMedia?.('(pointer: coarse)').matches ?? false);
   const latest = useRef(onFiles);
   useEffect(() => { latest.current = onFiles; }, [onFiles]);
   // A file that misses the area must not make the browser leave the page to show it.
@@ -46,13 +45,7 @@ export function DropArea({ text, tap, onFiles }: { text: string; /** What it say
     window.addEventListener('dragover', on); window.addEventListener('dragleave', off); window.addEventListener('drop', drop);
     return () => { window.removeEventListener('dragover', on); window.removeEventListener('dragleave', off); window.removeEventListener('drop', drop); };
   }, []);
-  return (
-    <label className={`sh-drop${over ? ' is-over' : ''}`}>
-      <input type="file" multiple onChange={(e) => { const files = [...(e.target.files ?? [])]; e.target.value = ''; if (files.length) onFiles(files); }} />
-      <CloudUpload size={64} strokeWidth={1.3} aria-hidden="true" />
-      <strong>{touch ? tap : text}</strong>
-    </label>
-  );
+  return over;
 }
 
 /** A line of text with a button that copies it. */
