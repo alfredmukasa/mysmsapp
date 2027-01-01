@@ -33,7 +33,7 @@ test('a page with nothing on it yet has the box on the left, and a container of 
     await page.goto(path);
     const [drop, side] = [page.locator('.ws-drop'), page.locator('.sh-side')];
     await expect(drop).toBeVisible();
-    if (!wide) { if (path !== '/compress') await expect(side).toBeHidden(); continue; }
+    if (!wide) { await expect(side).toBeHidden(); continue; } // empty folders would only be in the way there
     // The boxes slide into place when a page opens.
     await expect.poll(async () => Math.abs((await drop.boundingBox())!.y - (await side.boundingBox())!.y), { message: path }).toBeLessThan(2);
     const [a, b] = [(await drop.boundingBox())!, (await side.boundingBox())!];

@@ -108,10 +108,18 @@ async function ytdlp(args, url, options = {}) {
 
 /* The site, or the way to it, was slow or dropped the line: worth one more try. */
 const HICCUP = /timed out|connection (reset|refused|aborted|broken)|remote end closed|incomplete ?read|HTTP Error 50[234]/i;
+/* Why a site said no, in words for people. What it really said is only useful to whoever runs the tool. */
+const REFUSALS = [
+  [/not a bot|anti-bot|captcha|impersonat|HTTP Error 4(03|29)/i, 'That site does not let us open its videos.'],
+  [/logged.?in|log ?in\b|sign in|cookies|credentials|private video|members.only|confirm your age|HTTP Error 401/i, 'That video can only be opened by people who sign in on its own site.'],
+  [/unsupported url|no video|not available|unavailable|been removed|does not exist|HTTP Error 4(04|10)/i, 'There is no video we can open at that link.'],
+];
+const refusal = (said) => (REFUSALS.find(([says]) => says.test(said)) || [0, 'That video could not be opened.'])[1];
 async function runYtdlp(args, url, options) {
   for (let first = true; ; first = false) {
     try { return await run(...(await ytdlp(args, url, options))); } catch (e) {
-      if (e.aborted || e.timedOut || !HICCUP.test(e.stderr || '')) throw e;
+      if (e.aborted || e.timedOut || !e.stderr) throw e;
+      if (!HICCUP.test(e.stderr)) throw Object.assign(new Error(refusal(e.stderr)), { stderr: e.stderr });
       if (!first) throw Object.assign(new Error('The video site did not answer. Try again in a moment.'), { status: 502 });
     }
   }
@@ -416,6 +424,7 @@ async function transcribeFromFile(filePath, onProgress, signal, onPart, maxSecon
 
 module.exports = {
   TMP_ROOT,
+  refusal,
   binsReady,
   missingBinsMessage,
   modelInstalled,

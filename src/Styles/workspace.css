@@ -1811,7 +1811,7 @@ option { background: var(--pop); color: var(--ink); }
 .ws-grid { display: grid; grid-template-columns: minmax(0, 1fr) clamp(290px, 36%, 390px); gap: 22px; align-items: start; }
 .ws-list { display: flex; flex-direction: column; gap: 12px; }
 .ws-list ul { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
-.ws-list-head { display: flex; align-items: center; justify-content: space-between; }
+.ws-list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
 .ws-list-head strong span { margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: var(--hover); color: var(--muted); font-size: 12px; font-weight: 500; }
 
 /* One file = one line: icon, name + size, what it becomes, and how it is going. */
@@ -1885,6 +1885,7 @@ option { background: var(--pop); color: var(--ink); }
 
 /* narrow column: the drop-down moves under the name, still lined up with it */
 @container (max-width: 470px) {
+  .ws-count { display: none; }
   .ws-file { row-gap: 6px; }
   .ws-file-info { grid-column: 2 / 4; }
   .ws-file .ws-mark-box { grid-column: 4; grid-row: 1; }
@@ -1906,8 +1907,8 @@ option { background: var(--pop); color: var(--ink); }
 .ws-group-run:disabled { cursor: default; }
 .ws-group .ws-file-more { padding: 0 12px 0 58px; }
 .ws-group .ws-file-more > :last-child { margin-bottom: 10px; }
-.ws-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 4px; }
-.ws-count { margin-left: auto; color: var(--muted); font-size: 12.5px; }
+.ws-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-left: auto; }
+.ws-count { margin: 0 4px; color: var(--muted); font-size: 12.5px; }
 /* no outlines around the files, their buttons or the preview */
 .ws-grid .ws-ghost, .ws-grid .ws-panel { border-color: transparent; }
 /* settings drop-downs, as small as the ones on the files */
@@ -2178,7 +2179,10 @@ option { background: var(--pop); color: var(--ink); }
 @keyframes ws-ring-spin { from { transform: rotate(-90deg); } to { transform: rotate(270deg); } }
 
 /* white transcript document */
-.vt-right { display: flex; flex-direction: column; min-width: 0; min-height: 440px; border-radius: 14px; overflow: hidden; background: #fff; contain: size; }
+.vt-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.vt-side > .yf { align-self: stretch; }
+.vt-grid > .vt-left { align-self: start; }
+.vt-right { flex: 1 0 auto; display: flex; flex-direction: column; min-width: 0; min-height: 440px; border-radius: 14px; overflow: hidden; background: #fff; contain: size; }
 .vt-doc-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; padding: 8px 12px 8px 20px; color: #374151; font-size: 13px; font-weight: 600; }
 .vt-doc-head > span { display: inline-flex; align-items: center; gap: 7px; }
 .vt-doc-head small { display: inline-flex; align-items: center; gap: 7px; padding-right: 8px; color: #6b7280; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }

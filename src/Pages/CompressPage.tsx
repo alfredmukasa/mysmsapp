@@ -5,7 +5,9 @@ import { useNavigate } from 'react-router-dom';
 import { useConfig } from '../api/client';
 import { saveFinished } from '../api/saving';
 import { Bar, FileRow, useDropped } from '../share/parts';
+import { LookButton } from '../workspace/Preview';
 import { Side } from '../workspace/Side';
+import { YourFiles } from '../workspace/YourFiles';
 import { pick } from '../share/send';
 import { asIs, isTight, shrink } from '../share/shrink';
 import { noteDone } from '../workspace/activity';
@@ -74,7 +76,7 @@ export default function CompressPage() {
     }
     now.current = null;
     const made = fresh.current; fresh.current = [];
-    if (made.length) { void noteDone('compress', 'Made smaller', made.length === 1 ? made[0].was : `${made.length} files`, made); void saveFinished(made); }
+    if (made.length) { void noteDone('compress', 'Made smaller', made.length === 1 ? made[0].was : `${made.length} files`, made); void saveFinished(made, 'compress'); }
   };
   const add = (files: File[]) => {
     const more = files.map((file) => { count.current += 1; return { id: count.current, file }; });
@@ -116,24 +118,30 @@ export default function CompressPage() {
           </ul>
         )}
       </div>
-      <Side title="Smaller files" empty={!made.length} head={made.length > 0 && <button type="button" className="sh-ic" aria-label="Clear" title="Clear" onClick={clear}><Trash2 size={18} strokeWidth={1.8} /></button>}>
-        <ul>
-          {made.map((m) => (
-            <li key={m.id} className="is-new">
-              <FileRow icon={<span className="sh-kind"><FileIcon name={m.name} size={26} /><span className="sh-tick"><Check size={12} strokeWidth={3.4} /></span></span>} name={m.name} small={<>{size(m.was)} → <i>{size(m.blob.size)}</i></>}>
-                {(made.length > 1 || working) && <a className="sh-ic" href={m.url} download={m.name} aria-label={`Download ${m.name}`}><Download size={18} strokeWidth={1.8} /></a>}
-              </FileRow>
-            </li>
-          ))}
-        </ul>
-        {!working && (
-          <div className="sh-do">
-            {made.length === 1 ? <a className="sh-main" href={made[0].url} download={made[0].name}><Download size={18} strokeWidth={2.2} aria-hidden="true" />Download</a>
-              : <button type="button" className="sh-main" disabled={all} onClick={() => { void together(); }}><ArrowDownToLine size={18} strokeWidth={2.2} aria-hidden="true" />Download all</button>}
-            {config?.sharing && config.user && <button type="button" className="sh-main is-quiet" onClick={() => { pick(made.map((m) => new File([m.blob], m.name, { lastModified: m.at }))); navigate('/share'); }}><Share size={18} strokeWidth={2.2} aria-hidden="true" />Share</button>}
-          </div>
-        )}
-      </Side>
+      {made.length === 0 ? <YourFiles first="compress" /> : (
+        <div className="sh-stack">
+          <Side title="Smaller files" empty={false} head={<button type="button" className="sh-ic" aria-label="Clear" title="Clear" onClick={clear}><Trash2 size={18} strokeWidth={1.8} /></button>}>
+            <ul>
+              {made.map((m) => (
+                <li key={m.id} className="is-new">
+                  <FileRow icon={<span className="sh-kind"><FileIcon name={m.name} size={26} /><span className="sh-tick"><Check size={12} strokeWidth={3.4} /></span></span>} name={m.name} small={<>{size(m.was)} → <i>{size(m.blob.size)}</i></>}>
+                    <LookButton name={m.name} blob={m.blob} className="sh-ic" />
+                    {(made.length > 1 || working) && <a className="sh-ic" href={m.url} download={m.name} aria-label={`Download ${m.name}`}><Download size={18} strokeWidth={1.8} /></a>}
+                  </FileRow>
+                </li>
+              ))}
+            </ul>
+            {!working && (
+              <div className="sh-do">
+                {made.length === 1 ? <a className="sh-main" href={made[0].url} download={made[0].name}><Download size={18} strokeWidth={2.2} aria-hidden="true" />Download</a>
+                  : <button type="button" className="sh-main" disabled={all} onClick={() => { void together(); }}><ArrowDownToLine size={18} strokeWidth={2.2} aria-hidden="true" />Download all</button>}
+                {config?.sharing && config.user && <button type="button" className="sh-main is-quiet" onClick={() => { pick(made.map((m) => new File([m.blob], m.name, { lastModified: m.at }))); navigate('/share'); }}><Share size={18} strokeWidth={2.2} aria-hidden="true" />Share</button>}
+              </div>
+            )}
+          </Side>
+          <YourFiles first="compress" />
+        </div>
+      )}
     </main>
   );
 }

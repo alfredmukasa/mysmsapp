@@ -46,6 +46,7 @@ export async function sweep(env: Env, now = Date.now()): Promise<void> {
     for (const s of results) await env.DB.prepare('DELETE FROM shares WHERE id = ?').bind(s.id).run();
   });
   await step('transfers', () => sweepTransfers(env, now));
+  await step('picks', async () => { await env.DB.prepare('DELETE FROM picks WHERE expires_at < ?').bind(now).run(); });
   await step('plans', () => recheckPlans(env, now));
   await step('accounts', async () => {
     const time = new Date(now).toISOString();

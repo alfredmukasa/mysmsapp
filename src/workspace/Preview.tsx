@@ -5,7 +5,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Expand, Loader2, PanelRightClose, ZoomIn, ZoomOut } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Expand, Eye, Loader2, PanelRightClose, ZoomIn, ZoomOut } from 'lucide-react';
 import { FileIcon } from './fileVisuals';
 import type { Sheet as Table } from './office/book';
 import { SheetView } from './SheetView';
@@ -97,7 +97,7 @@ export const PageView = ({ source, index, width, root }: { source: Source; index
 
 /* ---- the large one ---- */
 
-type Shown = { source?: Source; text?: string; tables?: Table[]; busy?: boolean };
+type Shown = { source?: Source; text?: string; tables?: Table[]; busy?: boolean; media?: { url: string; sound: boolean } };
 /** The words of a file whose real pages are laid out later, when someone wants to read them. */
 const wordsOf = async (file: File, kind: 'word' | 'mail') => {
   if (kind === 'word') return (await import('./toolActions')).docxPreview(file);
@@ -112,7 +112,7 @@ const pagesOf = async (file: File, kind: 'word' | 'mail') => {
 export const STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 
 /** Slides in over the page. Esc, the button, the handle on its edge or a click beside it hides it again. */
-export function Reader({ name, shown: { source, text, tables, busy }, at, onPage, onHidden }: { name: string; shown: Shown; /** The page to open on, counted from 0. */ at: number; onPage?: (index: number) => void; onHidden: () => void }) {
+export function Reader({ name, shown: { source, text, tables, busy, media }, at, onPage, onHidden }: { name: string; shown: Shown; /** The page to open on, counted from 0. */ at: number; onPage?: (index: number) => void; onHidden: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const view = useRef<HTMLDivElement>(null);
   const rail = useRef<HTMLDivElement>(null);
@@ -221,6 +221,7 @@ export function Reader({ name, shown: { source, text, tables, busy }, at, onPage
             {busy && <p className="rd-wait" role="status"><Loader2 size={20} className="tw-spin" aria-hidden="true" /> Opening…</p>}
             {text !== undefined && <article className="rd-text">{text || 'There are no words in this file.'}</article>}
             {tables && <SheetView sheets={tables} />}
+            {media && (media.sound ? <audio className="rd-media" src={media.url} controls /> : <video className="rd-media" src={media.url} controls playsInline />)}
             {source && room.width > 0 && source.sizes.map((s, i) => (
               <figure key={i} className="rd-page" style={{ width: widthOf(s) }}>
                 <span style={{ aspectRatio: shape(s) }}><PageView source={source} index={i} width={widthOf(s)} root={view} /></span>
@@ -235,7 +236,46 @@ export function Reader({ name, shown: { source, text, tables, busy }, at, onPage
   );
 }
 
+const SOUND = /\.(mp3|m4a|aac|wav|flac|ogg|oga|opus)$/i;
+const VIDEO = /\.(mp4|m4v|mov|webm|ogv)$/i;
+const WORDS = /\.(txt|md|srt|vtt)$/i;
+/** More than this is not fetched only to look at it. */
+const MOST = 200 * 1024 ** 2;
+export const canLook = (name: string, bytes: number) => bytes <= MOST && Boolean(SOUND.test(name) || VIDEO.test(name) || WORDS.test(name) || kindOf(new File([], name)));
+
+async function largeOf(file: File): Promise<Shown & { close?: () => void }> {
+  const kind = kindOf(file);
+  if (SOUND.test(file.name) || VIDEO.test(file.name)) { const url = URL.createObjectURL(file); return { media: { url, sound: SOUND.test(file.name) }, close: () => URL.revokeObjectURL(url) }; }
+  if (kind === 'sheet') return { tables: (await (await import('./office/readBook')).readBook(file)).sheets };
+  if (!kind) return { text: await file.text() };
+  const source = kind === 'picture' ? await openPicture(file) : await openPages(kind === 'pdf' ? file : new Blob([(await pagesOf(file, kind)) as BlobPart], { type: 'application/pdf' }));
+  return { source, close: source.close };
+}
+/** Opens one file large, straight away. `load` gives the file, wherever it is. */
+export function LookAt({ name, load, onHidden }: { name: string; load: () => Promise<File>; onHidden: () => void }) {
+  const [shown, setShown] = useState<Shown>({ busy: true });
+  const first = useRef(load);
+  useEffect(() => {
+    let gone = false; let close: (() => void) | undefined;
+    first.current().then(largeOf).then(({ close: end, ...what }) => { if (gone) end?.(); else { close = end; setShown(what); } }, () => { if (!gone) setShown({ text: 'This file can’t be shown here. You can still download it.' }); });
+    return () => { gone = true; close?.(); };
+  }, []);
+  return <Reader name={name} shown={shown} at={0} onHidden={onHidden} />;
+}
+
 /* ---- the small one ---- */
+
+/** The eye beside a finished file: a look at it before it is downloaded. */
+export function LookButton({ name, blob, className = 'ws-eye' }: { name: string; blob: Blob; className?: string }) {
+  const [open, setOpen] = useState(false);
+  if (!canLook(name, blob.size)) return null;
+  return (
+    <>
+      <button type="button" className={className} aria-label={`Look at ${name}`} title="Look" onClick={() => setOpen(true)}><Eye size={17} strokeWidth={1.8} aria-hidden="true" /></button>
+      {open && <LookAt name={name} load={async () => new File([blob], name, { type: blob.type })} onHidden={() => setOpen(false)} />}
+    </>
+  );
+}
 
 /** The preview pushes the settings below it down when it appears. During a press that would pull a button away from under
     the finger and the click would be lost, so it waits for the release, and never longer than a second. */
@@ -254,7 +294,8 @@ function afterPress() {
 
 const ROW = 40;
 /** The preview beside the files. Clicking any page opens it large. Give it a `key`, so another file starts afresh. */
-export function Preview({ file, about }: { file: File; /** Shown when there is nothing to look at, such as “PDF · 2 MB”. */ about: string }) {
+export const canPreview = (file: File) => kindOf(file) !== null;
+export function Preview({ file, about, title }: { file: File; /** Shown when there is nothing to look at, such as “PDF · 2 MB”. */ about: string; /** In the place of the word Preview. */ title?: React.ReactNode }) {
   const kind = kindOf(file);
   const [shown, setShown] = useState<Shown>({ busy: kind !== null });
   const [at, setAt] = useState<number | null>(null);
@@ -300,7 +341,7 @@ export function Preview({ file, about }: { file: File; /** Shown when there is n
     <>
       <div className="ws-panel pv">
         <div className="ws-panel-head">
-          <span>Preview</span>
+          {title || <span>Preview</span>}
           {count > 0 && <em>{source!.pictures && count === 1 ? `${source!.sizes[0].width}×${source!.sizes[0].height}` : `${count} page${count === 1 ? '' : 's'}`}</em>}
           {can && <button type="button" className="ws-ghost" onClick={() => open(last.current)}><Expand size={14} aria-hidden="true" /> Open</button>}
         </div>

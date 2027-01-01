@@ -12,7 +12,8 @@ import { DropBox } from '../workspace/DropBox';
 import { useTouch } from '../workspace/useDrop';
 import { DropAnywhere, PhotoButtons, StartBox } from '../workspace/PhotoDrop';
 import { size } from '../workspace/plan';
-import { Side } from '../workspace/Side';
+import { LookButton } from '../workspace/Preview';
+import { YourFiles } from '../workspace/YourFiles';
 import { CornerStage } from '../workspace/scan/CornerStage';
 import { findCorners, flatPage, scanPage, scansToPdf, wholePage, type Corners, type Finish, type Marks } from '../workspace/scan/page';
 import { clearSession, loadSession, onSessionReset, saveSession } from '../workspace/session';
@@ -190,7 +191,7 @@ const ScanPage = () => {
       urls.current = done.map((f) => f.url);
       setMade({ files: done, notes: missed.length ? [`Edges not clear on page ${missed.join(', ')}: the whole photo was used.`] : [] });
       const own = files.filter((f) => f.name !== 'scans.zip');
-      void saveFinished(own); void noteDone('scan', `Scanned ${count}`, own[0].name, own);
+      void saveFinished(own, 'scan'); void noteDone('scan', `Scanned ${count}`, own[0].name, own);
     } catch (e) { setError(e instanceof Error ? e.message : 'The pages could not be scanned.'); } finally { if (alive.current) setBusy(false); }
   };
 
@@ -202,7 +203,7 @@ const ScanPage = () => {
       {!sheet ? (
         <div className="ws-grid is-start">
           <StartBox art="scan" title="Add your pages" info="One photo for each page. A page on a darker table is found best." action={<PhotoButtons button="Add photos" multiple onFiles={add} />} />
-          <Side title="Your scan" empty Icon={ScanLine} />
+          <YourFiles first="scan" />
         </div>
       ) : (
         <div className="ws-grid sc">
@@ -226,13 +227,13 @@ const ScanPage = () => {
               <button type="button" className="ws-btn" onClick={go} disabled={busy || opening}>{busy ? `Working… ${progress}%` : opening ? 'Opening the photos…' : `Scan ${count}`}</button>
               {made && (
                 <div className="ph-made" role="status" aria-label="Finished"><div>
-                  {made.files.map((f) => <a key={f.url} className="ws-result" href={f.url} download={f.name}><FileIcon name={f.name} size={18} /><span>{f.name}</span><small>{size(f.blob.size)}</small><Download size={15} aria-hidden="true" /></a>)}
+                  {made.files.map((f) => <div key={f.url} className="ws-res"><a className="ws-result" href={f.url} download={f.name}><FileIcon name={f.name} size={18} /><span>{f.name}</span><small>{size(f.blob.size)}</small><Download size={15} aria-hidden="true" /></a><LookButton name={f.name} blob={f.blob} /></div>)}
                   {made.notes.map((n) => <p key={n} className="tl-note">{n}</p>)}
                 </div></div>
               )}
             </div>
           </section>
-          <section className="ws-panel pe" aria-label={`Page ${at + 1}`}><Editor key={sheet.id} sheet={sheet} finish={finish} busy={busy} set={mark} /></section>
+          <div className="sh-stack"><section className="ws-panel pe" aria-label={`Page ${at + 1}`}><Editor key={sheet.id} sheet={sheet} finish={finish} busy={busy} set={mark} /></section><YourFiles first="scan" /></div>
         </div>
       )}
       <p className="tl-safe"><ShieldCheck size={16} aria-hidden="true" /><span>Done here, on your device.</span></p>

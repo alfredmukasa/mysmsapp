@@ -5,23 +5,25 @@ import { endPlan, planView } from './billing.ts';
 import { storageView } from './files.ts';
 import { ApiError, int, json, readJson, str } from './http.ts';
 import { freeLimits, standing, tierOf } from './plan.ts';
+import { cloudsOf, dropClouds } from './from.ts';
 import { dropDrive, savingView } from './saving.ts';
 import { dropTransfersOf } from './transfers.ts';
 import { deleteUpload, type Upload } from './uploads.ts';
 
 export async function accountView(env: Env, user: User): Promise<Response> {
   const day = new Date().toISOString().slice(0, 10);
-  const [{ results }, now, plan, tier, storage, saving, { results: used }, person] = await Promise.all([
+  const [{ results }, now, plan, tier, storage, saving, { results: used }, person, clouds] = await Promise.all([
     env.DB.prepare('SELECT providerId AS id FROM account WHERE userId = ?').bind(user.id).all<{ id: string }>(), standing(env, user), planView(env, user.id),
     tierOf(env, user), storageView(env, user), savingView(env, user.id),
     env.DB.prepare(`SELECT kind, count FROM usage_daily WHERE user_id = ? AND day = ? AND kind IN ('convert', 'transcribe', 'media')`).bind(user.id, day).all<{ kind: string; count: number }>(),
     env.DB.prepare('SELECT image, createdAt FROM "user" WHERE id = ?').bind(user.id).first<{ image: string | null; createdAt: string }>(),
+    cloudsOf(env, user.id),
   ]);
   const { bytes, seconds } = freeLimits(env);
   const today = (kind: string, limit: number) => ({ used: used.find((u) => u.kind === kind)?.count ?? 0, limit });
   const links = int(env.MEDIA_USER_DAILY, 200);
   return json({
-    tier, storage, saving, image: person?.image ?? null, since: person ? Date.parse(person.createdAt) : null,
+    tier, storage, saving, clouds, image: person?.image ?? null, since: person ? Date.parse(person.createdAt) : null,
     today: { convert: today('convert', int(env.CONVERT_USER_DAILY, 100)), transcribe: today('transcribe', int(env.JOBS_USER_DAILY, 20)), links: today('media', now.paid ? links : Math.min(links, int(env.FREE_LINKS_DAILY, 5))) },
     email: user.email, name: user.name, password: results.some((r) => r.id === 'credential'), paid: now.paid, freeLeft: now.freeLeft, free: { bytes, seconds }, plan,
   });
@@ -38,6 +40,7 @@ export async function changeName(request: Request, env: Env, user: User): Promis
 export async function removeUserData(env: Env, userId: string): Promise<void> {
   try { await endPlan(env, userId); } catch { throw new APIError('BAD_GATEWAY', { code: 'PLAN_NOT_ENDED', message: 'Your plan could not be cancelled just now, so the account was kept. Try again in a moment.' }); }
   await dropDrive(env, userId);
+  await dropClouds(env, userId);
   // A container still working on a job stops at its next report, because the job is gone.
   const { results: jobs } = await env.DB.prepare('DELETE FROM jobs WHERE user_id = ? RETURNING id').bind(userId).all<{ id: string }>();
   if (jobs.length) {

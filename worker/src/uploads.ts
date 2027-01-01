@@ -5,12 +5,12 @@
  */
 import type { User } from './auth.ts';
 import { ApiError, DAY_MS, countUse, int, json, readJson, str } from './http.ts';
-import { cleanName, kindOf } from './files.ts';
+import { MADE_BY, cleanName, kindOf } from './files.ts';
 import { RANK, TIERS, allow, tierOf } from './plan.ts';
 
 export type Upload = {
   id: string; user_id: string; purpose: string; file_name: string; size: number; part_size: number;
-  r2_key: string; r2_upload_id: string; status: string; created_at: number; expires_at: number;
+  r2_key: string; r2_upload_id: string; status: string; created_at: number; expires_at: number; made_by: string | null;
 };
 
 const MB = 1024 * 1024;
@@ -39,7 +39,7 @@ export async function createUpload(request: Request, env: Env, user: User): Prom
   const purpose = str(input.purpose);
   const name = cleanName(input.name);
   const size = Number(input.size);
-  if (purpose === 'keep') return createKept(env, user, name, size);
+  if (purpose === 'keep') return createKept(env, user, name, size, MADE_BY.includes(str(input.by)) ? str(input.by) : null);
   const max = purpose === 'transcribe' ? limits(env).transcribe : purpose === 'convert' ? await convertLimit(env, user) : 0;
   if (!max) throw new ApiError(400, 'Unknown upload purpose.', 'bad_purpose');
   if (!Number.isSafeInteger(size) || size <= 0) throw new ApiError(400, 'That file is empty.', 'bad_size');
@@ -69,7 +69,7 @@ async function openMultipart(env: Env, id: string, key: string, size: number, ex
 }
 
 /** A finished file somebody wants kept in their storage. Room is taken in the same statement that checks for it. */
-async function createKept(env: Env, user: User, name: string, size: number): Promise<Response> {
+async function createKept(env: Env, user: User, name: string, size: number, by: string | null): Promise<Response> {
   const tier = TIERS[await tierOf(env, user)];
   if (!Number.isSafeInteger(size) || size <= 0) throw new ApiError(400, 'That file is empty.', 'bad_size');
   if (!kindOf(name)) throw new ApiError(415, 'This file type cannot be stored.', 'bad_type');
@@ -80,11 +80,11 @@ async function createKept(env: Env, user: User, name: string, size: number): Pro
   const now = Date.now();
   const expires = now + tier.keepHours * 60 * 60_000;
   const reserved = await env.DB.prepare(
-    `INSERT INTO uploads (id, user_id, purpose, file_name, size, part_size, r2_key, r2_upload_id, status, created_at, expires_at)
-     SELECT ?1, ?2, 'keep', ?3, ?4, ?5, ?6, '', 'open', ?7, ?8
+    `INSERT INTO uploads (id, user_id, purpose, file_name, size, part_size, r2_key, r2_upload_id, status, created_at, expires_at, made_by)
+     SELECT ?1, ?2, 'keep', ?3, ?4, ?5, ?6, '', 'open', ?7, ?8, ?10
      WHERE (SELECT COALESCE(SUM(size), 0) FROM uploads WHERE user_id = ?2 AND purpose = 'keep' AND status != 'deleted' AND expires_at > ?7) + ?4 <= ?9
        AND (SELECT COUNT(*) FROM uploads WHERE user_id = ?2 AND purpose = 'keep' AND status != 'deleted') < 2000`,
-  ).bind(id, user.id, name, size, PART_SIZE, key, now, expires, tier.storageBytes).run();
+  ).bind(id, user.id, name, size, PART_SIZE, key, now, expires, tier.storageBytes, by).run();
   if (!reserved.meta.changes) throw new ApiError(413, 'Your storage is full. Delete some files on your account page, or upgrade.', 'storage_full');
   return openMultipart(env, id, key, size, expires);
 }

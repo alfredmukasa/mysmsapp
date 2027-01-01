@@ -16,6 +16,7 @@ import { useFace } from '../workspace/passport/useFace';
 import { DropAnywhere, PhotoButtons, StartBox } from '../workspace/PhotoDrop';
 import { size } from '../workspace/plan';
 import { Side } from '../workspace/Side';
+import { YourFiles } from '../workspace/YourFiles';
 import { clearSession, loadSession, onSessionReset, saveSession } from '../workspace/session';
 import { detectKind } from '../workspace/toolActions';
 import { usePageTitle } from '../workspace/usePageTitle';
@@ -88,7 +89,7 @@ const PassportPage = () => {
     : rule?.way === 'whole' && face && photo ? poseHints(face, others, { x: 0, y: 0, width: photo.width, height: photo.height }) : [];
   const own = rule && !making && file && full ? fileHints(rule, file, full) : [];
 
-  const keep = () => { if (made && !kept.current.has(made.blob)) { kept.current.add(made.blob); const files = [{ name: made.name, blob: made.blob }]; void saveFinished(files); void noteDone('passport-photo', made.did, `${rule!.country} ${rule!.label}`.trim(), files); } };
+  const keep = () => { if (made && !kept.current.has(made.blob)) { kept.current.add(made.blob); const files = [{ name: made.name, blob: made.blob }]; void saveFinished(files, 'other'); void noteDone('passport-photo', made.did, `${rule!.country} ${rule!.label}`.trim(), files); } };
   const what = rule?.way === 'studio' ? 'the rules' : sheet ? 'the sheet' : 'photo';
   const save = made ? (
     <a className="ws-btn ph-save" href={made.url} download={made.name} onClick={keep}><Download size={17} aria-hidden="true" /> Download {what} <small>{made.name.split('.').pop()!.toUpperCase()}, {size(made.blob.size)}</small></a>
@@ -109,7 +110,7 @@ const PassportPage = () => {
           {rule?.way === 'office' ? <StartBox art="passport" title="No photo needed"><p className="ph-why">{rule.notes![0]}</p>{where}</StartBox>
             : rule?.way === 'studio' ? <StartBox art="passport" title="Go to a photographer" info="They only accept a photo from a professional. Take the rules along, so the size is right the first time.">{where}{failed && <p className="ph-stop">{failed}</p>}{save}{asks && <PhotoButtons quiet button="Check a file" onFiles={add} />}</StartBox>
               : <StartBox art="passport" title="Add your photo" info="Best taken by someone else, in front of a plain wall, with some room around the head." action={<PhotoButtons button="Add photo" onFiles={add} />}>{where}</StartBox>}
-          {rule && rule.id !== 'own' ? <Side title="Rules" empty={false}><Facts rule={rule} /></Side> : <Side title="Your photo" empty Icon={ScanFace} />}
+          {rule && rule.id !== 'own' ? <Side title="Rules" empty={false}><Facts rule={rule} /></Side> : <YourFiles />}
         </div>
       ) : (
         <div className={`ws-grid ph${rule ? '' : ' is-open'}`}>

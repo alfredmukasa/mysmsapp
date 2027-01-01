@@ -10,7 +10,7 @@ import type { Upload } from './uploads.ts';
 export type KindId = 'pdf' | 'document' | 'image' | 'media' | 'text';
 const EXT: Array<[KindId, RegExp]> = [
   ['pdf', /\.pdf$/i],
-  ['document', /\.(docx?|docm|dotx?|odt|rtf|csv|xlsx?|xlsm|ods|pptx?|pptm|pps|ppsx|odp|key|pages|numbers)$/i],
+  ['document', /\.(docx?|docm|dotx?|odt|rtf|csv|xlsx?|xlsm|ods|pptx?|pptm|pps|ppsx|odp|key|pages|numbers|zip)$/i],
   ['image', /\.(jpe?g|jfif|png|webp|gif|bmp|tiff?|hei[cf]|avif)$/i],
   ['media', /\.(mp4|m4v|mov|webm|mkv|mp3|m4a|aac|wav|flac|ogg|opus)$/i],
   ['text', /\.(txt|md)$/i],
@@ -25,9 +25,12 @@ const FOLDERS: Array<{ id: string; name: string; kinds: KindId[] }> = [
   { id: 'transcripts', name: 'Transcripts', kinds: ['text'] },
 ];
 
-type Kept = Pick<Upload, 'id' | 'file_name' | 'size' | 'created_at' | 'expires_at'>;
+/** The tools whose finished files are kept, each with a folder of its own. */
+export const MADE_BY = ['convert', 'compress', 'scan', 'video', 'transcript'];
+
+type Kept = Pick<Upload, 'id' | 'file_name' | 'size' | 'created_at' | 'expires_at' | 'made_by'>;
 async function kept(env: Env, userId: string): Promise<Kept[]> {
-  const { results } = await env.DB.prepare(`SELECT id, file_name, size, created_at, expires_at FROM uploads WHERE user_id = ? AND purpose = 'keep' AND status = 'ready' AND expires_at > ? ORDER BY created_at DESC`)
+  const { results } = await env.DB.prepare(`SELECT id, file_name, size, created_at, expires_at, made_by FROM uploads WHERE user_id = ? AND purpose = 'keep' AND status = 'ready' AND expires_at > ? ORDER BY created_at DESC`)
     .bind(userId, Date.now()).all<Kept>();
   return results;
 }
@@ -51,6 +54,12 @@ export async function listFiles(request: Request, env: Env, user: User): Promise
   if (!folder) throw new ApiError(400, 'Unknown folder.', 'bad_folder');
   const files = (await kept(env, user.id)).filter((f) => folder.kinds.includes(kindOf(f.file_name) ?? 'document'));
   return json({ files: files.map((f) => ({ id: f.id, name: f.file_name, size: f.size, deletesAt: f.expires_at })) });
+}
+
+/** Everything that is kept, newest first, and the tool each file came from. */
+export async function keptFiles(env: Env, user: User): Promise<Response> {
+  const files = await kept(env, user.id);
+  return json({ keepHours: TIERS[await tierOf(env, user)].keepHours, files: files.map((f) => ({ id: f.id, name: f.file_name, size: f.size, deletesAt: f.expires_at, by: f.made_by ?? 'other' })) });
 }
 
 /** Always a download, never a page: the name and the bytes came from a person. */

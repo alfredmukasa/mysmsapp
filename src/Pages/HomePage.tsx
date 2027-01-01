@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { saveFinished } from '../api/saving';
 import { noteDone } from '../workspace/activity';
@@ -14,12 +14,8 @@ import {
   CopyCheck,
   Download,
   Ellipsis,
-  FileSearch,
   FileUp,
-  HardDrive,
-  Link as LinkIcon,
   Play,
-  Plus,
   RefreshCw,
   Square,
   Trash2,
@@ -51,12 +47,13 @@ import {
 import { DropArt } from '../workspace/DropArt';
 import { DropBox } from '../workspace/DropBox';
 import { FormatGuide } from '../workspace/FormatGuide';
-import { Side } from '../workspace/Side';
+import { AddFrom } from '../workspace/AddFrom';
+import { YourFiles } from '../workspace/YourFiles';
 import { FileIcon, ServiceIcon, StatusMark, type MarkStatus } from '../workspace/fileVisuals';
 import { changesIn } from '../workspace/edit';
 import { MODES } from '../workspace/quality/ModeChoice';
 import { ReportCard } from '../workspace/quality/ReportCard';
-import { Preview } from '../workspace/Preview';
+import { LookButton, Preview, canPreview } from '../workspace/Preview';
 import { SheetView } from '../workspace/SheetView';
 import { useDrop, useTouch } from '../workspace/useDrop';
 import { usePageTitle } from '../workspace/usePageTitle';
@@ -167,10 +164,6 @@ const HomePage = () => {
   const [selectedId, setSelectedId] = useState(() => loadSession<string>('convert.selected') ?? '');
   const [target, setTarget] = useState<Target>(() => loadSession<Target>('convert.want') ?? 'jpg');
   const [targetMenu, setTargetMenu] = useState(false);
-  const [sourceMenu, setSourceMenu] = useState(false);
-  const [urlOpen, setUrlOpen] = useState(false);
-  const [url, setUrl] = useState('');
-  const [urlBusy, setUrlBusy] = useState(false);
   const [notice, setNotice] = useState('');
   /** Someone pressed Convert while no file was ready, so every row says what it is waiting for. */
   const [nudged, setNudged] = useState(false);
@@ -244,8 +237,6 @@ const HomePage = () => {
       if (!fresh.length) return;
       setItems((prev) => [...prev, ...fresh]);
       setSelectedId((cur) => cur || fresh[0].id);
-      setUrlOpen(false);
-      setSourceMenu(false);
       for (const item of fresh) {
         if (item.kind === 'pdf') pdfPageCount(item.file).then((pages) => patch(item.id, { pages })).catch(() => {});
         if (item.kind === 'image') imageSize(item.file).then((dims) => dims && patch(item.id, { dims }));
@@ -262,16 +253,11 @@ const HomePage = () => {
   const touch = useTouch();
   const dragging = useDrop(useCallback((files: File[]) => addFiles(files), [addFiles]));
 
-  /* on a phone the menu can open under the bar at the bottom: bring all of it into view */
-  const sourceRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (sourceMenu) sourceRef.current?.scrollIntoView({ block: 'nearest', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }, [sourceMenu]);
-
   /* close menus on outside click */
   useEffect(() => {
     const close = (e: MouseEvent) => {
       if (!(e.target as HTMLElement).closest('[data-menu]')) {
         setTargetMenu(false);
-        setSourceMenu(false);
       }
     };
     document.addEventListener('mousedown', close);
@@ -289,27 +275,6 @@ const HomePage = () => {
     }, 60000);
     return () => window.clearInterval(id);
   }, [items.length, rotating, targetMenu]);
-
-  const importUrl = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const link = url.trim();
-    if (!link) return;
-    setUrlBusy(true);
-    setNotice('');
-    try {
-      const res = await fetch(link);
-      if (!res.ok) throw new Error('bad status');
-      const blob = await res.blob();
-      const last = decodeURIComponent(new URL(link).pathname.split('/').pop() || '') || 'download';
-      const name = last.includes('.') ? last : `${last}.${(blob.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`;
-      addFiles([new File([blob], name, { type: blob.type })]);
-      setUrl('');
-    } catch {
-      setNotice('Link blocked by the site. Save the file, then drop it here.');
-    } finally {
-      setUrlBusy(false);
-    }
-  };
 
   /* ----- running ----- */
 
@@ -364,7 +329,7 @@ const HomePage = () => {
           patch(id, { status: 'error', progress: 0, error: result.failures[0], result: undefined });
         } else {
           patch(id, { status: 'done', progress: 100, result }); setSaid(`${item.file.name}: ${report?.level === 'check' ? 'finished, but check it. ' : 'finished. '}${[...(report?.facts ?? []), ...(report?.issues ?? []).map((l) => l.what)].join('. ')}`);
-          void saveFinished(result.outputs);
+          void saveFinished(result.outputs, 'convert');
           void noteDone('convert', result.did ?? doneAs(service), item.file.name, result.outputs);
         }
       } catch (e) {
@@ -490,7 +455,7 @@ const HomePage = () => {
     try {
       const result = await actions.find((a) => a.id === actionId)!.run(files, { options: paper });
       set(() => ({ key, running: false, progress: 100, result }));
-      void saveFinished(result.outputs);
+      void saveFinished(result.outputs, 'convert');
       void noteDone('convert', label, result.outputs[0]?.name ?? label, result.outputs);
     } catch (e) {
       set(() => ({ key, running: false, progress: 0, error: e instanceof Error ? e.message : 'Failed.' }));
@@ -533,36 +498,14 @@ const HomePage = () => {
 
   /* ---------- UI pieces ---------- */
 
-  const sourceMenuEl = (
-    <div className="ws-split" data-menu>
-      <button type="button" className="ws-btn" onClick={() => openPicker()}>
-        <Plus size={18} strokeWidth={2} aria-hidden="true" /> Add files
-      </button>
-      <button type="button" className="ws-btn ws-btn-caret" onClick={() => setSourceMenu((v) => !v)} aria-label="File source">
-        <ChevronDown size={17} />
-      </button>
-      <AnimatePresence>
-        {sourceMenu && (
-          <motion.div ref={sourceRef} className="ws-menu" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }}>
-            <button type="button" onClick={() => { setSourceMenu(false); openPicker(); }}>
-              <HardDrive size={15} /> My computer
-            </button>
-            <button type="button" onClick={() => { setSourceMenu(false); setUrlOpen(true); }}>
-              <LinkIcon size={15} /> By URL
-            </button>
-            <span className="ws-menu-off">Drive · Dropbox · OneDrive soon</span>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
-  );
-
-  const urlForm = urlOpen && (
-    <form className="ws-url" onSubmit={importUrl}>
-      <input type="url" placeholder="https://…/file.png" value={url} onChange={(e) => setUrl(e.target.value)} aria-label="File URL" autoFocus />
-      <button type="submit" className="ws-btn" disabled={urlBusy}>{urlBusy ? 'Fetching…' : 'Add'}</button>
-    </form>
-  );
+  const addEl = <AddFrom onPick={() => openPicker()} onFiles={(files) => addFiles(files)} />;
+  /* what was made can be looked at before it is downloaded, and the file it came from stays one press away */
+  const [before, setBefore] = useState('');
+  const finished = selected?.status === 'done' ? selected.result?.outputs[0] : undefined;
+  // Text and tables have a panel of their own, to be checked against the original above it.
+  const beside = Boolean(selected?.result?.text || selected?.result?.tables);
+  const outcome = useMemo(() => { const f = finished && !beside && new File([finished.blob], finished.name, { type: finished.blob.type }); return f && canPreview(f) ? f : undefined; }, [finished, beside]);
+  const shownFile = outcome && before !== selected?.id ? outcome : selected?.file;
 
   const hasItems = items.length > 0;
   const showcase = !hasItems && rotating ? SHOWCASE[showcaseIdx] : null;
@@ -684,8 +627,8 @@ const HomePage = () => {
       {!hasItems && (
         <>
           <div className="ws-grid is-start">
-            <DropBox art="convert" label="Add files" title={touch ? 'Choose your files' : 'Drop files here'} hint={touch ? 'Any kind, from this device' : 'or choose from your device'} action={sourceMenuEl} below={urlForm} />
-            <Side title="Preview" empty Icon={FileSearch} />
+            <DropBox art="convert" label="Add files" title={touch ? 'Choose your files' : 'Drop files here'} hint={touch ? 'Any kind, from this device' : 'or choose from your device'} action={addEl} />
+            <YourFiles first="convert" />
           </div>
           <FormatGuide onPick={(to) => { setRotating(false); if (targets.some((t) => t.id === to)) { setTarget(to as Target); openPicker(); } else openPicker(to); }} />
         </>
@@ -696,10 +639,28 @@ const HomePage = () => {
           {/* ---- files ---- */}
           <MotionConfig reducedMotion="user">
           <section className="ws-list" aria-label="Files">
-            <DropBox art="convert" small title={touch ? 'More files' : 'Drop files here'} action={sourceMenuEl} below={urlForm} />
+            <DropBox art="convert" small title={touch ? 'More files' : 'Drop files here'} action={addEl} />
             <div className="ws-list-head">
               <strong>Files <span>{items.length}</span></strong>
+              <div className="ws-actions">
+                <button type="button" className="ws-ghost" onClick={clearAll}><Trash2 size={14} /> Clear</button>
+                {allOutputs.length > 1 && (
+                  <button type="button" className="ws-ghost" onClick={() => { if (doubtful.length || left.length) setZipAsk((v) => !v); else void downloadZip(); }} disabled={zipping} aria-expanded={doubtful.length || left.length ? zipAsk : undefined}>
+                    <Archive size={14} /> {zipping ? 'Zipping…' : `ZIP (${allOutputs.length})`}
+                  </button>
+                )}
+                {doneCount > 0 && items.length > 1 && <span className="ws-count">{doneCount}/{items.length} done</span>}
+                {busy && items.length > 1 && <button type="button" className="ws-ghost" onClick={() => stop(items.map((i) => i.id))}><Square size={11} fill="currentColor" aria-hidden="true" /> Stop all</button>}
+                <button type="button" className="ws-go" onClick={press} disabled={!ready.length && !(busy ? 0 : waiting.length + failed.length)}>{go}</button>
+              </div>
             </div>
+            {zipAsk && allOutputs.length > 1 && (doubtful.length > 0 || left.length > 0) && (
+              <div className="qy-zip" role="alert">
+                {doubtful.length > 0 && <p><b>Check {doubtful.length === 1 ? 'this file' : 'these files'} first:</b> {doubtful.map((i) => i.file.name).join(', ')}</p>}
+                {left.length > 0 && <p><b>Not in the ZIP:</b> {left.map((i) => i.file.name).join(', ')}</p>}
+                <button type="button" className="ws-ghost" onClick={downloadZip}><Archive size={14} aria-hidden="true" /> Download anyway</button>
+              </div>
+            )}
 
             <ul>
               <AnimatePresence initial={false}>
@@ -806,7 +767,7 @@ const HomePage = () => {
                               {item.status === 'error' && items.length > 1 && !item.queued && <button type="button" className="ws-ghost ws-again" onClick={() => start([item.id])}><RefreshCw size={13} aria-hidden="true" /> Try again</button>}
                               {report && !item.queued && <ReportCard key={outputs[0]?.url ?? 'kept-back'} report={report} file={item.file} output={lookAt(item.result)} onOriginal={hasModes(service) ? () => { setOptions(item.id, { mode: 'original' }); start([item.id]); } : undefined} />}
                               {outputs.slice(0, 4).map((o, n) => (
-                                <a key={o.url} className="ws-result" href={o.url} download={o.name} title={`Download ${o.name}`}>
+                                <div key={o.url} className="ws-res"><a className="ws-result" href={o.url} download={o.name} title={`Download ${o.name}`}>
                                   <FileIcon name={o.name} size={16} />
                                   <span>{o.name}</span>
                                   <small>{formatSize(o.blob.size)}</small>
@@ -817,7 +778,7 @@ const HomePage = () => {
                                     </small>
                                   )}
                                   <Download size={14} aria-hidden="true" />
-                                </a>
+                                </a><LookButton name={o.name} blob={o.blob} /></div>
                               ))}
                               {outputs.length > 4 && <span className="ws-more">+{outputs.length - 4} more in ZIP</span>}
                               {item.result?.notes?.map((n) => <p key={n} className="tl-note">{n}</p>)}
@@ -845,12 +806,12 @@ const HomePage = () => {
                       <motion.div key="more" {...revealAfterRing} className="ws-file-more">
                         {now.error && <p className="ws-err">{now.error}</p>}
                         {now.result?.outputs.map((o) => (
-                          <a key={o.url} className="ws-result" href={o.url} download={o.name} title={`Download ${o.name}`}>
+                          <div key={o.url} className="ws-res"><a className="ws-result" href={o.url} download={o.name} title={`Download ${o.name}`}>
                             <FileIcon name={o.name} size={16} />
                             <span>{o.name}</span>
                             <small>{formatSize(o.blob.size)}</small>
                             <Download size={14} aria-hidden="true" />
-                          </a>
+                          </a><LookButton name={o.name} blob={o.blob} /></div>
                         ))}
                       </motion.div>
                     )}
@@ -858,25 +819,6 @@ const HomePage = () => {
                 </div>
               );
             })}
-
-            {zipAsk && allOutputs.length > 1 && (doubtful.length > 0 || left.length > 0) && (
-              <div className="qy-zip" role="alert">
-                {doubtful.length > 0 && <p><b>Check {doubtful.length === 1 ? 'this file' : 'these files'} first:</b> {doubtful.map((i) => i.file.name).join(', ')}</p>}
-                {left.length > 0 && <p><b>Not in the ZIP:</b> {left.map((i) => i.file.name).join(', ')}</p>}
-                <button type="button" className="ws-ghost" onClick={downloadZip}><Archive size={14} aria-hidden="true" /> Download anyway</button>
-              </div>
-            )}
-            <div className="ws-actions">
-              <button type="button" className="ws-ghost" onClick={clearAll}><Trash2 size={14} /> Clear</button>
-              {allOutputs.length > 1 && (
-                <button type="button" className="ws-ghost" onClick={() => { if (doubtful.length || left.length) setZipAsk((v) => !v); else void downloadZip(); }} disabled={zipping} aria-expanded={doubtful.length || left.length ? zipAsk : undefined}>
-                  <Archive size={14} /> {zipping ? 'Zipping…' : `ZIP (${allOutputs.length})`}
-                </button>
-              )}
-              {doneCount > 0 && <span className="ws-count">{doneCount}/{items.length} done</span>}
-              {busy && items.length > 1 && <button type="button" className="ws-ghost" onClick={() => stop(items.map((i) => i.id))}><Square size={11} fill="currentColor" aria-hidden="true" /> Stop all</button>}
-              <button type="button" className="ws-go" onClick={press} disabled={!ready.length && !(busy ? 0 : waiting.length + failed.length)}>{go}</button>
-            </div>
           </section>
           </MotionConfig>
 
@@ -888,7 +830,13 @@ const HomePage = () => {
                   <Suspense fallback={<div className="ws-panel pe pe-wait" role="status"><span className="route-spin" aria-hidden="true" />Opening…</div>}>
                     <PictureEditor key={selected.id} file={selected.file} options={selected.options} busy={selected.status === 'running'} set={(change) => setOptions(selected.id, change)} onTab={(tab) => setService(selected.id, tab)}>{shareEl}</PictureEditor>
                   </Suspense>
-                ) : <Preview key={selected.id} file={selected.file} about={`${selected.file.name.split('.').pop()?.toUpperCase()} · ${formatSize(selected.file.size)}`} />}
+                ) : <Preview key={shownFile === selected.file ? selected.id : selected.result!.outputs[0].url} file={shownFile!} about={`${shownFile!.name.split('.').pop()?.toUpperCase()} · ${formatSize(shownFile!.size)}`}
+                  title={outcome && (
+                    <span className="pv-which" role="group" aria-label="Preview">
+                      <button type="button" aria-pressed={shownFile === outcome} onClick={() => setBefore('')}>Result</button>
+                      <button type="button" aria-pressed={shownFile !== outcome} onClick={() => setBefore(selected.id)}>Original</button>
+                    </span>
+                  )} />}
 
                 {Controls && (
                   <div className="ws-panel">
@@ -920,6 +868,7 @@ const HomePage = () => {
                     <textarea className="ws-text" aria-label="Text from the file" readOnly value={selected.result.text} />
                   </div>
                 )}
+                {!editing && <YourFiles first="convert" />}
               </>
             )}
           </aside>

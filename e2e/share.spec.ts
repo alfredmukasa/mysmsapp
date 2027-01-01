@@ -10,7 +10,7 @@ const noise = (size: number) => Buffer.concat(Array.from({ length: Math.ceil(siz
 const add = (page: Page, files: string | Array<{ name: string; mimeType: string; buffer: Buffer }>) => page.locator('.ws-drop input').setInputFiles(files);
 /** The box files go into is large on an empty page and small once there is a file. */
 const box = (page: Page) => page.locator('.ws-drop');
-const side = (page: Page, name = 'Your files') => page.getByRole('region', { name });
+const side = (page: Page, name = 'Shared files') => page.getByRole('region', { name });
 const create = (page: Page) => page.getByRole('button', { name: 'Create link' });
 const chosen = (page: Page) => page.locator('.sh-chosen li');
 const askCode = async (page: Page, on: boolean) => { await page.getByRole('button', { name: 'Link settings' }).click(); await page.getByRole('switch', { name: 'Ask for a code' }).setChecked(on); };
@@ -27,8 +27,8 @@ test.describe('sharing files', () => {
     await signIn(page);
     await page.goto('/share');
     await expect(page.getByLabel('Link expires in')).toHaveCount(0); // nothing to set before there is a file
-    await expect(side(page)).toHaveText(/Your files\s*Empty/); await expect(box(page)).not.toHaveClass(/is-small/);
-    await expect.poll(async () => { const [left, right] = [await box(page).boundingBox(), await side(page).boundingBox()]; return right!.x > left!.x + left!.width && Math.abs(right!.y - left!.y) < 2; }).toBe(true); // side by side
+    await expect(side(page)).toHaveCount(0); await expect(box(page)).not.toHaveClass(/is-small/);
+    await expect.poll(async () => { const [left, right] = [await box(page).boundingBox(), await side(page, 'Your files').boundingBox()]; return right!.x > left!.x + left!.width && Math.abs(right!.y - left!.y) < 2; }).toBe(true); // side by side
     const words = Buffer.from('the same words again and again\n'.repeat(200_000));
     const secret = noise(300_000);
     await add(page, [{ name: 'words.txt', mimeType: 'text/plain', buffer: words }, { name: 'secret.bin', mimeType: 'application/octet-stream', buffer: secret }, asPhoto('photo.jpg', await photo(page, 3000, 2000))]);
@@ -70,7 +70,7 @@ test.describe('sharing files', () => {
     await row.click(); await expect(look).toHaveAttribute('href', link);
     await list.getByRole('button', { name: /^Delete/ }).click();
     await list.getByRole('button', { name: /^Delete/ }).click();
-    await expect(list).toHaveText(/Your files\s*Empty/);
+    await expect(list).toHaveCount(0); await expect(side(page, 'Your files')).toBeVisible();
     await expect(box(page)).not.toHaveClass(/is-small/);
     await expect(chosen(page)).toHaveCount(0);
     await other.goto(link);
@@ -184,8 +184,8 @@ test.describe('sharing files', () => {
     });
     await row.click(); await expect.poll(() => late).toBe(1); // hiding the link asks for the list again
     const bin = side(page).getByRole('button', { name: 'Delete old.zip' }); await bin.click(); await bin.click();
-    await expect(side(page)).toHaveText(/Your files\s*Empty/); await expect.poll(() => came).toBe(1); await page.waitForTimeout(300);
-    await expect(side(page)).toHaveText(/Your files\s*Empty/);
+    await expect(side(page)).toHaveCount(0); await expect.poll(() => came).toBe(1); await page.waitForTimeout(300);
+    await expect(side(page)).toHaveCount(0);
   });
 
   test('the next person on this browser does not see what the last one had open', async ({ page }) => {
@@ -193,7 +193,7 @@ test.describe('sharing files', () => {
     await add(page, [{ name: 'mine only.txt', mimeType: 'text/plain', buffer: Buffer.from('mine') }]); await create(page).click();
     await expect(page.locator('.sh-look')).toBeVisible({ timeout: 60_000 });
     await page.getByRole('link', { name: 'Account' }).first().click(); await expect(page.getByRole('button', { name: /^Sign out$/ })).toBeVisible(); await page.waitForLoadState('networkidle'); await page.getByRole('button', { name: /^Sign out$/ }).click(); await expect(page.getByRole('link', { name: 'Sign in' }).first()).toBeVisible();
-    await openTool(page, 'Share files'); await expect(side(page)).toHaveText(/Your files\s*Empty/); await expect(page.getByText('mine only')).toHaveCount(0);
+    await openTool(page, 'Share files'); await expect(side(page)).toHaveCount(0); await expect(page.getByText('mine only')).toHaveCount(0);
   });
 
   test('a file above the plan is refused before anything is sent, and Report reaches the owner', async ({ page, browser, baseURL }, info) => {
@@ -286,7 +286,7 @@ test('Compress makes files smaller without sending them anywhere', async ({ page
   page.on('request', (r) => { if (r.method() !== 'GET') sent.push(r.url()); });
   await page.goto('/compress');
   const ready = side(page, 'Smaller files'); const queue = page.getByRole('list', { name: 'In progress' });
-  await expect(ready).toHaveText(/Smaller files\s*Empty/); await expect(box(page)).not.toHaveClass(/is-small/);
+  await expect(ready).toHaveCount(0); await expect(box(page)).not.toHaveClass(/is-small/);
   const csv = (name: string) => ({ name, mimeType: 'text/csv', buffer: Buffer.from('1,2,3\n'.repeat(100_000)) });
   await add(page, [asPhoto('photo.jpg', await photo(page, 4000, 3000)), csv('table.csv'), { name: 'tight.zip', mimeType: 'application/zip', buffer: noise(5000) }]);
   await expect(box(page)).toHaveClass(/is-small/);
@@ -299,7 +299,7 @@ test('Compress makes files smaller without sending them anywhere', async ({ page
   const all = await saved(page, () => page.getByRole('button', { name: 'Download all' }).click());
   expect(Object.keys((await JSZip.loadAsync(all.bytes)).files).sort()).toEqual(['later.csv.zip', 'photo-small.jpg', 'table.csv.zip']);
   const one = await saved(page, () => page.getByRole('link', { name: 'Download table.csv.zip' }).click()); expect((await JSZip.loadAsync(one.bytes)).file('table.csv')).not.toBeNull();
-  await ready.getByRole('button', { name: 'Clear' }).click(); await expect(ready).toHaveText(/Smaller files\s*Empty/); await expect(box(page)).not.toHaveClass(/is-small/);
+  await ready.getByRole('button', { name: 'Clear' }).click(); await expect(ready).toHaveCount(0); await expect(box(page)).not.toHaveClass(/is-small/);
   expect(sent).toEqual([]);
 });
 

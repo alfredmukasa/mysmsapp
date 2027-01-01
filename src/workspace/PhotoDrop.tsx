@@ -1,5 +1,6 @@
 import React, { useRef } from 'react';
-import { Camera, FileUp, Plus } from 'lucide-react';
+import { Camera, FileUp } from 'lucide-react';
+import { AddFrom } from './AddFrom';
 import type { Art } from './DropArt';
 import { DropBox, Overlay } from './DropBox';
 import { Info } from './Info';
@@ -11,6 +12,7 @@ export function DropAnywhere({ art, onFiles }: { art: Art; onFiles: (files: File
   return dragging ? <Overlay art={art} /> : null;
 }
 
+const PHOTO = /\.(jpe?g|jfif|png|webp|gif|bmp|avif|hei[cf]|tiff?)$/i;
 type Pick = { button: string; multiple?: boolean; onFiles: (files: File[]) => void; quiet?: boolean };
 /** Opens the files of the device, and on a phone also the camera. */
 export function PhotoButtons({ button, multiple = false, onFiles, quiet = false }: Pick) {
@@ -21,7 +23,7 @@ export function PhotoButtons({ button, multiple = false, onFiles, quiet = false 
     <div className="pd-buttons">
       <input ref={pick} type="file" hidden accept="image/*,.heic,.heif,.tif,.tiff" multiple={multiple} onChange={take} aria-label={button} />
       <input ref={shoot} type="file" hidden accept="image/*" capture="environment" onChange={take} aria-label="Take a photo" />
-      <button type="button" className={quiet ? 'ws-ghost' : 'ws-btn'} onClick={() => pick.current?.click()}>{quiet ? <FileUp size={15} aria-hidden="true" /> : <Plus size={18} strokeWidth={2} aria-hidden="true" />} {button}</button>
+      {quiet ? <button type="button" className="ws-ghost" onClick={() => pick.current?.click()}><FileUp size={15} aria-hidden="true" /> {button}</button> : <AddFrom label={button} onPick={() => pick.current?.click()} onFiles={onFiles} only={PHOTO} />}
       <button type="button" className={`pd-camera ${quiet ? 'ws-ghost' : 'ws-btn ws-btn-line'}`} onClick={() => shoot.current?.click()} aria-label="Take a photo"><Camera size={quiet ? 15 : 17} aria-hidden="true" /> {!quiet && <span>Take a photo</span>}</button>
     </div>
   );

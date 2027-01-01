@@ -89,6 +89,13 @@ export default defineConfig(({ mode }) => {
         FACEBOOK_CLIENT_SECRET: secret('FACEBOOK_CLIENT_SECRET', on('FACEBOOK_SIGN_IN')),
         APPLE_CLIENT_ID: secret('APPLE_CLIENT_ID', on('APPLE_SIGN_IN')),
         APPLE_CLIENT_SECRET: secret('APPLE_CLIENT_SECRET', on('APPLE_SIGN_IN')),
+        // Adding files from Google Drive needs the Google keys above and Google's Picker API. Dropbox and OneDrive
+        // each need an app of their own, made by the owner (docs/CLOUDFLARE.md).
+        GOOGLE_PICKER: bindings.text(setting('GOOGLE_PICKER')),
+        DROPBOX_KEY: secret('DROPBOX_KEY', on('DROPBOX_FILES')),
+        DROPBOX_SECRET: secret('DROPBOX_SECRET', on('DROPBOX_FILES')),
+        MICROSOFT_ID: secret('MICROSOFT_ID', on('ONEDRIVE_FILES')),
+        MICROSOFT_SECRET: secret('MICROSOFT_SECRET', on('ONEDRIVE_FILES')),
         // Payments. Until this is on, the free try works and the plan cannot be bought.
         STRIPE_SECRET_KEY: secret('STRIPE_SECRET_KEY', on('PAYMENTS')),
         STRIPE_WEBHOOK_SECRET: secret('STRIPE_WEBHOOK_SECRET', on('PAYMENTS')),

@@ -20,7 +20,8 @@ import { clock as fmt } from '../workspace/clock';
 import { DropArt } from '../workspace/DropArt';
 import { DropBox } from '../workspace/DropBox';
 import { useTouch } from '../workspace/useDrop';
-import { Side } from '../workspace/Side';
+import { AddFrom } from '../workspace/AddFrom';
+import { YourFiles } from '../workspace/YourFiles';
 import { WorkCard, type Work } from '../workspace/WorkCard';
 import { saveSession, loadSession, clearSession, saveLocal, loadLocal, clearLocal, onSessionReset } from '../workspace/session';
 
@@ -39,6 +40,8 @@ const BRANDS: Brand[] = [
   { match: /soundcloud/i, Icon: SiSoundcloud, color: '#FF5500', label: 'SoundCloud' },
 ];
 // Icons shown on the start screen as a hint of what works.
+/** The folders of this page. */
+const OWN: React.ComponentProps<typeof YourFiles>['only'] = ['video', 'transcript'];
 const POPULAR = BRANDS.slice(0, 7);
 const brandFor = (s: string) => BRANDS.find((b) => b.match.test(s || ''));
 
@@ -298,7 +301,7 @@ const VideoDownload = () => {
       const ext = quality === 'audio' ? 'mp3' : 'mp4';
       const name = `${info.title.replace(/[^\w\s.-]/g, '').trim() || 'video'}.${ext}`;
       saveBlob(blob, name);
-      void saveFinished([{ name, blob }]);
+      void saveFinished([{ name, blob }], 'video');
       void noteDone('video', quality === 'audio' ? 'Audio saved' : 'Video saved', name, [{ blob }]);
       setSavedSize(blob.size);
       setSaving({ ...base, state: 'done', step: 'save', label: 'Saved', note: prettyBytes(blob.size), pct: 100 });
@@ -363,7 +366,7 @@ const VideoDownload = () => {
       });
       setTranscript({ title, source, segments, text: result.text });
       const written = mdFile({ title, source, segments, text: result.text });
-      void saveFinished([written]);
+      void saveFinished([written], 'transcript');
       void noteDone('video', 'Transcript', title || written.name, [written]);
       setWork({ state: 'done', step: 'transcribe', label: 'Transcript ready', note: `Finished in ${fmt((Date.now() - startedAt) / 1000)}`, pct: 100, startedAt });
     } catch (e) {
@@ -583,7 +586,7 @@ const VideoDownload = () => {
       {notice && <p className="ws-notice" role="status">{notice}</p>}
 
       {!hasSource && showPicker && (
-        <div className="ws-grid is-start"><DropBox art="video" label="Add a video" title={touch ? 'Choose a video' : 'Drop a video here'} hint="or paste a link below" action={<button type="button" className="ws-btn" onClick={() => fileInput.current?.click()}><Plus size={18} strokeWidth={2} aria-hidden="true" /> Add file</button>} below={<div className="vt-start">
+        <div className="ws-grid is-start"><DropBox art="video" label="Add a video" title={touch ? 'Choose a video' : 'Drop a video here'} hint="or paste a link below" action={<AddFrom label="Add video" plain noLink only={/\.(mp4|m4v|mov|webm|mkv|avi|mpe?g|3gp|ogv|mp3|m4a|aac|wav|flac|ogg|oga|opus)$/i} onPick={() => fileInput.current?.click()} onFiles={([f]) => { if (f) takeFile(f); }} />} below={<div className="vt-start">
           <form className="vt-urlform" onSubmit={probe}>
             <span className="vt-urlin">
               <Link2 size={16} strokeWidth={1.7} />
@@ -595,7 +598,7 @@ const VideoDownload = () => {
                 aria-label="Video link"
               />
             </span>
-            <button type="submit" className="ws-btn ws-btn-line" disabled={probing}>
+            <button type="submit" className="ws-btn is-plain" disabled={probing}>
               {probing ? 'Reading…' : 'Load'}
             </button>
           </form>
@@ -614,7 +617,7 @@ const VideoDownload = () => {
           </div>
 
           <p className="vt-hint">Only download videos you have the right to use.</p>
-        </div>} /><Side title="Transcript" empty Icon={AlignLeft} /></div>
+        </div>} /><YourFiles only={OWN} /></div>
       )}
 
       {hasSource && (
@@ -687,6 +690,7 @@ const VideoDownload = () => {
           </section>
 
           {/* ---------- right: white transcript document ---------- */}
+          <div className="vt-side">
           <section className="vt-right" aria-label="Transcript" aria-busy={transcribing}>
             <div className="vt-doc-head">
               <span><FileText size={15} /> Transcript</span>
@@ -739,6 +743,8 @@ const VideoDownload = () => {
               )}
             </div>
           </section>
+          <YourFiles only={OWN} />
+          </div>
         </div>
       )}
     </main>

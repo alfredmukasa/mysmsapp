@@ -1,0 +1,49 @@
+/* Adding files from other places. */
+/* In the colour of the menu it opens, with a line around it. */
+.ws-drop .ws-btn.is-plain { min-height: 40px; padding: 0 15px; border: 1px solid var(--line-strong); background: var(--menu); color: var(--ink); font-size: 14.5px; }
+.ws-drop .ws-btn.is-plain:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 9%, var(--menu)); color: var(--ink); }
+.ws-drop .vt-urlform .ws-btn.is-plain { min-height: 46px; padding: 0 20px; }
+.af-split .af-menu { left: auto; right: 0; width: max-content; min-width: 216px; }
+.ws-drop .af-split .af-menu button { justify-content: flex-start; gap: 11px; min-height: 42px; padding: 6px 11px; font-size: 14.5px; font-weight: 500; text-align: left; white-space: nowrap; }
+.af-menu button svg { flex: none; }
+.af-menu button:disabled { opacity: .55; cursor: default; }
+.af-menu button:disabled:hover { background: none; }
+.af-menu small { margin-left: auto; padding-left: 14px; color: var(--muted); font-size: 12px; font-weight: 400; }
+.af { width: min(470px, calc(100vw - 28px)); max-width: none; max-height: none; margin: auto; padding: 0; border: 0; border-radius: 20px; background: none; color: var(--ink); text-align: left; }
+.af::backdrop { background: rgba(0,0,0,.5); }
+.af[open] { animation: af-in .2s ease; }
+@keyframes af-in { from { opacity: 0; transform: translateY(10px); } }
+.af-card { display: flex; flex-direction: column; max-height: min(620px, calc(100dvh - 40px)); padding: 14px 14px 18px 20px; border: 1px solid var(--line); border-radius: 20px; background: var(--menu); box-shadow: 0 24px 70px rgba(var(--shade),calc(.6*var(--deep))); }
+.af-card > header { display: flex; align-items: center; gap: 11px; min-height: 44px; margin-bottom: 8px; }
+.af-card > header > span { display: grid; }
+.af-card h2 { flex: 1; margin: 0; color: var(--ink); font-size: 18px; font-weight: 650; letter-spacing: -.015em; }
+.af-link { display: flex; gap: 9px; margin: 4px 6px 2px 0; }
+.af-link input { flex: 1; min-width: 0; height: 48px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--well); color: var(--ink); font-size: 16px; }
+.af-link input:focus-visible { border-color: var(--go); outline: 1px solid var(--go); }
+.af .ws-btn { min-height: 48px; background: var(--go); color: var(--on-accent); }
+.af .ws-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--go) 88%, #000); }
+.af-busy { padding: 10px 6px 14px 0; }
+.af-busy b { display: block; margin-bottom: 12px; overflow: hidden; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
+.af-wait { display: grid; justify-items: center; gap: 18px; padding: 20px 6px 14px 0; text-align: center; }
+.af-wait p { margin: 0; color: var(--muted); }
+.af-up { align-self: flex-start; margin-bottom: 4px; font-size: 15px; }
+.af-list { flex: 1; min-height: 180px; margin: 0 0 14px -10px; padding: 0 2px 0 0; overflow-y: auto; list-style: none; scrollbar-width: thin; scrollbar-color: rgba(var(--tint),.2) transparent; }
+.af-list :is(button, label) { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 50px; margin: 0; padding: 0 10px; border: 0; border-radius: 11px; background: none; color: var(--ink); text-align: left; cursor: pointer; }
+.af-list :is(button, label):hover { background: var(--hover); }
+.af-list .is-off { opacity: .4; cursor: default; }
+.af-list b { flex: 1; min-width: 0; overflow: hidden; font-size: 15px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.af-list small { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.af-list input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--go); }
+.af-list .af-more { justify-content: center; color: var(--muted); font-size: 14px; }
+.af-folder { flex: none; color: var(--go); fill: color-mix(in srgb, var(--go) 24%, transparent); }
+.af-none { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 180px; margin: 0; color: var(--muted); }
+.af-go { margin-right: 6px; }
+.af .sh-err { margin-bottom: 4px; }
+.af :is(button, input, label):focus-visible { outline: 2px solid var(--go); outline-offset: 2px; }
+@media (max-width: 640px) { .af-split .af-menu { right: auto; left: 50%; transform: translateX(-50%); } .is-small .af-split .af-menu { right: 0; left: auto; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .af[open] { animation: none; } }
+
+/* The whole box is the button. What can be pressed by itself lies above that. */
+.db-tap { position: absolute; inset: 0; z-index: 0; margin: 0; border-radius: inherit; cursor: pointer; }
+.is-tap > .db-row { position: relative; pointer-events: none; }
+.is-tap .db-do { pointer-events: auto; }

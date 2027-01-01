@@ -6,7 +6,8 @@ import { listDevices, signOutDevices } from './devices.ts';
 import { checkRemoteUrl } from './egress.ts';
 import { secure } from './headers.ts';
 import { cancelJob, claim, createJob, dispatchNext, jobEvents, jobResult, jobView, latestJob, loadJob, ownedJob, requeue, finish } from './jobs.ts';
-import { deleteFiles, downloadFile, listFiles } from './files.ts';
+import { deleteFiles, downloadFile, keptFiles, listFiles } from './files.ts';
+import { cloudFile, disconnectCloud, fromLink, listCloud, listPicked, openPlace, pickedFile, placeDone, places } from './from.ts';
 import { disconnectDrive, driveUpload, finishDrive, savingView, setSaving, startDrive } from './saving.ts';
 import { cancelUpload, completeUpload, convertLimit, createUpload, deleteUpload, getUpload, limits, ownedUpload, putPart, type Upload } from './uploads.ts';
 import { PLAN, TIERS, freeLimits, giveBack, spend, sharingOffered, standing, tierOf, tiersOffered } from './plan.ts';
@@ -67,6 +68,8 @@ async function config(request: Request, env: Env): Promise<Response> {
     plan: { cents: PLAN.cents, onSale: paymentsReady(env), inApp: appPayments(env), freeBytes: free.bytes, freeSeconds: free.seconds, tiers: Object.fromEntries(tiersOffered(env).map((t) => [t, { ...TIERS[t], convertBytes: convertBytes[t] }])) },
     uploads: { sessions: true, directMaxBytes: DIRECT_MAX, maxTranscribeBytes: max.transcribe, maxConvertBytes: user ? await convertLimit(env, user) : max.convert },
     ...(sharingOffered(env) && serviceOn(env, 'SHARING') ? { sharing: true } : {}),
+    // Where files can be added from, besides the device and a link.
+    places: places(env),
     // Shown on the About/Contact page. Falls back to the sending address once email is set up.
     supportEmail: str(env.SUPPORT_EMAIL) || str(env.MAIL_FROM),
   });
@@ -172,6 +175,7 @@ const routes: Array<[string, RegExp, Handler]> = [
   ['POST', /^\/api\/account\/name$/, ({ request, env, user }) => changeName(request, env, user)],
   ['GET', /^\/api\/account\/devices$/, ({ request, env, user }) => listDevices(request, env, user)],
   ['POST', /^\/api\/account\/devices\/sign-out$/, ({ request, env, user }) => signOutDevices(request, env, user)],
+  ['GET', /^\/api\/account\/kept$/, ({ env, user }) => keptFiles(env, user)],
   ['GET', /^\/api\/account\/files$/, ({ request, env, user }) => listFiles(request, env, user)],
   ['GET', new RegExp(`^/api/account/files/${ID}$`), ({ env, user, p }) => downloadFile(env, user, p[0])],
   ['POST', /^\/api\/account\/files\/delete$/, ({ env, user }) => deleteFiles(env, user)],
@@ -179,6 +183,13 @@ const routes: Array<[string, RegExp, Handler]> = [
   ['POST', /^\/api\/connections\/google-drive\/start$/, ({ request, env, user }) => startDrive(request, env, user)],
   ['POST', /^\/api\/connections\/google-drive\/disconnect$/, ({ env, user }) => disconnectDrive(env, user)],
   ['POST', /^\/api\/connections\/google-drive\/upload$/, ({ request, env, user }) => driveUpload(request, env, user)],
+  ['POST', /^\/api\/from\/link$/, ({ request, env, user }) => fromLink(request, env, user)],
+  ['GET', /^\/api\/from\/(google|dropbox|onedrive)\/open$/, ({ request, env, user, p }) => openPlace(request, env, user, p[0])],
+  ['GET', /^\/api\/from\/(dropbox|onedrive)\/files$/, ({ request, env, user, p }) => listCloud(request, env, user, p[0])],
+  ['GET', /^\/api\/from\/(dropbox|onedrive)\/file$/, ({ request, env, user, p }) => cloudFile(request, env, user, p[0])],
+  ['POST', /^\/api\/from\/(dropbox|onedrive)\/disconnect$/, ({ env, user, p }) => disconnectCloud(env, user, p[0])],
+  ['GET', new RegExp(`^/api/from/google/picked/${ID}$`), ({ env, user, p }) => listPicked(env, user, p[0])],
+  ['GET', new RegExp(`^/api/from/google/picked/${ID}/(\\d{1,2})$`), ({ env, user, p }) => pickedFile(env, user, p[0], Number(p[1]))],
   ['POST', /^\/api\/billing\/checkout$/, async ({ request, env, user }) => checkout(env, user, new URL(request.url).origin, (await readJson(request)).plan)],
   ['POST', /^\/api\/billing\/app$/, async ({ request, env, user }) => payInApp(env, user, (await readJson(request)).plan)],
   ['POST', /^\/api\/billing\/upgrade$/, async ({ request, env, user }) => { const { at, plan } = await readJson(request); return upgradeInApp(env, user, at, plan); }],
@@ -212,7 +223,10 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (at === 'GET /api/config') return config(request, env);
   if (pathname.startsWith('/api/auth/')) return authRoutes(request, env, pathname.slice('/api/auth'.length));
   // Opened by Google's redirect, so it comes from another site; it checks who is signed in by itself.
-  if (at === 'GET /api/connections/google-drive/callback') return finishDrive(request, env);
+  // Google knows one address for both: connecting Drive to save files, and choosing files from it.
+  if (at === 'GET /api/connections/google-drive/callback') return str(new URL(request.url).searchParams.get('state')).split('.')[1] === 'google' ? placeDone(request, env, 'google') : finishDrive(request, env);
+  const place = /^\/api\/from\/(dropbox|onedrive)\/callback$/.exec(pathname);
+  if (place && request.method === 'GET') return placeDone(request, env, place[1]);
   if (at === 'POST /api/billing/webhook') return webhook(request, env);
 
   // Public shared messages. Creating one is same-origin only; the links are public.

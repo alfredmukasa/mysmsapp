@@ -16,6 +16,8 @@ export type AppConfig = {
   supportEmail?: string;
   /** Sending files with a link. Absent where it is switched off. */
   sharing?: boolean;
+  /** Where files can be added from, besides the device and a link. Only what this copy is set up for. */
+  places?: string[];
 };
 
 /** A value that components can follow. */
@@ -33,6 +35,7 @@ const need = store<{ code: string; message: string } | null>(null);
 const NEEDS_ACCOUNT = new Set(['signin', 'plan_needed', 'plan_size']);
 export const useNeed = () => useSyncExternalStore(need.subscribe, need.get);
 export const clearNeed = () => need.set(null);
+export const askToSignIn = () => need.set({ code: 'signin', message: 'Sign in to add files from other places.' });
 /** The prompt already says it, so a page need not repeat it. */
 export const needsAccount = (e: unknown) => e instanceof ApiProblem && NEEDS_ACCOUNT.has(e.code);
 
@@ -165,15 +168,15 @@ const remember = {
  * Upload in parts and return the upload id. If an earlier attempt with the same file was
  * interrupted, only the missing parts are sent. Aborting removes what was uploaded.
  */
-export async function uploadFile(file: File, purpose: 'transcribe' | 'convert' | 'keep', opts: { signal?: AbortSignal; keepOnAbort?: () => boolean; onProgress?: (pct: number) => void } = {}): Promise<string> {
-  const { signal, onProgress } = opts;
+export async function uploadFile(file: File, purpose: 'transcribe' | 'convert' | 'keep', opts: { signal?: AbortSignal; keepOnAbort?: () => boolean; onProgress?: (pct: number) => void; /** The tool that made a kept file. */ by?: string } = {}): Promise<string> {
+  const { signal, onProgress, by } = opts;
   const key = resumeKey(file, purpose);
   let session: Session | null = null;
   const earlier = remember.get(key);
   if (earlier) {
     try { session = await api<Session>(`/uploads/${earlier}`, { signal }); } catch (e) { if (!(e instanceof ApiProblem)) throw e; remember.drop(key); }
   }
-  session ??= await api<Session>('/uploads', { method: 'POST', json: { purpose, name: file.name, size: file.size }, signal }, 'The upload could not start.');
+  session ??= await api<Session>('/uploads', { method: 'POST', json: { purpose, name: file.name, size: file.size, by }, signal }, 'The upload could not start.');
   const { id, partSize, parts } = session;
   remember.set(key, id);
 

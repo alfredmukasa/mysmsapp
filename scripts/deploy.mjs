@@ -57,6 +57,8 @@ const needed = [
   ...(on('GOOGLE_SIGN_IN') ? ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'] : []),
   ...(on('APPLE_SIGN_IN') ? ['APPLE_CLIENT_ID', 'APPLE_CLIENT_SECRET'] : []),
   ...(on('FACEBOOK_SIGN_IN') ? ['FACEBOOK_CLIENT_ID', 'FACEBOOK_CLIENT_SECRET'] : []),
+  ...(on('DROPBOX_FILES') ? ['DROPBOX_KEY', 'DROPBOX_SECRET'] : []),
+  ...(on('ONEDRIVE_FILES') ? ['MICROSOFT_ID', 'MICROSOFT_SECRET'] : []),
   ...(on('PAYMENTS') ? ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET'] : []),
 ];
 if (needed.length && !plan) {

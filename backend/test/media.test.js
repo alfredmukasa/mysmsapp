@@ -29,6 +29,20 @@ test('internal destinations are refused on every media route, including after a 
   assert.deepEqual(redirected.map((r) => r.status), [400, 400]);
 });
 
+test('a site that says no is explained in plain words', async () => {
+  const { refusal } = require('../media');
+  const says = [
+    ['ERROR: [generic] Got HTTP Error 403 caused by Cloudflare anti-bot challenge; try again with  --extractor-args "generic:impersonate"', /does not let us/],
+    ['ERROR: [youtube] abc: Sign in to confirm you\u2019re not a bot. Use --cookies-from-browser', /does not let us/],
+    ['ERROR: [vimeo] 1: The web client only works when logged-in. Use --cookies, --username and --password', /sign in on its own site/],
+    ['ERROR: [youtube] abc: Private video. Sign in if you have been granted access', /sign in on its own site/],
+    ['ERROR: Unsupported URL: https://example.com/', /no video/], ['ERROR: something new', /could not be opened/],
+  ];
+  for (const [said, plain] of says) { assert.match(refusal(said), plain, said); assert.doesNotMatch(refusal(said), /--|HTTP|ERROR/); }
+  const gone = await post('/api/media/info', { url: `${origin.base}/not-there.mp4` });
+  assert.deepEqual([gone.status, (await gone.json()).message], [400, 'There is no video we can open at that link.']);
+});
+
 test('stream supports whole-file and range requests', async () => {
   const size = fs.statSync(h.fixture('speech.mp4')).size;
   const url = `${app.base}/api/media/stream?q=best&url=${encodeURIComponent(`${origin.base}/speech.mp4`)}`;

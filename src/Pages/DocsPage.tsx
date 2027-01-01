@@ -29,6 +29,24 @@ const DocsPage = () => {
           suits it. The main button starts every file that is ready, a few at a time. Finished files, and
           files you have not set up yet, stay as they are. The round button on a file starts only that one.
         </p>
+        <p>
+          Press the eye next to a finished file to look at it before you download it. On the right, Result shows what was made
+          and Original shows your own file.
+        </p>
+
+        <h2>Adding files</h2>
+        <p>
+          Drop files on a page, or press Add files. The arrow next to it has the other places you can add from, such as a link
+          to a file. You need to be signed in for those. {config?.places?.length ? 'A cloud drive is connected once and is then always in the list. Your account page can disconnect it. ' : ''}A
+          link has to lead to the file itself, and everyone must be able to open it.
+        </p>
+
+        <h2>Your files</h2>
+        <p>
+          Each tool has a folder on the right. Switch on Keep new files there, and a copy of every finished file is kept in your
+          account, where you can open, download or delete it. Each one shows how much time it has left. After that it is deleted, so
+          it is not a backup. Until you switch this on, finished files stay on your device.
+        </p>
 
         <h2>Three ways to make a Word file</h2>
         <p>
@@ -61,7 +79,7 @@ const DocsPage = () => {
             <h2>Sharing files</h2>
             <p>
               Drop files or a whole folder on <Link to="/share">Share files</Link>, choose how long the link lasts, up to a month, and press
-              Create link. The files are made smaller on your device, put into one ZIP and sent. The link then shows under Your files. Link settings has the code:
+              Create link. The files are made smaller on your device, put into one ZIP and sent. The link then shows under Shared files. Link settings has the code:
               with it on, only someone who has the code can open the link. They need no account. When the link ends, the file is deleted.
             </p>
             <p>

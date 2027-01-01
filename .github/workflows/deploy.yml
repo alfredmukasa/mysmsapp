@@ -51,6 +51,10 @@ jobs:
           GOOGLE_SIGN_IN: ${{ vars.GOOGLE_SIGN_IN }}
           APPLE_SIGN_IN: ${{ vars.APPLE_SIGN_IN }}
           FACEBOOK_SIGN_IN: ${{ vars.FACEBOOK_SIGN_IN }}
+          # Adding files from elsewhere. Each stays off until it is exactly "on".
+          GOOGLE_PICKER: ${{ vars.GOOGLE_PICKER }}
+          DROPBOX_FILES: ${{ vars.DROPBOX_FILES }}
+          ONEDRIVE_FILES: ${{ vars.ONEDRIVE_FILES }}
           PAYMENTS: ${{ vars.PAYMENTS }}
           # Files sent with a link, and the Premium plan. Stays off until this is exactly "on".
           FILE_SHARING: ${{ vars.FILE_SHARING }}

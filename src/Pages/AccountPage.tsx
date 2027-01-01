@@ -1,9 +1,10 @@
 import { AudioLines, CirclePlay, Cloud, Download, FileText, Folder, Images, LogOut, MessageSquareText, Pencil, Share2, SlidersHorizontal, Smartphone, Trash2 } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
-import { FaGoogleDrive } from 'react-icons/fa';
+import { FaDropbox, FaGoogleDrive } from 'react-icons/fa';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { API_BASE_URL } from '../apiConfig';
 import { api, leavingNow, priceOf, refreshConfig, useConfig } from '../api/client';
+import { onWindow, openWindow } from '../api/from';
 import { say } from '../workspace/account';
 import { ActivityPanel } from '../workspace/ActivityPanel';
 import { clearActivity, useActivity } from '../workspace/activity';
@@ -22,6 +23,7 @@ type Account = {
   storage?: { used: number; limit: number; keepHours: number; kinds: Array<{ id: KindId; bytes: number; files: number }>; folders: Array<{ id: string; name: string; bytes: number; files: number; nextDelete: number | null }> };
   today?: { convert: Used; transcribe: Used; links: Used };
   saving?: { to: SaveTo; drive: { email: string | null } };
+  clouds?: Array<{ id: 'dropbox' | 'onedrive'; name: string; connected: boolean }>;
 };
 
 const day = (ms: number) => new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
@@ -116,6 +118,9 @@ export default function AccountPage() {
 
   const load = useCallback(() => api<Account>('/account').then(setAccount).catch((e) => setError(say(e))), []);
   useEffect(() => { if (signedIn) void load(); }, [signedIn, load]);
+  /** Places to add files from. The other site asks for permission in a small window of its own. */
+  const [asking, setAsking] = useState('');
+  useEffect(() => (asking ? onWindow(asking, () => { setAsking(''); void load(); }, () => { void load(); }) : undefined), [asking, load]);
   // The page is long, so an answer to a button far down must still be seen.
   useEffect(() => { if (error || info) notices.current?.scrollIntoView({ block: 'nearest' }); }, [error, info]);
 
@@ -199,6 +204,10 @@ export default function AccountPage() {
   const tiers = config.plan?.tiers;
   const tier: Tier = account?.tier ?? (account?.paid ? 'monthly' : 'free');
   const owing = plan?.status === 'past_due' || plan?.status === 'unpaid';
+  const cloud = (id: 'dropbox' | 'onedrive', connected: boolean) => {
+    if (!connected) { const mark = crypto.randomUUID(); openWindow(id, mark); setAsking(mark); return; }
+    void run('cloud', async () => { await post(`/from/${id}/disconnect`); await load(); });
+  };
   const { storage, today, saving } = account ?? {};
   const gift = account?.paid && (!plan?.active || plan.status === 'comp'); // an administrator, or a plan somebody gave them
   const docLimit = tiers?.[tier]?.convertBytes ?? (tier === 'free' ? account?.free.bytes ?? 0 : config.uploads.maxConvertBytes);
@@ -320,6 +329,19 @@ export default function AccountPage() {
                   );
                 })}
               </fieldset>
+            </Section>
+          )}
+
+          {Boolean(account?.clouds?.length) && (
+            <Section id="clouds" title="Where to add files from">
+              <div className="ac-places">
+                {account!.clouds!.map(({ id, name, connected }) => (
+                  <div key={id} className="ac-place is-cloud">
+                    <i aria-hidden="true">{id === 'dropbox' ? <FaDropbox size={20} /> : <Cloud size={21} strokeWidth={1.6} />}</i><b>{name}</b>
+                    <button type="button" className="ws-ghost" disabled={Boolean(busy)} onClick={() => cloud(id, connected)} aria-label={`${connected ? 'Disconnect' : 'Connect'} ${name}`}>{connected ? 'Disconnect' : 'Connect'}</button>
+                  </div>
+                ))}
+              </div>
             </Section>
           )}
 

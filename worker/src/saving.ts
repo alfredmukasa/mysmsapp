@@ -16,7 +16,7 @@ const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const RETURN_PATH = '/api/connections/google-drive/callback';
 const STATE_MS = 10 * 60_000;
-const driveReady = (env: Env) => Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
+export const driveReady = (env: Env) => Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
 
 export async function savingView(env: Env, userId: string) {
   const row = await rowOf(env, userId);
@@ -52,13 +52,23 @@ export async function unseal(env: Env, owner: string, sealed: string): Promise<s
   return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData: bytes.encode(owner) }, await keyFor(env, 'token'), data));
 }
 
+/** A short note that goes to another site and back, signed so that nobody can change or make one. Good for ten minutes. */
+export async function signNote(env: Env, text: string): Promise<string> {
+  const note = `${text}.${Date.now() + STATE_MS}`;
+  return `${note}.${b64(await crypto.subtle.sign('HMAC', await keyFor(env, 'state'), bytes.encode(note)))}`;
+}
+export async function readNote(env: Env, signed: string): Promise<string | null> {
+  const [, text, until, mac] = /^(.+)\.(\d+)\.([\w-]+)$/.exec(signed) ?? [];
+  if (!mac || Number(until) < Date.now() || !await crypto.subtle.verify('HMAC', await keyFor(env, 'state'), unb64(mac), bytes.encode(`${text}.${until}`))) return null;
+  return text;
+}
+
 /* ---- connecting ---- */
 
 /** The person is sent to Google with a signed note of who asked, so nobody can attach their Drive to someone else's account. */
 export async function startDrive(request: Request, env: Env, user: User): Promise<Response> {
   if (!driveReady(env)) throw new ApiError(503, 'Google Drive isn’t set up yet.', 'drive_unavailable');
-  const note = `${user.id}.${Date.now() + STATE_MS}`;
-  const state = `${note}.${b64(await crypto.subtle.sign('HMAC', await keyFor(env, 'state'), bytes.encode(note)))}`;
+  const state = await signNote(env, user.id);
   const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
   // Asking for consent every time is the only way Google reliably gives a lasting token.
   url.search = new URLSearchParams({ client_id: env.GOOGLE_CLIENT_ID, redirect_uri: homeOrigin(request, env) + RETURN_PATH, response_type: 'code', scope: `openid email ${SCOPE}`, access_type: 'offline', prompt: 'consent', state }).toString();
@@ -71,9 +81,7 @@ export async function finishDrive(request: Request, env: Env): Promise<Response>
   const back = (result: string) => new Response(null, { status: 303, headers: { Location: `${origin}/account?drive=${result}`, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
   const q = new URL(request.url).searchParams;
   const user = await currentUser(request, env);
-  const [id, until, mac] = str(q.get('state')).split('.');
-  if (!user || !driveReady(env) || !mac || id !== user.id || Number(until) < Date.now()) return back('failed');
-  try { if (!await crypto.subtle.verify('HMAC', await keyFor(env, 'state'), unb64(mac), bytes.encode(`${id}.${until}`))) return back('failed'); } catch { return back('failed'); }
+  if (!user || !driveReady(env) || await readNote(env, str(q.get('state'))).catch(() => null) !== user.id) return back('failed');
   if (!q.get('code')) return back('cancelled');
   try {
     const reply = await fetch(TOKEN_URL, { method: 'POST', body: new URLSearchParams({ code: q.get('code')!, client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, redirect_uri: origin + RETURN_PATH, grant_type: 'authorization_code' }), signal: AbortSignal.timeout(15_000) });

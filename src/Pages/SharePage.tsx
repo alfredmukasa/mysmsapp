@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import { api, useConfig } from '../api/client';
 import { Bar, CopyLine, FileRow, ZipIcon, secondsLeft, timeLeft, useDropped } from '../share/parts';
 import { Side } from '../workspace/Side';
+import { YourFiles } from '../workspace/YourFiles';
 import { bringBack, cancel, keepPicked, pick, send, setRules, show, unpick, useOpened, usePicked, useSending, type Rules, type Sending, type Shared } from '../share/send';
 import { say, withNext } from '../workspace/account';
 import { TapBox } from '../workspace/DropBox';
@@ -53,9 +54,14 @@ export default function SharePage() {
         )}
         {left.length > 0 && <Chosen files={left} rules={rules} now={now} signedIn={signedIn} onList={() => { list.current?.scrollIntoView({ block: 'nearest' }); list.current?.focus(); }} />}
       </div>
-      <Side ref={list} title="Your files" empty={ready?.length === 0}>
-        {ready && <ul>{ready.map((f) => <Mine key={f.id} file={f} open={f.id === open?.id} isNew={f.id === open?.id && opened?.isNew} onGone={() => gone(f)} />)}</ul>}
-      </Side>
+      {!ready?.length ? <YourFiles without="share" /> : (
+        <div className="sh-stack">
+          <Side ref={list} title="Shared files" empty={false}>
+            <ul>{ready.map((f) => <Mine key={f.id} file={f} open={f.id === open?.id} isNew={f.id === open?.id && opened?.isNew} onGone={() => gone(f)} />)}</ul>
+          </Side>
+          <YourFiles without="share" />
+        </div>
+      )}
     </main>
   );
 }
@@ -82,7 +88,7 @@ function Chosen({ files, rules, now, signedIn, onList }: { files: File[]; rules:
               <p className="sh-note">Your files stay on this device until you create the link.</p>
             </>
           ) : now.step === 'failed' && now.code === 'plan_size' ? <Link className="sh-main" to="/pricing">See plans</Link>
-            : now.step === 'failed' && now.code === 'share_full' ? <button type="button" className="sh-main" onClick={onList}>Your files</button>
+            : now.step === 'failed' && now.code === 'share_full' ? <button type="button" className="sh-main" onClick={onList}>Shared files</button>
               : !(now.step === 'failed' && now.code === 'too_large') && <button type="button" className="sh-main" onClick={() => { void send(); }}>{go}</button>}
         </>
       )}

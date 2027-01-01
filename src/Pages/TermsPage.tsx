@@ -46,7 +46,9 @@ const TermsPage = () => {
             on the server are kept only as long as the job needs them and are then removed. If you choose to
             save finished files to Cloud storage, we keep them for the time your plan states (24 hours, 7 days
             or 30 days) and then delete them, so it is not a backup. If you connect Google Drive, we can only
-            see the files this app puts there, and you can disconnect it at any time. We do not sell
+            see the files this app puts there, and you can disconnect it at any time. When you add files from a
+            link or a cloud drive, we fetch only the files you choose and pass them on to your browser. If you
+            connect Dropbox or OneDrive, we can list and read your files there, never change them, until you disconnect it. We do not sell
             your data or use your files to train models.
           </p>
           {config?.sharing && (
