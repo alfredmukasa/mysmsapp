@@ -144,6 +144,26 @@ test.describe('accounts', () => {
   });
 });
 
+test.describe('signing out while the page is still loading', () => {
+  test.use({ allow: [[/401 \(Unauthorized\).*\/api\/account\/devices/], { scope: 'test' }] });
+
+  test('ends quietly, and nobody is asked to sign in', async ({ page }) => {
+    await signIn(page, { plan: false });
+    let answer = () => {};
+    const held = new Promise<void>((go) => { answer = go; });
+    await page.route('**/api/account/devices', async (route) => { await held; await route.continue(); });
+    await page.goto('/account');
+    await button(page, 'Sign out').click();
+    await expect(session(page)).toHaveText('Sign in');
+    const refused = page.waitForResponse('**/api/account/devices');
+    answer();
+    expect((await refused).status()).toBe(401);
+    await page.waitForTimeout(500);
+    await expect(page.locator('.acc-prompt')).toHaveCount(0);
+    await expect(page.getByText('Sign in to use this tool.')).toHaveCount(0);
+  });
+});
+
 test.describe('the monthly plan', () => {
   test.use({ allow: [[/^other host: http:\/\/localhost:\d+\/(pay|manage|change)\//], { scope: 'test' }] });
 

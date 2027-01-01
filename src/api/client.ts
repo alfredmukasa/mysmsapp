@@ -53,7 +53,10 @@ export async function problem(res: Response, fallback: string, quiet = false): P
 /** `quiet`: the page says by itself that the plan is too small, so the prompt stays away. */
 export async function api<T>(path: string, init: RequestInit & { json?: unknown; quiet?: boolean } = {}, fallback = 'Something went wrong. Try again.'): Promise<T> {
   const { json, quiet, ...rest } = init;
+  const before = departures;
   const res = await fetch(`${API_BASE_URL}${path}`, json === undefined ? rest : { ...rest, body: JSON.stringify(json), headers: { 'Content-Type': 'application/json' } });
+  // Asked while signed in, refused because they have signed out since: nobody has to be told to sign in.
+  if (res.status === 401 && (leaving || before !== departures)) throw new ApiProblem(fallback, 401, 'signin');
   if (!res.ok) throw await problem(res, fallback, quiet);
   return (await res.json()) as T;
 }
@@ -87,10 +90,12 @@ export const getConfig = (): Promise<AppConfig | null> => {
 /** True once this device was signed out from somewhere else, until somebody signs in here again. */
 const ousted = store(false);
 let leaving = false;
+/** How often somebody has signed out on purpose since the page was opened. */
+let departures = 0;
 export const useOusted = () => useSyncExternalStore(ousted.subscribe, ousted.get);
 export const clearOusted = () => ousted.set(false);
 /** Call before signing out here on purpose, so nobody is told that it happened to them. */
-export const leavingNow = () => { leaving = true; };
+export const leavingNow = () => { leaving = true; departures += 1; };
 known.subscribe(() => {
   const now = known.get();
   if (!now) return; // still asking, or no answer: that says nothing about being signed in
