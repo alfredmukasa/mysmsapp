@@ -305,9 +305,12 @@ test('a QR code can be scanned', async ({ page }) => {
     const got = await page.evaluate(async () => {
       const img = document.querySelector<HTMLImageElement>('.tl-code img')!; await img.decode();
       const c = Object.assign(document.createElement('canvas'), { width: img.naturalWidth, height: img.naturalHeight }); const g = c.getContext('2d')!; g.drawImage(img, 0, 0);
-      return { width: c.width, data: Array.from(g.getImageData(0, 0, c.width, c.height).data) };
+      // As text: millions of separate numbers took a busy machine longer than the whole wait.
+      const dots = g.getImageData(0, 0, c.width, c.height).data; let data = '';
+      for (let n = 0; n < dots.length; n += 0x8000) data += String.fromCharCode(...dots.subarray(n, n + 0x8000));
+      return { width: c.width, data: btoa(data) };
     });
-    return { width: got.width, words: jsQR(new Uint8ClampedArray(got.data), got.width, got.width)?.data };
+    return { width: got.width, words: jsQR(new Uint8ClampedArray(Buffer.from(got.data, 'base64')), got.width, got.width)?.data };
   };
   await page.getByLabel('Web address').fill('example.com/menu');
   await choose(page, 'Small');
