@@ -67,6 +67,7 @@ export async function createShare(form: FormData): Promise<{ id: string; url: st
 
 let pending: Promise<AppConfig | null> | null = null;
 const known = store<AppConfig | null | undefined>(undefined);
+let wasIn = false;
 /** What this deployment offers. Null when there is no API to ask. */
 export const getConfig = (): Promise<AppConfig | null> => {
   if (!pending) {
@@ -76,6 +77,32 @@ export const getConfig = (): Promise<AppConfig | null> => {
   }
   return pending;
 };
+/** True once this device was signed out from somewhere else, until somebody signs in here again. */
+const ousted = store(false);
+let leaving = false;
+export const useOusted = () => useSyncExternalStore(ousted.subscribe, ousted.get);
+export const clearOusted = () => ousted.set(false);
+/** Call before signing out here on purpose, so nobody is told that it happened to them. */
+export const leavingNow = () => { leaving = true; };
+known.subscribe(() => {
+  const now = known.get();
+  if (!now) return; // still asking, or no answer: that says nothing about being signed in
+  if (now.user) { wasIn = true; leaving = false; if (ousted.get()) ousted.set(false); } else if (wasIn) { wasIn = false; if (!leaving) ousted.set(true); leaving = false; }
+});
+
+/** Somebody may have signed this device out while the page was in the background, so look when they come back to it. */
+export function watchSignIn(): () => void {
+  let last = Date.now();
+  const look = () => {
+    if (document.visibilityState !== 'visible' || !known.get()?.user || Date.now() - last < 5000) return;
+    last = Date.now();
+    void refreshConfig();
+  };
+  document.addEventListener('visibilitychange', look);
+  window.addEventListener('focus', look);
+  return () => { document.removeEventListener('visibilitychange', look); window.removeEventListener('focus', look); };
+}
+
 /** Ask again after signing in or out, paying, or using the free try. */
 export const refreshConfig = () => { pending = null; return getConfig(); };
 

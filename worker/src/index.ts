@@ -2,6 +2,7 @@ import { accountView, changeName } from './account.ts';
 import { accountsReady, authFor, authRoutes, currentUser, providers, requireUser, type User } from './auth.ts';
 import { appPayments, checkout, payInApp, paymentsReady, portal, refresh, setEnding, upgradeInApp, webhook } from './billing.ts';
 import { ApiError, DAY_MS, countUse, errorResponse, int, json, log, readJson, returnUse, sha256, str } from './http.ts';
+import { listDevices, signOutDevices } from './devices.ts';
 import { checkRemoteUrl } from './egress.ts';
 import { secure } from './headers.ts';
 import { cancelJob, claim, createJob, dispatchNext, jobEvents, jobResult, jobView, latestJob, loadJob, ownedJob, requeue, finish } from './jobs.ts';
@@ -159,6 +160,8 @@ const routes: Array<[string, RegExp, Handler]> = [
   ['POST', /^\/api\/convert-to-image$/, ({ request, env, ctx, user }) => convert(request, env, ctx, user)],
   ['GET', /^\/api\/account$/, ({ env, user }) => accountView(env, user)],
   ['POST', /^\/api\/account\/name$/, ({ request, env, user }) => changeName(request, env, user)],
+  ['GET', /^\/api\/account\/devices$/, ({ request, env, user }) => listDevices(request, env, user)],
+  ['POST', /^\/api\/account\/devices\/sign-out$/, ({ request, env, user }) => signOutDevices(request, env, user)],
   ['GET', /^\/api\/account\/files$/, ({ request, env, user }) => listFiles(request, env, user)],
   ['GET', new RegExp(`^/api/account/files/${ID}$`), ({ env, user, p }) => downloadFile(env, user, p[0])],
   ['POST', /^\/api\/account\/files\/delete$/, ({ env, user }) => deleteFiles(env, user)],

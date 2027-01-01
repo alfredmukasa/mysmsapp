@@ -3,11 +3,12 @@ import React, { useCallback, useEffect, useRef, useState, type CSSProperties, ty
 import { FaGoogleDrive } from 'react-icons/fa';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { API_BASE_URL } from '../apiConfig';
-import { api, priceOf, refreshConfig, useConfig } from '../api/client';
+import { api, leavingNow, priceOf, refreshConfig, useConfig } from '../api/client';
 import { say } from '../workspace/account';
 import { ActivityPanel } from '../workspace/ActivityPanel';
 import { clearActivity, useActivity } from '../workspace/activity';
 import { TIER_NAME, keptFor, money, size, type Tier } from '../workspace/plan';
+import { Devices } from '../workspace/Devices';
 import { Field, Submit } from './AuthPage';
 
 type Plan = { active: boolean; status: string; renews: number | null; ending: boolean; onSale: boolean };
@@ -165,7 +166,7 @@ export default function AccountPage() {
   };
   const post = (path: string, json: object = {}) => api<{ url: string }>(path, { method: 'POST', json });
   const portal = () => run('portal', async () => { window.location.assign((await post('/billing/portal')).url); });
-  const leave = async () => { await refreshConfig(); navigate('/', { replace: true }); };
+  const leave = async () => { leavingNow(); await refreshConfig(); navigate('/', { replace: true }); };
   const startEdit = () => { setName(account?.name ?? ''); setEditing(true); };
   const saveProfile = (e: FormEvent) => {
     e.preventDefault();
@@ -351,10 +352,7 @@ export default function AccountPage() {
                 )}
               </div>
             ) : <p className="ac-muted">You sign in with Google, so there is no password here.</p>}
-            <div className="ac-line">
-              <div><b>Other devices</b><small>Sign out everywhere except here.</small></div>
-              <button type="button" className="ws-ghost" disabled={Boolean(busy)} onClick={() => run('others', async () => { await post('/auth/revoke-other-sessions'); setInfo('Your other devices are signed out.'); })}>Sign out other devices</button>
-            </div>
+            <Devices />
           </Section>
 
           <Section id="danger" title="Danger zone" note="These cannot be undone.">

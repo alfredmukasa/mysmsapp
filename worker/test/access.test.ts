@@ -5,7 +5,7 @@ import { body, person, setup, signCookieValue } from './helpers.ts';
 const PROTECTED: Array<[string, string]> = [
   ['POST', '/api/uploads'], ['GET', '/api/jobs'],
   ['POST', '/api/media/info'], ['GET', '/api/media/stream?url=https://example.com/a.mp4'], ['POST', '/api/media/download'],
-  ['POST', '/api/media/transcribe'], ['GET', '/api/account'], ['POST', '/api/billing/checkout'], ['POST', '/api/billing/portal'], ['POST', '/api/billing/refresh'],
+  ['POST', '/api/media/transcribe'], ['GET', '/api/account'], ['GET', '/api/account/devices'], ['POST', '/api/account/devices/sign-out'], ['POST', '/api/billing/checkout'], ['POST', '/api/billing/portal'], ['POST', '/api/billing/refresh'],
   ['GET', '/api/convert/capabilities'], ['POST', '/api/convert-to-image'], ['GET', '/api/health/container'],
   ['GET', '/api/admin/overview'], ['GET', '/api/admin/users'], ['GET', '/api/admin/usage'], ['GET', '/api/admin/payments'],
   ['GET', '/api/admin/services'], ['GET', '/api/admin/secrets'], ['GET', '/api/admin/settings'], ['GET', '/api/admin/logs'],

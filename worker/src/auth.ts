@@ -156,6 +156,13 @@ export async function currentUser(request: Request, env: Env): Promise<User | nu
   return { id, email, name, admin: isAdmin(env, email) };
 }
 
+/** Which sign-in this request uses, so it can be told apart from the person's other ones. */
+export async function sessionId(request: Request, env: Env): Promise<string> {
+  const found = await authFor(request, env).api.getSession({ headers: request.headers, query: { disableRefresh: true } });
+  if (!found) throw new ApiError(401, 'Sign in to use this tool.', 'signin');
+  return found.session.id;
+}
+
 /** A recently-created session, for stepping up before a destructive or secret-setting action. */
 const FRESH_MS = 15 * 60 * 1000;
 export async function requireFresh(request: Request, env: Env): Promise<void> {

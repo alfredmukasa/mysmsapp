@@ -124,6 +124,17 @@
 .ac-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; }
 .ac-line > div:first-child { flex: 1 1 130px; min-width: 0; }
 .ac-body > .ac-line + .ac-line, .ac-muted + .ac-line { padding-top: 20px; border-top: 1px solid var(--line); }
+.ac-devices { display: grid; justify-items: start; gap: 12px; }
+.ac-devices > ul { width: 100%; }
+.ac-body > .ac-line + .ac-devices, .ac-muted + .ac-devices { padding-top: 12px; border-top: 1px solid var(--line); }
+.ac-device { display: flex; align-items: center; gap: 14px; min-height: 64px; padding: 10px 0; }
+.ac-device > svg { flex: none; color: var(--muted); }
+.ac-device > span { flex: 1; min-width: 0; }
+.ac-device b { display: block; overflow-wrap: anywhere; }
+.ac-device .ws-ghost { flex: none; }
+.ac-done { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 14.5px; }
+.ac-done:empty { display: none; }
+.ac-done svg { flex: none; color: rgb(var(--accent)); }
 .ac-danger { border: 1px solid rgba(229,72,77,.5); border-radius: 14px; }
 .ac-danger .ac-line { padding: 18px; }
 .ac-danger .ac-line + .ac-line { border-top: 1px solid rgba(229,72,77,.3); }

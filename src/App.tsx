@@ -1,4 +1,4 @@
-import React, { Suspense } from 'react';
+import React, { Suspense, useEffect } from 'react';
 import { Link, Navigate, Route, BrowserRouter as Router, Routes, useLocation } from 'react-router-dom';
 import HomePage from './Pages/HomePage';
 import AboutPage from './Pages/AboutPage';
@@ -6,6 +6,7 @@ import { AppNav, AuthHeader, Footer, TopBar } from './workspace/Chrome';
 import { AccountPrompt } from './workspace/AccountPrompt';
 import { SaveNotice } from './workspace/SaveNotice';
 import { page } from './workspace/fresh';
+import { watchSignIn } from './api/client';
 import './Styles/workspace.css';
 import './Styles/account.css';
 import './Styles/tools.css';
@@ -51,6 +52,7 @@ const AUTH_PATHS = new Set(['/signin', '/signup', '/forgot-password', '/reset-pa
 const Shell = () => {
   const { pathname } = useLocation();
   const isAuth = AUTH_PATHS.has(pathname);
+  useEffect(watchSignIn, []);
   return (
     <div className={isAuth ? 'app-shell is-auth' : 'app-shell'}>
       {isAuth ? <AuthHeader /> : <><AppNav /><TopBar /></>}
