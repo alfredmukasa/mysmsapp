@@ -75,22 +75,6 @@ const ART = {
       <path d="M32 103h50" className="a-white is-thin" /><circle cx="134" cy="103" r="3.5" fill="#fff" />
     </>
   ),
-  /** A passport and its photo. */
-  passport: (
-    <>
-      <g className="a-up"><g transform="rotate(-8 66 64)">
-        <rect x="35" y="24" width="64" height="86" rx="7" className="a-back" />
-        <rect x="31" y="20" width="64" height="86" rx="7" className="a-front" />
-        <path d="M37 23.5h52" className="a-edge" />
-        <circle cx="63" cy="52" r="14" className="a-white is-thin" /><path d="M49 52h28M63 38c-9 9-9 19 0 28 9-9 9-19 0-28" className="a-white is-thin" />
-        <path d="M49 84h28M55 93h16" className="a-white is-thin" />
-      </g></g>
-      <g className="a-up is-late"><g transform="rotate(9 118 72)">
-        <rect x="93" y="38" width="50" height="66" rx="4" className="a-sheet" /><rect x="98" y="43" width="40" height="50" rx="2" fill="#d6e9f7" />
-        <circle cx="118" cy="62" r="9" className="a-hill" /><path d="M102 93c0-12 7-18 16-18s16 6 16 18Z" className="a-hill" />
-      </g></g>
-    </>
-  ),
   /** A clapperboard. */
   video: (
     <>

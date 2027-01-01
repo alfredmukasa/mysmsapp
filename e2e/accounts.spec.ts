@@ -344,20 +344,22 @@ test('pricing leads to an account, and then to the plan', async ({ page }) => {
   await expect(plan.getByRole('button', { name: 'Get the monthly plan' })).toBeVisible();
 });
 
-test('passport photos and scans show up on the account page', async ({ page }) => {
+test('scans show up on the account page, and work with a tool that has gone keeps its name', async ({ page }) => {
   await signIn(page, { plan: false });
   await page.goto('/scan');
   await page.locator('main input[type=file]').first().setInputFiles(asPhoto('letter.jpg', await photo(page, 300, 400)));
   await page.getByRole('button', { name: 'Scan 1 page' }).click();
   await expect(page.locator('.ph-made .ws-result')).toBeVisible();
-  await page.goto('/passport-photo');
-  await page.getByRole('combobox', { name: 'Country' }).selectOption('France');
-  const rules = page.waitForEvent('download');
-  await page.getByRole('link', { name: /^Download the rules/ }).click(); // only what someone takes is written down
-  await rules;
+  // A list from before, with a tool in it that is no longer there.
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((k) => k.startsWith('mysms.activity.'))!; const list = JSON.parse(localStorage.getItem(key)!);
+    list.tools['old-tool'] = 1; list.last.push({ at: list.last[0].at - 1, tool: 'old-tool', what: 'Old tool', name: 'before.jpg', files: 1, bytes: 9 });
+    localStorage.setItem(key, JSON.stringify(list));
+  });
   await page.goto('/account');
-  await expect(page.locator('#activity .ac-bars li')).toHaveText([/(Passport photo|Scan a document)\s*1 time/, /(Passport photo|Scan a document)\s*1 time/]);
-  await expect(page.locator('#activity .ac-last li')).toHaveText([/France Passport or ID card.*Photo rules/, /letter-scan\.pdf.*Scanned 1 page/]);
+  await expect(page.locator('#activity .ac-bars li')).toHaveText([/Scan a document\s*1 time/, /Old tool\s*1 time/]);
+  await expect(page.locator('#activity .ac-bars').getByRole('link', { name: 'Old tool' })).toHaveAttribute('href', '/');
+  await expect(page.locator('#activity .ac-last li')).toHaveText([/letter-scan\.pdf.*Scanned 1 page/, /before\.jpg.*Old tool/]);
 });
 
 test('a device can be signed out from another one, and says so', async ({ page, browser, baseURL }) => {

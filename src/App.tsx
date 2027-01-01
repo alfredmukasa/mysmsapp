@@ -16,7 +16,6 @@ import './Styles/light.css';
 // Heavy routes are code-split so their deps (Lottie, jsPDF, react-player)
 // load only when the user opens them.
 const QrPage = page(() => import('./Pages/QrPage'));
-const PassportPage = page(() => import('./Pages/PassportPage'));
 const SharePage = page(() => import('./Pages/SharePage'));
 const OpenPage = page(() => import('./Pages/OpenPage'));
 const CompressPage = page(() => import('./Pages/CompressPage'));
@@ -66,7 +65,6 @@ const Shell = () => {
         <Suspense fallback={<RouteFallback />}>
         <Routes>
           <Route path="/" element={<HomePage />} />
-          <Route path="/passport-photo" element={<PassportPage />} />
           <Route path="/share" element={<SharePage />} />
           <Route path="/d/:id" element={<OpenPage />} />
           <Route path="/compress" element={<CompressPage />} />
@@ -77,6 +75,7 @@ const Shell = () => {
           <Route path="/tools/qr-code" element={<Navigate to="/qr-code" replace />} />
           <Route path="/tools" element={<Navigate to="/" replace />} />
           <Route path="/tools/:id" element={<Navigate to="/" replace />} />
+          <Route path="/passport-photo" element={<Navigate to="/" replace />} />
           {/* Redirects from the standalone tool routes before that */}
           <Route path="/pdf-tools" element={<Navigate to="/" replace />} />
           <Route path="/merge-pdfs" element={<Navigate to="/" replace />} />

@@ -97,15 +97,6 @@ const DocsPage = () => {
           lose a little quality, so keep the original if you need it. What is ready moves to Smaller files. A file that cannot get smaller is left as it is.
         </p>
 
-        <h2>Passport and visa photos</h2>
-        <p>
-          On <Link to="/passport-photo">Passport photo</Link>, choose the country and add a photo. The face is found by
-          itself, on your device, and the photo is cut to the size that country asks for. Adjust lets you correct the cut.
-          You can also get a sheet to print with several photos on it. The face and the background are never changed, because many countries refuse edited photos. Some
-          countries accept only a photographer’s photo. For those you get a page of rules to take along. Rules change, so
-          always look at the official page, which is linked under each country.
-        </p>
-
         <h2>Scanning a document</h2>
         <p>
           Take a photo of each page and add them on <Link to="/scan">Scan a document</Link>. Every page is found, pulled straight

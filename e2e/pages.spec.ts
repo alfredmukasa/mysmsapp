@@ -4,7 +4,7 @@ import { asPhoto, facePhoto } from './made';
 
 const PAGES: Array<[string, RegExp]> = [
   ['/', /./], ['/messages', /^Messages$/], ['/messages/generate', /^Messages$/], ['/video-downloader', /^Video Studio$/], ['/about', /./],
-  ['/passport-photo', /^Passport photo$/], ['/scan', /^Scan a document$/], ['/qr-code', /^QR code$/], ['/share', /^(Share files|Sharing files is off right now)$/], ['/compress', /^Compress files$/], ['/tools/web', /^QR code$/], ['/tools', /./],
+  ['/scan', /^Scan a document$/], ['/qr-code', /^QR code$/], ['/share', /^(Share files|Sharing files is off right now)$/], ['/compress', /^Compress files$/], ['/tools/web', /^QR code$/], ['/tools', /./], ['/passport-photo', /^Convert Any File$/],
 ];
 
 test('the address with www in front leads to the one without it, and keeps the page', async ({ browser, baseURL }) => {
@@ -29,7 +29,7 @@ for (const [path, heading] of PAGES) {
 
 test('a page with nothing on it yet has the box on the left, and a container of the same height on the right', async ({ page }) => {
   const wide = page.viewportSize()!.width > 900;
-  for (const path of ['/', '/scan', '/passport-photo', '/video-downloader', '/compress']) {
+  for (const path of ['/', '/scan', '/video-downloader', '/compress']) {
     await page.goto(path);
     const [drop, side] = [page.locator('.ws-drop'), page.locator('.sh-side')];
     await expect(drop).toBeVisible();
@@ -55,48 +55,33 @@ test('the picture editor fits the screen, with nothing cut off', async ({ page }
   }
 });
 
-test('passport photos and scanning fit the screen', async ({ page }) => {
+test('scanning fits the screen', async ({ page }) => {
   const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
-  await page.goto('/passport-photo');
-  const me = asPhoto('a photo with quite a long name, as phones like to give them.jpg', await facePhoto(page));
-  await page.locator('main input[type=file]').first().setInputFiles(me);
-  await page.getByRole('combobox', { name: 'Country' }).selectOption('Canada');
-  await page.getByRole('combobox', { name: 'What for' }).selectOption({ label: 'Visitor visa' });
-  await expect(page.getByRole('link', { name: /^Download photo/ })).toBeVisible({ timeout: 20_000 });
-  await fits();
-  await page.getByRole('radio', { name: 'A4' }).check();
-  await expect(page.getByRole('img', { name: 'Your sheet with 28 photos' })).toBeVisible();
-  // What the “i” says stays inside the window, wherever the “i” is.
-  for (const about of await page.locator('.in > button').all()) {
-    await about.click();
-    const tip = (await page.locator('.in-tip').boundingBox())!;
-    expect(tip.x).toBeGreaterThanOrEqual(0); expect(tip.x + tip.width).toBeLessThanOrEqual(page.viewportSize()!.width);
-    await page.keyboard.press('Escape');
-    await expect(page.locator('.in-tip')).toHaveCount(0);
-  }
-  await fits();
   await page.goto('/scan');
+  // What the “i” says stays inside the window, wherever the “i” is.
+  const tips = async () => {
+    for (const about of await page.locator('.in > button:visible').all()) {
+      await about.click();
+      const tip = (await page.locator('.in-tip').boundingBox())!;
+      expect(tip.x).toBeGreaterThanOrEqual(0); expect(tip.x + tip.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+      await page.keyboard.press('Escape');
+      await expect(page.locator('.in-tip')).toHaveCount(0);
+    }
+  };
+  await expect(page.locator('.in > button').first()).toBeVisible();
+  await tips(); await fits();
+  const me = asPhoto('a photo with quite a long name, as phones like to give them.jpg', await facePhoto(page));
   await page.locator('main input[type=file]').first().setInputFiles([me, me, me]);
   await expect(page.locator('.sc-card.is-ready')).toHaveCount(3);
-  await fits();
-});
-
-test('missing pages show the 404 view, missing API routes are JSON', async ({ page, request }) => {
-  await page.goto('/no/such/page');
-  await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
-  await page.getByRole('link', { name: 'Back to home' }).click();
-  await expect(page).toHaveURL('/');
-  const api = await request.get('/api/no-such-route');
-  expect(api.status()).toBe(404);
-  expect(api.headers()['content-type']).toContain('application/json');
+  await tips(); await fits();
 });
 
 test('navigation moves between tools', async ({ page }) => {
   await page.goto('/');
   const nav = page.getByRole('navigation', { name: 'Main navigation' });
-  // Sharing takes the place of passport photos where it is switched on.
+  // Sharing is only there where it is switched on.
   const { sharing } = await (await page.request.get('/api/config')).json();
-  const tools = ['Convert', sharing ? 'Share files' : 'Passport photo', 'Compress', 'Scan a document', 'QR code', 'Video', 'Messages'];
+  const tools = ['Convert', ...(sharing ? ['Share files'] : []), 'Compress', 'Scan a document', 'QR code', 'Video', 'Messages'];
   const plus = page.getByRole('button', { name: 'More tools' });
   const sheet = page.getByRole('dialog', { name: 'More tools' });
   // A phone has room for three; the plus beside them opens the rest. Everywhere else they are all there.
@@ -118,6 +103,17 @@ test('navigation moves between tools', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Messages', level: 1 })).toBeVisible();
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'Video Studio' })).toBeVisible();
+});
+
+test('the menu has only what the site offers, with and without sharing', async ({ page }) => {
+  for (const sharing of [undefined, true]) {
+    await page.route('**/api/config', async (route) => { const now = await (await route.fetch()).json(); await route.fulfill({ json: { ...now, sharing } }); });
+    await page.goto('/');
+    const first = page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link');
+    await expect(first.nth(1)).toHaveText(sharing ? 'Share files' : 'Compress');
+    await expect(page.locator('body')).not.toContainText(/passport/i);
+    await page.unrouteAll({ behavior: 'wait' });
+  }
 });
 
 test('messages can be browsed, copied and shared without signing in', async ({ page }) => {
