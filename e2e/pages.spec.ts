@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { expect, test } from './helpers';
+import { expect, openTool, test } from './helpers';
 import { asPhoto, facePhoto } from './made';
 
 const PAGES: Array<[string, RegExp]> = [
@@ -71,12 +71,25 @@ test('navigation moves between tools', async ({ page }) => {
   const nav = page.getByRole('navigation', { name: 'Main navigation' });
   // Sharing takes the place of passport photos where it is switched on.
   const { sharing } = await (await page.request.get('/api/config')).json();
-  await expect(nav.getByRole('link')).toHaveText(['Convert', sharing ? 'Share files' : 'Passport photo', 'Compress', 'Scan a document', 'QR code', 'Video', 'Messages']);
+  const tools = ['Convert', sharing ? 'Share files' : 'Passport photo', 'Compress', 'Scan a document', 'QR code', 'Video', 'Messages'];
+  const plus = page.getByRole('button', { name: 'More tools' });
+  const sheet = page.getByRole('dialog', { name: 'More tools' });
+  // A phone has room for three; the plus beside them opens the rest. Everywhere else they are all there.
+  const small = page.viewportSize()!.width <= 640;
+  await expect(nav.getByRole('link')).toHaveText(small ? tools.slice(0, 3) : tools);
+  await expect(plus).toBeVisible({ visible: small });
+  if (small) {
+    await plus.click();
+    await expect(sheet.getByRole('link')).toHaveText(tools.slice(3));
+    await page.keyboard.press('Escape');
+    await expect(sheet).toBeHidden();
+  }
   // Nothing in the menu may be cut off, also where it is a bar at the bottom of a phone.
-  expect(await nav.locator('a > span').evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent))).toEqual([]);
-  await nav.getByRole('link', { name: 'Video' }).click();
+  expect(await nav.locator('a > span:visible').evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent))).toEqual([]);
+  await openTool(page, 'Video');
   await expect(page).toHaveURL('/video-downloader');
-  await nav.getByRole('link', { name: 'Messages' }).click();
+  await expect(sheet).toBeHidden();
+  await openTool(page, 'Messages');
   await expect(page.getByRole('heading', { name: 'Messages', level: 1 })).toBeVisible();
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'Video Studio' })).toBeVisible();
@@ -166,6 +179,27 @@ test('the live site is blue and a copy on this machine is green', async ({ page 
     await expect(page.locator('.ws-brand .ws-logo').first(), path).toBeVisible(); // the logo itself is the same green on both
     await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()), { message: path }).toBe(accent);
   }
+});
+
+test('the cream theme is remembered, and is there before the page is drawn', async ({ page }) => {
+  await page.addInitScript(() => {
+    new MutationObserver((_, me) => { if (document.body) { me.disconnect(); Object.assign(window, { first: document.documentElement.dataset.theme ?? 'dark' }); } }).observe(document, { childList: true, subtree: true });
+  });
+  const look = () => page.evaluate(() => ({ first: (window as unknown as { first: string }).first, page: getComputedStyle(document.body).backgroundColor, words: getComputedStyle(document.body).color }));
+  const dark = { first: 'dark', page: 'rgb(5, 5, 6)', words: 'rgb(244, 244, 245)' };
+  const cream = { first: 'light', page: 'rgb(253, 250, 241)', words: 'rgb(31, 28, 21)' };
+  await page.goto('/about');
+  expect(await look()).toEqual(dark);
+  await page.getByRole('button', { name: 'Light theme' }).click();
+  await expect(page.getByRole('button', { name: 'Dark theme' })).toBeVisible();
+  await expect.poll(look).toEqual({ ...cream, first: 'dark' });
+  await page.goto('/signin'); // also where there is no switch
+  expect(await look()).toEqual(cream);
+  await page.goto('/about');
+  await page.getByRole('button', { name: 'Dark theme' }).click();
+  await expect.poll(look).toEqual({ ...dark, first: 'light' });
+  await page.reload();
+  expect(await look()).toEqual(dark);
 });
 
 test('the top bar lines up with the sidebar and stays; the footer rests at the bottom', async ({ page }) => {

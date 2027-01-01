@@ -16,8 +16,8 @@ export default function SharePage() {
   usePageTitle('Share files', 'Send a file of any kind with a link that ends by itself.');
   const config = useConfig();
   const now = useSending();
-  const [mine, setMine] = useState<Shared[]>([]);
-  const list = useRef<HTMLDialogElement>(null);
+  const [mine, setMine] = useState<Shared[] | null>(null); // null until we know
+  const list = useRef<HTMLElement>(null);
   const signedIn = Boolean(config?.user);
   const load = useCallback(() => { if (signedIn) void api<{ files: Shared[] }>('/transfers').then((r) => setMine(r.files), () => undefined); }, [signedIn]);
   useEffect(load, [load, now.step]);
@@ -25,13 +25,12 @@ export default function SharePage() {
   if (config === undefined) return <main className="ws sh" aria-busy="true" />;
   if (!config?.sharing) return <main className="ws sh"><div className="sh-stage sh-card sh-hi"><h1>Sharing files is off right now</h1><p>Please check back soon.</p></div></main>;
   return (
-    <main className="ws sh">
+    <main className={`ws sh${signedIn ? ' has-list' : ''}`}>
       <h1 className="visually-hidden">Share files</h1>
       <div className="sh-stage">
         {now.step === 'start' && (signedIn
           ? <DropArea text="Click or drop any file here" tap="Tap to add any file" onFiles={(files) => { void send(files); }} />
-          : <Link className="sh-drop" to={withNext('/signin', '/share')}><CloudUpload size={54} strokeWidth={1.4} aria-hidden="true" /><strong>Sign in to share files</strong></Link>)}
-        {now.step === 'start' && mine.length > 0 && <button type="button" className="sh-mine" onClick={() => list.current?.showModal()}><FolderOpen size={17} strokeWidth={1.8} aria-hidden="true" />Your files</button>}
+          : <Link className="sh-drop" to={withNext('/signin', '/share')}><CloudUpload size={64} strokeWidth={1.3} aria-hidden="true" /><strong>Sign in to share files</strong></Link>)}
 
         {now.step === 'sending' && (
           <section className="sh-card">
@@ -44,15 +43,19 @@ export default function SharePage() {
             <FileRow icon={<ZipIcon />} name={now.name} small={size(now.total)}><Close /></FileRow>
             <p className="sh-err" role="alert">{now.message}</p>
             {now.code === 'plan_size' ? <Link className="sh-main" to="/pricing" onClick={reset}>See plans</Link>
-              : now.code === 'share_full' ? <button type="button" className="sh-main" onClick={() => { reset(); list.current?.showModal(); }}>Your files</button>
+              : now.code === 'share_full' ? <button type="button" className="sh-main" onClick={() => { reset(); list.current?.scrollIntoView({ block: 'nearest' }); list.current?.focus(); }}>Your files</button>
                 : now.code !== 'too_large' && <button type="button" className="sh-main" onClick={() => { void again(); }}>Try again</button>}
           </section>
         )}
         {now.step === 'done' && <Done key={now.file.id} file={now.file} />}
       </div>
-      <dialog ref={list} className="sh-list" aria-label="Your files" onClick={(e) => { if (e.target === e.currentTarget) e.currentTarget.close(); }}>
-        {mine.length ? mine.map((f) => <Mine key={f.id} file={f} onOpen={() => { list.current?.close(); show(f); }} onGone={load} />) : <p className="sh-none">Nothing here.</p>}
-      </dialog>
+      {signedIn && (
+        <section ref={list} className="sh-list" aria-labelledby="sh-list" tabIndex={-1}>
+          <h2 id="sh-list">Your files</h2>
+          {mine?.length === 0 && <p className="sh-none"><FolderOpen size={46} strokeWidth={1.2} aria-hidden="true" />Empty</p>}
+          {mine && mine.length > 0 && <ul>{mine.map((f) => <Mine key={f.id} file={f} onOpen={() => show(f)} onGone={() => { if (now.step === 'done' && now.file.id === f.id) reset(); load(); }} />)}</ul>}
+        </section>
+      )}
     </main>
   );
 }
@@ -72,13 +75,13 @@ function Mine({ file, onOpen, onGone }: { file: Shared; onOpen: () => void; onGo
     try { await api(`/transfers/${file.id}`, { method: 'DELETE' }); onGone(); } catch { setBusy(false); setSure(false); }
   };
   return (
-    <div className="sh-file">
+    <li className="sh-file">
       <button type="button" className="sh-open" disabled={file.status === 'stopped'} onClick={onOpen}>
-        <ZipIcon width={30} />
+        <ZipIcon width={34} />
         <span className="sh-about"><b>{file.name}</b><small>{size(file.size)} · {file.status === 'stopped' ? 'Stopped after a report' : file.link ? timeLeft(file.expires) : 'No link yet'}</small></span>
       </button>
       <button type="button" className={sure ? 'sh-sure' : 'sh-ic'} disabled={busy} aria-label={`Delete ${file.name}`} onClick={() => { void remove(); }}>{sure ? 'Delete' : <Trash2 size={18} strokeWidth={1.8} />}</button>
-    </div>
+    </li>
   );
 }
 

@@ -7,7 +7,7 @@
 .ac-muted { color: var(--muted); font-size: 14.5px; line-height: 1.55; }
 
 .ac-profile { display: flex; flex-wrap: wrap; align-items: center; gap: 18px 20px; padding-bottom: 32px; }
-.ac-face { flex: none; display: grid; place-items: center; width: 76px; height: 76px; border-radius: 50%; object-fit: cover; background: var(--ink); color: #09090b; font-size: 27px; font-weight: 600; letter-spacing: -.02em; }
+.ac-face { flex: none; display: grid; place-items: center; width: 76px; height: 76px; border-radius: 50%; object-fit: cover; background: var(--ink); color: var(--on-ink); font-size: 27px; font-weight: 600; letter-spacing: -.02em; }
 .ac-who { flex: 1 1 240px; min-width: 0; color: var(--muted); font-size: 14.5px; line-height: 1.6; overflow-wrap: anywhere; }
 .ac-name { color: var(--ink); font-size: clamp(1.6rem, 4vw, 2rem); font-weight: 600; letter-spacing: -.03em; line-height: 1.25; }
 .ac-acts { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -71,7 +71,7 @@
 }
 @container (min-width: 820px) { .ac-split .ac-kinds { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .ac-map { display: grid; grid-template-columns: repeat(40, minmax(0, 1fr)); gap: 4px; }
-.ac-map i { aspect-ratio: 1; border-radius: 3px; background: rgba(255,255,255,.09); }
+.ac-map i { aspect-ratio: 1; border-radius: 3px; background: rgba(var(--tint),.09); }
 .ac-kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 14px 20px; }
 .ac-kinds span { display: block; color: var(--muted); font-size: 13.5px; }
 .ac-kinds span::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 7px; border-radius: 2px; background: var(--dot); }
@@ -138,7 +138,7 @@
 .ac-danger { border: 1px solid rgba(229,72,77,.5); border-radius: 14px; }
 .ac-danger .ac-line { padding: 18px; }
 .ac-danger .ac-line + .ac-line { border-top: 1px solid rgba(229,72,77,.3); }
-.ac .ac-danger .ws-ghost { border-color: rgba(229,72,77,.6); color: #ff9592; }
+.ac .ac-danger .ws-ghost { border-color: rgba(229,72,77,.6); color: var(--danger); }
 .ac-confirm { flex: 1 0 100%; display: grid; grid-template-columns: minmax(0, 420px); gap: 14px; margin: 4px 0 0; }
 .ac-btn.is-red { background: #d13b40; color: #fff; }
 .ac-btn.is-red:hover:not(:disabled) { background: #dc4a4f; }

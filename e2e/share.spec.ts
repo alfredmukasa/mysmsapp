@@ -57,11 +57,13 @@ test.describe('sharing files', () => {
     expect((await zip.file('words.txt')!.async('nodebuffer')).equals(words)).toBe(true);
     expect((await zip.file('secret.bin')!.async('nodebuffer')).equals(secret)).toBe(true);
 
-    await page.getByRole('button', { name: 'Close' }).click();
-    await page.getByRole('button', { name: 'Your files' }).click();
-    await page.getByRole('button', { name: /^Delete/ }).click();
-    await page.getByRole('button', { name: /^Delete/ }).click();
-    await expect(page.getByText('Nothing here.')).toBeVisible();
+    // Beside it is the list. Deleting the file that is open also closes it here.
+    const list = page.getByRole('region', { name: 'Your files' });
+    await expect(list.getByRole('listitem')).toHaveText(/3 files\.zip.*7 days left/);
+    await list.getByRole('button', { name: /^Delete/ }).click();
+    await list.getByRole('button', { name: /^Delete/ }).click();
+    await expect(list).toHaveText(/Your files\s*Empty/);
+    await expect(page.locator('.sh-drop')).toBeVisible();
     await other.goto(link);
     await expect(other.getByRole('heading', { name: 'This link has ended' })).toBeVisible();
     await other.context().close();

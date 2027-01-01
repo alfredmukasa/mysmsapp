@@ -7,7 +7,7 @@ export function ZipIcon({ width = 42, done = false }: { width?: number; done?: b
   return (
     <span className="sh-zip" aria-hidden="true">
       <svg width={width} height={Math.round(width * 1.09)} viewBox="-2.5 0 44 48">
-        <path d="M7 1h18l13 13v27a6 6 0 0 1-6 6H7a6 6 0 0 1-6-6V7a6 6 0 0 1 6-6Z" fill="#f4f4f5" />
+        <path d="M7 1h18l13 13v27a6 6 0 0 1-6 6H7a6 6 0 0 1-6-6V7a6 6 0 0 1 6-6Z" className="sh-paper" />
         <path d="M25 1l13 13h-9a4 4 0 0 1-4-4Z" fill="#c9cacf" />
         <path d="M13 3v2.6M16 7v2.6M13 11v2.6M16 15v2.6M13 19v2.6" stroke="#8b8c94" strokeWidth="3" strokeLinecap="round" />
         <rect x="-2" y="27" width="43" height="14" rx="3" fill="#019946" />
@@ -49,7 +49,7 @@ export function DropArea({ text, tap, onFiles }: { text: string; /** What it say
   return (
     <label className={`sh-drop${over ? ' is-over' : ''}`}>
       <input type="file" multiple onChange={(e) => { const files = [...(e.target.files ?? [])]; e.target.value = ''; if (files.length) onFiles(files); }} />
-      <CloudUpload size={54} strokeWidth={1.4} aria-hidden="true" />
+      <CloudUpload size={64} strokeWidth={1.3} aria-hidden="true" />
       <strong>{touch ? tap : text}</strong>
     </label>
   );

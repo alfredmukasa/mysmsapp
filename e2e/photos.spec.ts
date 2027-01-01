@@ -8,7 +8,7 @@ import { PDFDict, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
 import type { Page } from '@playwright/test';
 import { frameFor, layout, sizeFor } from '../src/workspace/passport/frame';
 import { RULES, headShare, shapeOf } from '../src/workspace/passport/rules';
-import { expect, test } from './helpers';
+import { expect, openTool, test } from './helpers';
 import { asPdf, asPhoto, choose, colours, facePhoto, insides, openPdf, pagePhoto, photo, pictureInfo, save, zipNames, type Input } from './made';
 
 const files = (page: Page) => page.locator('main input[type=file]').first();
@@ -148,7 +148,7 @@ test.describe('passport photos', () => {
     await expect(page.getByRole('heading', { name: 'Add your photo' })).toBeVisible();
     await expect(page.getByRole('combobox', { name: 'Country' }).locator('option:checked')).toHaveText('Choose…');
     // It is really gone, not only out of sight.
-    await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'QR code' }).click();
+    await openTool(page, 'QR code');
     await page.goBack();
     await expect(page.getByRole('heading', { name: 'Add your photo' })).toBeVisible();
   });
@@ -247,7 +247,7 @@ test.describe('passport photos', () => {
     await button(page, 'Undo').click();
     expect(await smaller()).toBeCloseTo(share, 2);
     // The work is still there after a look at another page.
-    await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'QR code' }).click();
+    await openTool(page, 'QR code');
     await page.goBack();
     await expect(made(page)).toBeVisible();
     await expect(page.getByLabel('Width')).toHaveValue('500');
@@ -316,7 +316,7 @@ test.describe('scanning a document', () => {
     await expect(results(page)).toHaveText([/scans\.zip/, /scan-01\.jpg/, /scan-02\.jpg/]);
     expect(await zipNames((await save(page, results(page).first())).data)).toEqual(['scan-01.jpg', 'scan-02.jpg']);
     // Still there after a look at another page.
-    await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'QR code' }).click();
+    await openTool(page, 'QR code');
     await page.goBack();
     await expect(page.locator('.sc-card.is-ready')).toHaveCount(2);
   });

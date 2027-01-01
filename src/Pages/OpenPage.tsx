@@ -41,7 +41,7 @@ export default function OpenPage() {
   };
   return (
     <main className="ws sh" aria-busy={now.at === 'loading'}>
-      <div className="sh-stage">
+      <div className="sh-stage is-small">
         {now.at === 'code' && (
           <form className="sh-card sh-hi" onSubmit={(e) => { void submit(e); }}>
             <ZipIcon width={64} /><h1>A file for you</h1><p>{timeLeft(now.expires)}</p>

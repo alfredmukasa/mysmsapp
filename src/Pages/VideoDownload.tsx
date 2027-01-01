@@ -24,10 +24,10 @@ import { saveSession, loadSession, clearSession, saveLocal, loadLocal, clearLoca
 type Brand = { match: RegExp; Icon: IconType; color: string; label: string };
 const BRANDS: Brand[] = [
   { match: /youtu/i, Icon: SiYoutube, color: '#FF0000', label: 'YouTube' },
-  { match: /tiktok/i, Icon: SiTiktok, color: '#f4f4f5', label: 'TikTok' },
+  { match: /tiktok/i, Icon: SiTiktok, color: 'var(--ink)', label: 'TikTok' },
   { match: /instagram/i, Icon: SiInstagram, color: '#E4405F', label: 'Instagram' },
   { match: /facebook|fb\b/i, Icon: SiFacebook, color: '#1877F2', label: 'Facebook' },
-  { match: /twitter|(^|[^a-z])x([^a-z]|$)/i, Icon: SiX, color: '#f4f4f5', label: 'X' },
+  { match: /twitter|(^|[^a-z])x([^a-z]|$)/i, Icon: SiX, color: 'var(--ink)', label: 'X' },
   { match: /vimeo/i, Icon: SiVimeo, color: '#1AB7EA', label: 'Vimeo' },
   { match: /twitch/i, Icon: SiTwitch, color: '#9146FF', label: 'Twitch' },
   { match: /dailymotion/i, Icon: SiDailymotion, color: '#0A84FF', label: 'Dailymotion' },

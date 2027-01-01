@@ -34,7 +34,7 @@ const KIND: Record<KindId, { label: string; color: string }> = {
   document: { label: 'Office files', color: '#4a8bf5' },
   image: { label: 'Images', color: '#b48cf2' },
   media: { label: 'Audio and video', color: '#3ebd7a' },
-  text: { label: 'Text and transcripts', color: '#d4d4d8' },
+  text: { label: 'Text and transcripts', color: 'var(--press-hover)' },
 };
 
 /** The whole allowance as a sheet of blocks: each block is an equal share, coloured by what fills it. */

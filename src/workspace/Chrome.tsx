@@ -3,6 +3,7 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { withNext } from './account';
 import { Logo } from './Logo';
 import { useConfig } from '../api/client';
+import { setTheme, useTheme } from './theme';
 import {
   ArrowLeft,
   ChevronsDownUp,
@@ -10,12 +11,15 @@ import {
   CircleUserRound,
   IdCard,
   LayoutGrid,
+  Moon,
   QrCode,
   type LucideIcon,
   PenLine,
+  Plus,
   ScanLine,
   Share,
   SlidersHorizontal,
+  Sun,
 } from 'lucide-react';
 
 type NavItem = {
@@ -40,8 +44,16 @@ const links: NavItem[] = [
 /** Where files can be shared, that takes the place of the passport photo. */
 const sharing = links.map((l): NavItem => (l.to === '/passport-photo' ? { to: '/share', label: 'Share', more: ' files', icon: Share } : l));
 
+/** A phone has room for this many, and a plus with the rest behind it. */
+const ON_A_PHONE = 3;
+
 export function AppNav() {
   const config = useConfig();
+  const { pathname } = useLocation();
+  const more = React.useRef<HTMLDialogElement>(null);
+  React.useEffect(() => more.current?.close(), [pathname]);
+  const tools = config?.sharing ? sharing : links;
+  const rest = tools.slice(ON_A_PHONE);
   return (
     <header className="ws-shell-header">
       <a className="ws-skip" href="#workspace-start">
@@ -56,13 +68,17 @@ export function AppNav() {
       </NavLink>
       <span className="ws-rail-label">Workspace</span>
       <nav className="ws-top" aria-label="Main navigation">
-        {(config?.sharing ? sharing : links).map(({ to, label, more, icon: Icon, end }) => (
-          <NavLink key={to} to={to} end={end}>
+        {tools.map(({ to, label, more: full, icon: Icon, end }, i) => (
+          <NavLink key={to} to={to} end={end} className={i < ON_A_PHONE ? undefined : 'is-more'}>
             <Icon size={19} strokeWidth={1.7} />
-            <span>{label}{more && <span className="ws-more-name">{more}</span>}</span>
+            <span>{label}{full && <span className="ws-more-name">{full}</span>}</span>
           </NavLink>
         ))}
+        <button type="button" className={`ws-plus${rest.some((l) => l.to === pathname) ? ' is-on' : ''}`} aria-label="More tools" aria-haspopup="dialog" onClick={() => more.current?.showModal()}><span><Plus size={28} strokeWidth={2.2} aria-hidden="true" /></span></button>
       </nav>
+      <dialog ref={more} className="ws-tools" aria-label="More tools" onClick={(e) => e.currentTarget.close()}>
+        {rest.map(({ to, label, more: full, icon: Icon }) => <NavLink key={to} to={to}><Icon size={26} strokeWidth={1.6} aria-hidden="true" />{label}{full}</NavLink>)}
+      </dialog>
       {/* About and Docs live in the top bar now; the sidebar stays focused on the tools. */}
       {/* Signed-in people reach their account here; sign-in lives in the top bar. */}
       {config?.signIn && config.user && (
@@ -79,6 +95,13 @@ export function AppNav() {
       )}
     </header>
   );
+}
+
+function ThemeSwitch() {
+  const light = useTheme() === 'light';
+  const Icon = light ? Moon : Sun;
+  const name = light ? 'Dark theme' : 'Light theme';
+  return <button type="button" className="ws-theme" aria-label={name} title={name} onClick={() => setTheme(light ? 'dark' : 'light')}><Icon size={18} strokeWidth={1.8} aria-hidden="true" /></button>;
 }
 
 /** Beside the sidebar on a computer; part of the one slim bar at the top on phones and tablets. */
@@ -102,6 +125,7 @@ export function TopBar() {
         <NavLink className="ws-topbar-more" to="/docs">Docs</NavLink>
       </span>
       <span className="ws-topbar-group ws-topbar-right">
+        <ThemeSwitch />
         {config?.signIn && (config.user ? <NavLink to="/account">Account</NavLink> : (
           <>
             <NavLink to={withNext('/signin', pathname)}>Sign in</NavLink>

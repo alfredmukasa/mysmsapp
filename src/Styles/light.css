@@ -1,0 +1,56 @@
+/* The cream theme. Dark is the default and lives in workspace.css; this file only says what is different. */
+:root[data-theme="light"] {
+  --surface: #fffefa;
+  --bg: #fdfaf1;
+  --subtle: rgba(128, 96, 20, .05);
+  --hover: rgba(128, 96, 20, .1);
+  --ink: #1f1c15;
+  --muted: #6a6352;
+  --line: rgba(74, 58, 22, .15);
+  --line-strong: rgba(74, 58, 22, .36);
+  --press: #1f1c15;
+  --press-hover: #454034;
+  --accent: 37, 99, 235;
+  --accent-ink: #1d4ed8;
+  --bs-link-color-rgb: 31, 28, 21;
+  --bs-link-hover-color-rgb: 106, 99, 82;
+  --bs-body-bg: #fdfaf1;
+  --bs-body-color: #1f1c15;
+  color-scheme: light;
+  --tint: 128, 96, 20;
+  --shade: 74, 54, 16; --deep: .26; --veil: .55;
+  --on-ink: #fffdf6; --ink-hover: #3b3629; --on-accent: #fff;
+  --menu: #fffefa; --pop: #fffefa; --raised: #fffefa; --bar-fill: #fdfaf1;
+  --well: #fffefa; --well-deep: rgba(128, 96, 20, .09);
+  --good: #0c7040; --bad: #a3261d; --danger: #b3261e;
+  --tabs-fill: rgba(253, 250, 241, .95); --tick-edge: #fbf6e8;
+}
+/* Green on your own machine here too: the green of the logo. */
+:root[data-theme="light"][data-copy="local"] { --accent: 1, 142, 65; --accent-ink: #0a6b36; }
+
+[data-theme="light"] .app-shell {
+  background: radial-gradient(ellipse 55% 70% at 100% 38%, #fffefb, transparent 72%), linear-gradient(180deg, #fefcf6 0%, #fdfaf1 55%, #fbf6e9 100%);
+  background-attachment: fixed;
+}
+[data-theme="light"] .ws-topbar.is-scrolled { background: linear-gradient(to bottom, rgba(254,252,246,.97) 0%, rgba(254,252,246,.88) 50%, rgba(254,252,246,0) 100%); }
+@media (max-width: 1024px) { [data-theme="light"] .ws-topbar.is-scrolled { background: var(--bar-fill); } }
+[data-theme="light"] .auth-header { background: rgba(254,252,246,.88); }
+[data-theme="light"] .ws-overlay { background: rgba(253,250,241,.9); }
+[data-theme="light"] .ws-btn-caret { border-left-color: rgba(255,255,255,.24); }
+[data-theme="light"] .ws-bar i.is-live { background: linear-gradient(90deg, #9a917c, #1f1c15, #9a917c); background-size: 200% 100%; }
+[data-theme="light"] .ws-settings .form-range::-webkit-slider-thumb { background: var(--ink); }
+[data-theme="light"] .ws-settings .form-range::-moz-range-thumb { background: var(--ink); }
+[data-theme="light"] .acc-input input:-webkit-autofill { box-shadow: inset 0 0 0 99px #f4eedd; }
+[data-theme="light"] .mp-stage { background: linear-gradient(180deg, #f6f0df, #efe7d0); }
+[data-theme="light"] .rd-sheet { background: #fbf6e9; }
+[data-theme="light"] .sh-paper { fill: #fff; stroke: #cdbf9c; stroke-width: 1.4; }
+[data-theme="light"] .tl-crop canvas { background: repeating-conic-gradient(#ebe3cd 0 25%, #f8f2e1 0 50%) 0 0 / 18px 18px; }
+[data-theme="light"] .ff-line i { background: radial-gradient(closest-side, rgb(var(--accent)) 35%, transparent); }
+[data-theme="light"] .ac-place input { accent-color: var(--ink); }
+
+/* Pale words need to be darker on cream. */
+[data-theme="light"] :is(.acc-badge.is-on, .adm-chip-paid, .acc-list svg, .ph-say > svg, .ph-checks .is-fine svg) { color: var(--good); }
+[data-theme="light"] .adm-chip-comp { color: #1d4ed8; }
+[data-theme="light"] .adm-chip-suspended { color: var(--danger); }
+[data-theme="light"] :is(.adm-chip-free-used, .adm-warn, .ph-say.is-stop, .ph-stop, .ph-say.is-stop > svg, .ph-checks .is-check, .ph-checks .is-check svg, .ph-unread) { color: #7d4b00; }
+[data-theme="light"] .sc-n i { background: #b46a00; }
