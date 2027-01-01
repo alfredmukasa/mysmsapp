@@ -4,7 +4,7 @@ import { asPhoto, facePhoto } from './made';
 
 const PAGES: Array<[string, RegExp]> = [
   ['/', /./], ['/messages', /^Messages$/], ['/messages/generate', /^Messages$/], ['/video-downloader', /^Video Studio$/], ['/about', /./],
-  ['/passport-photo', /^Passport photo$/], ['/scan', /^Scan a document$/], ['/qr-code', /^QR code$/], ['/tools/web', /^QR code$/], ['/tools', /./],
+  ['/passport-photo', /^Passport photo$/], ['/scan', /^Scan a document$/], ['/qr-code', /^QR code$/], ['/share', /^(Share files|Sharing files is off right now)$/], ['/compress', /^Compress files$/], ['/tools/web', /^QR code$/], ['/tools', /./],
 ];
 
 for (const [path, heading] of PAGES) {
@@ -69,7 +69,9 @@ test('missing pages show the 404 view, missing API routes are JSON', async ({ pa
 test('navigation moves between tools', async ({ page }) => {
   await page.goto('/');
   const nav = page.getByRole('navigation', { name: 'Main navigation' });
-  await expect(nav.getByRole('link')).toHaveText(['Convert', 'Passport photo', 'Scan a document', 'QR code', 'Video', 'Messages']);
+  // Sharing takes the place of passport photos where it is switched on.
+  const { sharing } = await (await page.request.get('/api/config')).json();
+  await expect(nav.getByRole('link')).toHaveText(['Convert', sharing ? 'Share files' : 'Passport photo', 'Compress', 'Scan a document', 'QR code', 'Video', 'Messages']);
   // Nothing in the menu may be cut off, also where it is a bar at the bottom of a phone.
   expect(await nav.locator('a > span').evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent))).toEqual([]);
   await nav.getByRole('link', { name: 'Video' }).click();

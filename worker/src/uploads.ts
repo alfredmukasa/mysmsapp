@@ -6,7 +6,7 @@
 import type { User } from './auth.ts';
 import { ApiError, DAY_MS, countUse, int, json, readJson, str } from './http.ts';
 import { cleanName, kindOf } from './files.ts';
-import { TIERS, allow, tierOf } from './plan.ts';
+import { RANK, TIERS, allow, tierOf } from './plan.ts';
 
 export type Upload = {
   id: string; user_id: string; purpose: string; file_name: string; size: number; part_size: number;
@@ -25,11 +25,11 @@ const CONVERT_EXT = /\.(docx?|docm|dotx?|odt|rtf|txt|md|csv|xlsx?|xlsm|ods|pptx?
 export const limits = (env: Env) => ({
   transcribe: int(env.MAX_TRANSCRIBE_MB, 1024) * MB,
   convert: int(env.MAX_CONVERT_MB, 100) * MB,
-  /** The same for people on Max. */
+  /** The same for people on Max and Premium. */
   convertMax: Math.max(int(env.MAX_CONVERT_MB, 100), int(env.MAX_PLAN_CONVERT_MB, 1024)) * MB,
 });
 /** The largest document this person may convert on the server. */
-export const convertLimit = async (env: Env, user: User) => ((await tierOf(env, user)) === 'max' ? limits(env).convertMax : limits(env).convert);
+export const convertLimit = async (env: Env, user: User) => (RANK[await tierOf(env, user)] >= RANK.max ? limits(env).convertMax : limits(env).convert);
 
 const partCount = (u: Upload) => Math.ceil(u.size / u.part_size);
 const partLength = (u: Upload, n: number) => (n < partCount(u) ? u.part_size : u.size - (partCount(u) - 1) * u.part_size);

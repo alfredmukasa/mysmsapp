@@ -3,6 +3,7 @@ import { DAY_MS, log } from './http.ts';
 import { recheckPlans } from './billing.ts';
 import { requeue, type Job } from './jobs.ts';
 import { giveBack } from './plan.ts';
+import { sweepTransfers } from './transfers.ts';
 import { deleteUpload, type Upload } from './uploads.ts';
 
 const QUEUE_LOST_MS = 2 * 60_000;
@@ -44,6 +45,7 @@ export async function sweep(env: Env, now = Date.now()): Promise<void> {
     if (keys.length) await env.FILES.delete(keys);
     for (const s of results) await env.DB.prepare('DELETE FROM shares WHERE id = ?').bind(s.id).run();
   });
+  await step('transfers', () => sweepTransfers(env, now));
   await step('plans', () => recheckPlans(env, now));
   await step('accounts', async () => {
     const time = new Date(now).toISOString();

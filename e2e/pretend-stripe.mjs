@@ -16,7 +16,7 @@ export function pretendStripe({ payUrl = 'https://checkout.stripe.com/c/pay' } =
   // Never repeated, also not after a restart: the local database remembers the old ones.
   const run = Math.random().toString(36).slice(2, 10);
   const id = (kind) => `${kind}_test_${run}${(n += 1)}`;
-  const s = { prices: [], customers: [], subscriptions: [], sessions: [], portals: [], cardFails: false, calls: [], down: false, keys: new Map() };
+  const s = { prices: [], customers: [], subscriptions: [], sessions: [], portals: [], cardFails: false, calls: [], down: false, keys: new Map(), changes: new Map() };
   const list = (data) => ({ object: 'list', data, has_more: false });
   const get = (all, key) => all.find((x) => x.id === key);
 
@@ -53,7 +53,8 @@ export function pretendStripe({ payUrl = 'https://checkout.stripe.com/c/pay' } =
     if (kind === 'billing_portal/configurations') return method === 'GET' ? list(s.portals) : make(s.portals, { id: id('bpc'), object: 'billing_portal.configuration', metadata: { app: q.get('metadata[app]'), version: q.get('metadata[version]') } });
     if (kind === 'billing_portal/sessions' && !get(s.customers, q.get('customer'))) return null;
     if (kind === 'billing_portal/sessions' && q.get('flow_data[type]')) {
-      s.change = { subscription: q.get('flow_data[subscription_update_confirm][subscription]'), price: q.get('flow_data[subscription_update_confirm][items][0][price]') };
+      s.change = { customer: q.get('customer'), subscription: q.get('flow_data[subscription_update_confirm][subscription]'), price: q.get('flow_data[subscription_update_confirm][items][0][price]') };
+      s.changes.set(s.change.customer, s.change);
       return { id: id('bps'), object: 'billing_portal.session', url: `${payUrl.replace(/\/[^/]*$/, '/change')}/${q.get('customer')}?back=${encodeURIComponent(q.get('flow_data[after_completion][redirect][return_url]'))}` };
     }
     if (kind === 'billing_portal/sessions') return { id: id('bps'), object: 'billing_portal.session', url: `${payUrl.replace(/\/[^/]*$/, '/manage')}/${q.get('customer')}?back=${encodeURIComponent(q.get('return_url'))}` };
@@ -91,10 +92,11 @@ export function pretendStripe({ payUrl = 'https://checkout.stripe.com/c/pay' } =
       if (sub?.status !== 'incomplete') throw new Error('That payment is closed.');
       return Object.assign(sub, { status: 'active' });
     },
-    /** Agreeing to the change on Stripe's page. */
-    change() {
-      const sub = get(s.subscriptions, s.change.subscription);
-      sub.items.data[0].price = get(s.prices, s.change.price);
+    /** Agreeing to the change on Stripe's page. Without a customer: the change asked for last. */
+    change(customer = s.change.customer) {
+      const wanted = s.changes.get(customer);
+      const sub = get(s.subscriptions, wanted.subscription);
+      sub.items.data[0].price = get(s.prices, wanted.price);
       return sub;
     },
     event: (type, object) => JSON.stringify({ id: id('evt'), object: 'event', type, created: now(), data: { object } }),

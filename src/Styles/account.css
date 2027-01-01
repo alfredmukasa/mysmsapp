@@ -169,4 +169,10 @@
 /* Pricing with three plans */
 .price-grid.has-max { grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
 @media (max-width: 1180px) { .price-grid.has-max { grid-template-columns: minmax(0, 1fr); width: min(520px, 100%); } }
+.price-grid.has-four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 1560px) { .price-grid.has-four { grid-template-columns: repeat(2, minmax(0, 1fr)); width: min(900px, 100%); } }
+@media (max-width: 720px) { .price-grid.has-four { grid-template-columns: minmax(0, 1fr); width: min(520px, 100%); } }
 @media (max-width: 359px) { .ac-tiles { gap: 6px; } .ac-tiles li { padding: 10px 7px; } .ac-tiles b { font-size: 12.5px; } }
+.adm-report h3 { overflow-wrap: anywhere; }
+.adm-report ul { margin: 12px 0; padding-left: 18px; color: var(--ink); font-size: 14px; }
+.adm-report-do { display: flex; flex-wrap: wrap; gap: 8px; }

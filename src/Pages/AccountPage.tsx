@@ -7,7 +7,7 @@ import { api, leavingNow, priceOf, refreshConfig, useConfig } from '../api/clien
 import { say } from '../workspace/account';
 import { ActivityPanel } from '../workspace/ActivityPanel';
 import { clearActivity, useActivity } from '../workspace/activity';
-import { TIER_NAME, keptFor, money, size, type Tier } from '../workspace/plan';
+import { RANK, TIER_NAME, keptFor, money, size, type Tier } from '../workspace/plan';
 import { Devices } from '../workspace/Devices';
 import { Field, Submit } from './AuthPage';
 
@@ -201,7 +201,7 @@ export default function AccountPage() {
   const owing = plan?.status === 'past_due' || plan?.status === 'unpaid';
   const { storage, today, saving } = account ?? {};
   const gift = account?.paid && (!plan?.active || plan.status === 'comp'); // an administrator, or a plan somebody gave them
-  const docLimit = tiers?.[tier].convertBytes ?? (tier === 'free' ? account?.free.bytes ?? 0 : config.uploads.maxConvertBytes);
+  const docLimit = tiers?.[tier]?.convertBytes ?? (tier === 'free' ? account?.free.bytes ?? 0 : config.uploads.maxConvertBytes);
   const mediaLimit = tier === 'free' ? account?.free.bytes ?? 0 : config.uploads.maxTranscribeBytes;
   const locked = tier === 'free' && !account?.freeLeft;
   const paidUse = (u?: Used) => (tier === 'free' ? (locked ? 'Free try used' : '1 free try') : u ? `${u.used} of ${u.limit} today` : 'Included');
@@ -266,10 +266,10 @@ export default function AccountPage() {
                   </p>
                 )}
               </div>
-              <p className="ac-cost"><strong>{tier === 'free' || (gift && !owing) ? '$0' : tier === 'max' && tiers ? money(tiers.max.cents) : priceOf(config)}</strong>{tier !== 'free' && !gift && ' a month'}</p>
+              <p className="ac-cost"><strong>{tier === 'free' || (gift && !owing) ? '$0' : tiers?.[tier] ? money(tiers[tier].cents) : priceOf(config)}</strong>{tier !== 'free' && !gift && ' a month'}</p>
             </div>
             <div className="ac-buttons">
-              {!owing && (tier === 'free' || (tier === 'monthly' && tiers && plan.active && !gift)) && <Link className="ws-btn ac-tiny" to="/pricing">Upgrade</Link>}
+              {!owing && (tier === 'free' || (RANK[tier] < RANK[tiers?.premium ? 'premium' : tiers ? 'max' : 'monthly'] && plan.active && !gift)) && <Link className="ws-btn ac-tiny" to="/pricing">Upgrade</Link>}
               {((plan.active && !gift) || owing) && <Submit type="button" className="ws-btn ws-btn-line ac-tiny" busy={busy === 'portal'} onClick={portal}>{owing ? 'Update card' : plan.ending ? 'Keep plan or change card' : 'Change card or cancel'}</Submit>}
             </div>
           </Section>

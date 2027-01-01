@@ -62,7 +62,8 @@ export default defineConfig(({ mode }) => {
       compatibilityFlags: ['nodejs_compat'],
       // `/s/*` is the public shared-message link: the Worker serves it with its own
       // Open Graph HTML so WhatsApp/Facebook/etc. can build a rich preview.
-      assets: { notFoundHandling: 'single-page-application', runWorkerFirst: ['/api/*', '/s/*'] },
+      // `/d/*` is a shared file's link: the same app, but the Worker adds its preview tags.
+      assets: { notFoundHandling: 'single-page-application', runWorkerFirst: ['/api/*', '/s/*', '/d/*'] },
       workersDev: true,
       previewUrls: false,
       // Query strings can carry links people paste, so they are kept out of logs.
@@ -95,6 +96,8 @@ export default defineConfig(({ mode }) => {
         STRIPE_PUBLISHABLE_KEY: bindings.text(setting('STRIPE_PUBLISHABLE_KEY')),
         // Where the phone app may sell plans itself: "ios", "android" or "ios,android". Empty: on the website only.
         APP_PAYMENTS: bindings.text(setting('APP_PAYMENTS')),
+        // Sending files with a link, and the Premium plan sold for it. Only exactly "on" switches it on; on this machine it is.
+        FILE_SHARING: bindings.text(setting('FILE_SHARING', local ? 'on' : 'off')),
         ADMIN_EMAILS: bindings.text(setting('ADMIN_EMAILS')),
         // Which sign-in/payment features were enabled at deploy. The admin Secrets panel reads this to
         // warn that a panel-set key is cleared on the next deploy unless its feature is on.
@@ -117,6 +120,7 @@ export default defineConfig(({ mode }) => {
         SERVICE_CONVERT: bindings.text(setting('SERVICE_CONVERT')),
         SERVICE_VIDEO: bindings.text(setting('SERVICE_VIDEO')),
         SERVICE_MESSAGES: bindings.text(setting('SERVICE_MESSAGES')),
+        SERVICE_SHARING: bindings.text(setting('SERVICE_SHARING')),
         MAINTENANCE: bindings.text(setting('MAINTENANCE')),
         // Lets the admin Secrets panel write sign-in and payment keys through the Cloudflare API.
         // The token is a secret the owner sets once; the account id and script name are plain text.
@@ -136,6 +140,8 @@ export default defineConfig(({ mode }) => {
         // scripts/deploy.mjs looks the real id up by name and passes it in.
         DB: bindings.d1({ name: name('db'), ...(databaseId ? { id: databaseId } : {}) }),
         FILES: bindings.r2({ name: name('files') }),
+        // The built site itself, so the Worker can add a shared file's preview to the page it sends.
+        ASSETS: bindings.assets(),
         JOBS: bindings.queue<{ jobId: string }>({ name: name('jobs') }),
       },
       triggers: [

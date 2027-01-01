@@ -53,16 +53,20 @@ export async function listFiles(request: Request, env: Env, user: User): Promise
   return json({ files: files.map((f) => ({ id: f.id, name: f.file_name, size: f.size, deletesAt: f.expires_at })) });
 }
 
+/** Always a download, never a page: the name and the bytes came from a person. */
+export function attachment(name: string): string {
+  const plain = name.replace(/[^\w .()-]/g, '_');
+  const full = encodeURIComponent(name.replace(/\p{Surrogate}/gu, '_')).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `attachment; filename="${plain}"; filename*=UTF-8''${full}`;
+}
+
 export async function downloadFile(env: Env, user: User, id: string): Promise<Response> {
   const row = await env.DB.prepare(`SELECT * FROM uploads WHERE id = ? AND user_id = ? AND purpose = 'keep' AND status = 'ready' AND expires_at > ?`).bind(id, user.id, Date.now()).first<Upload>();
   const object = row && await env.FILES.get(row.r2_key);
   if (!row || !object) throw new ApiError(404, 'This file is no longer stored.', 'not_found');
-  // Always a download, never a page: the name and bytes came from a person.
-  const plain = row.file_name.replace(/[^\w .()-]/g, '_');
-  const full = encodeURIComponent(row.file_name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
   return new Response(object.body, { headers: {
     'Content-Type': 'application/octet-stream', 'Content-Length': String(object.size), 'Cache-Control': 'private, no-store',
-    'Content-Disposition': `attachment; filename="${plain}"; filename*=UTF-8''${full}`,
+    'Content-Disposition': attachment(row.file_name),
   } });
 }
 

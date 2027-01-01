@@ -242,7 +242,7 @@ describe('the code', () => {
   it('puts nothing into a query but these fixed pieces', () => {
     const sources = import.meta.glob<string>('../src/*.ts', { query: '?raw', import: 'default', eager: true });
     expect(Object.keys(sources).length).toBeGreaterThan(15);
-    const allowed = ['KINDS', 'ACTIVE', 'ph', 'ids', 'TIERS.max.cents', 'TIERS.monthly.cents', 'binds.push(search)', 'binds.length', 'binds.push(now)', 'binds.push(SIZE + 1)', 'binds.push(page * SIZE)'];
+    const allowed = ['KINDS', 'ACTIVE', 'ph', 'ids', 'TIERS.premium.cents', 'TIERS.max.cents', 'TIERS.monthly.cents', 'binds.push(search)', 'binds.length', 'binds.push(now)', 'binds.push(SIZE + 1)', 'binds.push(page * SIZE)'];
     for (const [file, text] of Object.entries(sources)) {
       for (const [query] of text.matchAll(/`[^`]*\b(?:SELECT|INSERT INTO|UPDATE|DELETE FROM)\b(?:[^`$]|\$\{(?:[^{}`]|`[^`]*`)*\}|\$)*`/g)) {
         for (const [, piece] of query.matchAll(/\$\{((?:[^{}`]|`[^`]*`)*)\}/g)) expect(allowed, `${file}: \${${piece}}`).toContain(piece);

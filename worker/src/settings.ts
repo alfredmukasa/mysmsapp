@@ -8,7 +8,7 @@
 /** Numeric limits an administrator may tune without a redeploy. */
 const NUMERIC = ['FREE_MAX_MB', 'FREE_MAX_SECONDS', 'FREE_LINKS_DAILY', 'FREE_SITE_DAILY', 'JOBS_USER_DAILY', 'MEDIA_USER_DAILY', 'CONVERT_USER_DAILY', 'MAX_TRANSCRIBE_MB', 'MAX_CONVERT_MB', 'SHARE_SITE_DAILY', 'MAIL_SITE_DAILY'] as const;
 /** On/off switches for whole services, plus a site-wide maintenance pause. */
-const FLAGS = ['SERVICE_CONVERT', 'SERVICE_VIDEO', 'SERVICE_MESSAGES', 'MAINTENANCE'] as const;
+const FLAGS = ['SERVICE_CONVERT', 'SERVICE_VIDEO', 'SERVICE_MESSAGES', 'SERVICE_SHARING', 'MAINTENANCE'] as const;
 /** Free-text settings that are safe to show (never secret). */
 const TEXT = ['SUPPORT_EMAIL'] as const;
 
@@ -21,7 +21,7 @@ export const settingKind = (k: SettingKey): 'number' | 'flag' | 'text' =>
 
 const get = (env: Env, key: string): string => String((env as unknown as Record<string, unknown>)[key] ?? '');
 /** A whole service is on unless explicitly switched off. */
-export const serviceOn = (env: Env, name: 'CONVERT' | 'VIDEO' | 'MESSAGES'): boolean => get(env, `SERVICE_${name}`) !== 'off';
+export const serviceOn = (env: Env, name: 'CONVERT' | 'VIDEO' | 'MESSAGES' | 'SHARING'): boolean => get(env, `SERVICE_${name}`) !== 'off';
 export const maintenanceOn = (env: Env): boolean => get(env, 'MAINTENANCE') === 'on';
 
 const TTL_MS = 15_000;

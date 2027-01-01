@@ -1,6 +1,6 @@
 /** The part of the account page that shows what someone has done and used on this device. */
 import React, { useState } from 'react';
-import { CirclePlay, IdCard, MessageSquareText, QrCode, RefreshCw, ScanLine, type LucideIcon } from 'lucide-react';
+import { ChevronsDownUp, CirclePlay, IdCard, MessageSquareText, QrCode, RefreshCw, ScanLine, type LucideIcon } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { clearActivity, type Activity } from './activity';
 import { size } from './plan';
@@ -9,6 +9,7 @@ type Place = { title: string; to: string; Icon: LucideIcon };
 const PLACES = new Map<string, Place>([
   ['convert', { title: 'Convert', to: '/', Icon: RefreshCw }],
   ['passport-photo', { title: 'Passport photo', to: '/passport-photo', Icon: IdCard }],
+  ['compress', { title: 'Compress', to: '/compress', Icon: ChevronsDownUp }],
   ['scan', { title: 'Scan a document', to: '/scan', Icon: ScanLine }],
   ['qr-code', { title: 'QR code', to: '/qr-code', Icon: QrCode }],
   ['video', { title: 'Video Studio', to: '/video-downloader', Icon: CirclePlay }],

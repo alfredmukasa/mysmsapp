@@ -275,6 +275,35 @@ describe('the monthly plan', () => {
     expect([stripe.state.sessions.length, stripe.state.subscriptions.length]).toEqual([sessions, 1]);
   });
 
+  it('can be Premium, which is never mistaken for a smaller plan', async () => {
+    const GB = 1024 * MB;
+    const app = await freeApp({ ...keys, ADMIN_EMAILS: 'owner@example.test' });
+    await app.post('/api/billing/checkout', { plan: 'premium' }, free);
+    expect(stripe.state.prices).toMatchObject([{ unit_amount: 2500, currency: 'usd', interval: 'month', product: { name: 'Stationarry Premium plan' } }]);
+    await tell(app, 'customer.subscription.created', stripe.pay(last()));
+    expect(await plan(app)).toMatchObject({ paid: true, tier: 'premium', storage: { limit: 15 * GB }, plan: { cents: 2500 } });
+    expect((await app.post('/api/transfers', { name: 'a.zip', size: 100 * GB, packed: true }, free)).status).toBe(201);
+    expect((await app.post('/api/uploads', { purpose: 'convert', name: 'big.docx', size: GB }, free)).status).toBe(201); // everything in Max
+    for (const smaller of ['monthly', 'max', 'premium']) expect((await body(app.post('/api/billing/checkout', { plan: smaller }, free))).code, smaller).toBe('has_plan');
+    const owner = { user: 'owner@example.test' };
+    expect((await body(app.call('/api/admin/overview', owner))).mrrCents).toBe(2500);
+    expect((await body(app.call('/api/admin/payments', owner))).counts.mrrCents).toBe(2500);
+  });
+
+  it('changes up to Premium from either smaller plan, on Stripe’s page and in the phone app', async () => {
+    for (const from of ['monthly', 'max']) {
+      stripe = pretendStripe({ payUrl: 'https://pay.example.test/checkout' });
+      const app = await freeApp(keys);
+      await app.post('/api/billing/checkout', { plan: from }, free);
+      await tell(app, 'customer.subscription.created', stripe.pay(last()));
+      expect((await body(app.post('/api/billing/checkout', { plan: 'premium' }, free))).url, from).toContain('/change/');
+      await tell(app, 'customer.subscription.updated', stripe.change());
+      expect(await plan(app), from).toMatchObject({ tier: 'premium' });
+      expect(stripe.state.subscriptions.length, from).toBe(1);
+      await app.env.DB.prepare('DELETE FROM subscriptions').run();
+    }
+  });
+
   it('lets somebody pick the other plan before paying, and only one can be paid', async () => {
     const app = await freeApp(keys);
     const monthly = await buy(app);
@@ -333,6 +362,10 @@ describe('the monthly plan', () => {
       expect(await change(shown.at)).toMatchObject({ active: true, cents: 1500 });
       expect(await plan(app)).toMatchObject({ tier: 'max' });
       expect(subs().length).toBe(1);
+      const next = (at?: number) => body(app.post('/api/billing/upgrade', { plan: 'premium', ...(at ? { at } : {}) }, free));
+      expect(await next((await next()).at)).toMatchObject({ active: true, cents: 2500 });
+      expect(await plan(app)).toMatchObject({ tier: 'premium' });
+      expect((await change()).code).toBe('not_monthly'); // not back down to Max
     });
 
     it('can be ended for the end of the month, and kept after all', async () => {

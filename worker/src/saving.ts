@@ -42,13 +42,14 @@ async function keyFor(env: Env, use: 'state' | 'token') {
   return use === 'state' ? crypto.subtle.importKey('raw', raw, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify'])
     : crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
 }
-async function seal(env: Env, userId: string, text: string): Promise<string> {
+/** `owner` is whom or what it belongs to: what was locked for one cannot be opened for another. */
+export async function seal(env: Env, owner: string, text: string): Promise<string> {
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  return `${b64(iv)}.${b64(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: bytes.encode(userId) }, await keyFor(env, 'token'), bytes.encode(text)))}`;
+  return `${b64(iv)}.${b64(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: bytes.encode(owner) }, await keyFor(env, 'token'), bytes.encode(text)))}`;
 }
-async function unseal(env: Env, userId: string, sealed: string): Promise<string> {
+export async function unseal(env: Env, owner: string, sealed: string): Promise<string> {
   const [iv, data] = sealed.split('.').map(unb64);
-  return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData: bytes.encode(userId) }, await keyFor(env, 'token'), data));
+  return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData: bytes.encode(owner) }, await keyFor(env, 'token'), data));
 }
 
 /* ---- connecting ---- */

@@ -6,6 +6,7 @@ import { storageView } from './files.ts';
 import { ApiError, int, json, readJson, str } from './http.ts';
 import { freeLimits, standing, tierOf } from './plan.ts';
 import { dropDrive, savingView } from './saving.ts';
+import { dropTransfersOf } from './transfers.ts';
 import { deleteUpload, type Upload } from './uploads.ts';
 
 export async function accountView(env: Env, user: User): Promise<Response> {
@@ -45,5 +46,6 @@ export async function removeUserData(env: Env, userId: string): Promise<void> {
   }
   const { results: uploads } = await env.DB.prepare(`SELECT * FROM uploads WHERE user_id = ? AND status != 'deleted'`).bind(userId).all<Upload>();
   for (const upload of uploads) await deleteUpload(env, upload);
+  await dropTransfersOf(env, userId);
   await env.DB.batch([env.DB.prepare('DELETE FROM uploads WHERE user_id = ?').bind(userId), env.DB.prepare('DELETE FROM usage_daily WHERE user_id = ?').bind(userId)]);
 }

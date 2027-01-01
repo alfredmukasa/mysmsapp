@@ -182,7 +182,9 @@ test.describe('Max', () => {
     await button(page, 'Change to Max').click();
     await expect(page.getByText('Max subscription')).toBeVisible();
     await expect(page.getByText('of 15 GB used')).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Upgrade' })).toHaveCount(0);
+    // Premium is above Max, and is on sale only where files can be shared.
+    const { plan } = await (await page.request.get('/api/config')).json();
+    await expect(page.getByRole('link', { name: 'Upgrade' })).toHaveCount(plan.tiers.premium ? 1 : 0);
   });
 
   test('a click right after paying is not undone when the page finishes checking', async ({ page }) => {

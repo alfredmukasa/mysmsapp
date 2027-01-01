@@ -1,5 +1,5 @@
 /** What each plan includes, in words. Used by the pricing and account pages. */
-import type { AppConfig } from '../api/client';
+import type { AppConfig, TierId } from '../api/client';
 
 const MB = 1024 ** 2;
 const GB = 1024 ** 3;
@@ -12,15 +12,23 @@ export const minutes = (seconds: number) => `${Math.round(seconds / 60)} minute$
 export const keptFor = (hours: number) => (hours <= 24 ? `${hours} hours` : `${Math.round(hours / 24)} days`);
 export const money = (cents: number) => `$${cents % 100 ? (cents / 100).toFixed(2) : cents / 100}`;
 
-export type Tier = 'free' | 'monthly' | 'max';
-export const TIER_NAME: Record<Tier, string> = { free: 'Free', monthly: 'Monthly', max: 'Max' };
+export type Tier = TierId;
+export const TIER_NAME: Record<Tier, string> = { free: 'Free', monthly: 'Monthly', max: 'Max', premium: 'Premium' };
+/** From the smallest plan to the largest. */
+export const RANK: Record<Tier, number> = { free: 0, monthly: 1, max: 2, premium: 3 };
 
+/** Only where files can be sent with a link. */
+const shareLine = (config: AppConfig | null | undefined, tier: Tier) => {
+  const bytes = config?.sharing ? config.plan?.tiers?.[tier]?.shareBytes : 0;
+  return bytes ? [`Share files up to ${size(bytes)}`] : [];
+};
 const storageLine = (config: AppConfig | null | undefined, tier: Tier) => {
   const t = config?.plan?.tiers?.[tier];
   return t ? [`${size(t.storageBytes)} of storage, files kept ${keptFor(t.keepHours)}`] : [];
 };
 
 export const planPoints = (config: AppConfig | null | undefined) => [
+  ...shareLine(config, 'monthly'),
   ...storageLine(config, 'monthly'),
   'Video links, downloads and transcripts',
   'Word, Excel, PowerPoint and photo formats',
@@ -28,14 +36,21 @@ export const planPoints = (config: AppConfig | null | undefined) => [
   'Cancel any time',
 ];
 export const maxPoints = (config: AppConfig | null | undefined) => [
+  ...shareLine(config, 'max'),
   ...storageLine(config, 'max'),
   'Everything in the monthly plan',
   `Any single file up to ${size(config?.plan?.tiers?.max?.fileBytes ?? GB)}`,
   'Cancel any time',
 ];
+export const premiumPoints = (config: AppConfig | null | undefined) => [
+  ...shareLine(config, 'premium'),
+  'Everything in Max',
+  'Cancel any time',
+];
 export const freePoints = (config: AppConfig | null | undefined) => [
   ...storageLine(config, 'free'),
   `One file up to ${size(config?.plan?.freeBytes ?? 25 * MB)}, or one recording up to ${minutes(config?.plan?.freeSeconds ?? 300)}`,
+  ...shareLine(config, 'free'),
   'Works with every tool',
   'No card needed',
 ];

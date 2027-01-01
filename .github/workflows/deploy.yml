@@ -52,6 +52,8 @@ jobs:
           APPLE_SIGN_IN: ${{ vars.APPLE_SIGN_IN }}
           FACEBOOK_SIGN_IN: ${{ vars.FACEBOOK_SIGN_IN }}
           PAYMENTS: ${{ vars.PAYMENTS }}
+          # Files sent with a link, and the Premium plan. Stays off until this is exactly "on".
+          FILE_SHARING: ${{ vars.FILE_SHARING }}
           # The whole `.secrets.<environment>` file, AUTH_SECRET included, as one secret.
           APP_SECRETS: ${{ secrets.APP_SECRETS }}
           ADMIN_EMAILS: ${{ secrets.ADMIN_EMAILS }}

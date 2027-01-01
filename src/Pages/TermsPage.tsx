@@ -49,10 +49,18 @@ const TermsPage = () => {
             see the files this app puts there, and you can disconnect it at any time. We do not sell
             your data or use your files to train models.
           </p>
+          {config?.sharing && (
+            <p>
+              When you share a file with a link, anyone who has the link, and the code if you asked for one, can download
+              it until the link ends. We then delete it. Share only what you have the right to share: nothing that breaks
+              copyright, the law or somebody&rsquo;s privacy, and nothing that harms a device. Every link has a Report button.
+              We may look at a reported file, stop its link, and close the account that shared it.
+            </p>
+          )}
 
           <h2>5. Plans and payment</h2>
           <p>
-            The monthly plan costs {priceOf(config)} a month{config?.plan?.tiers ? ` and Max costs ${money(config.plan.tiers.max.cents)} a month` : ''}. Plans are
+            The monthly plan costs {priceOf(config)} a month{config?.plan?.tiers ? `, Max costs ${money(config.plan.tiers.max.cents)}${config.plan.tiers.premium ? ` and Premium costs ${money(config.plan.tiers.premium.cents)}` : ''} a month` : ''}. Plans are
             billed through Stripe. A plan renews
             automatically each month until you cancel, which you can do at any time from your{' '}
             <Link to="/account">account</Link>; your access then continues to the end of the paid period.

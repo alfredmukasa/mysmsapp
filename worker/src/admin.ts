@@ -7,8 +7,9 @@ import { isAdmin, providers, requireFresh, type User } from './auth.ts';
 import { removeUserData } from './account.ts';
 import { endPlan, paymentsReady } from './billing.ts';
 import { ApiError, int, json, readJson, str } from './http.ts';
-import { PLAN, TIERS, personOf } from './plan.ts';
+import { PLAN, TIERS, personOf, sharingOffered, tierNamed } from './plan.ts';
 import { isSettingKey, maintenanceOn, putSetting, serviceOn, settingKind, settingsView } from './settings.ts';
+import { listReports, settleReport } from './transfers.ts';
 import { cfSecretsStatus, cfSetSecret, isCfSecretKey } from './cloudflare.ts';
 
 export const requireAdmin = (user: User) => {
@@ -35,7 +36,7 @@ async function overview(env: Env): Promise<Response> {
     env.DB.prepare('SELECT COUNT(*) AS n FROM free_tries WHERE use_id IS NOT NULL').first<{ n: number }>(),
     env.DB.prepare(`SELECT COUNT(*) AS n FROM jobs WHERE status IN ('queued','running')`).first<{ n: number }>(),
     env.DB.prepare(`SELECT COALESCE(SUM(u.count),0) AS n FROM usage_daily u JOIN "user" US ON US.id = u.user_id WHERE u.day = ?1 AND u.kind IN ('convert','media','transcribe','share')`).bind(today()).first<{ n: number }>(),
-    env.DB.prepare(`SELECT COALESCE(SUM(CASE tier WHEN 'max' THEN ${TIERS.max.cents} ELSE ${TIERS.monthly.cents} END), 0) AS n FROM subscriptions WHERE paid_until > ?1 AND customer_id IS NOT NULL AND status != 'comp'`).bind(now).first<{ n: number }>(),
+    env.DB.prepare(`SELECT COALESCE(SUM(CASE tier WHEN 'premium' THEN ${TIERS.premium.cents} WHEN 'max' THEN ${TIERS.max.cents} ELSE ${TIERS.monthly.cents} END), 0) AS n FROM subscriptions WHERE paid_until > ?1 AND customer_id IS NOT NULL AND status != 'comp'`).bind(now).first<{ n: number }>(),
   ]);
   const { results: recent } = await env.DB.prepare('SELECT email, createdAt FROM "user" ORDER BY createdAt DESC LIMIT 8').all<{ email: string; createdAt: string }>();
   const since = new Date(now - 13 * DAY).toISOString();
@@ -105,7 +106,7 @@ async function payments(env: Env): Promise<Response> {
   const active = subs.filter((s) => s.paid_until > now);
   const paying = active.filter((s) => s.customer_id && s.status !== 'comp');
   return json({
-    counts: { active: active.length, paying: paying.length, comp: active.length - paying.length, mrrCents: paying.reduce((sum, p) => sum + (p.tier === 'max' ? TIERS.max.cents : TIERS.monthly.cents), 0) },
+    counts: { active: active.length, paying: paying.length, comp: active.length - paying.length, mrrCents: paying.reduce((sum, p) => sum + TIERS[tierNamed(p.tier)].cents, 0) },
     stripeLive: paymentsReady(env),
     rows: subs.map((s) => ({ email: s.email, status: s.status, paidUntil: s.paid_until, comp: s.status === 'comp', viaStripe: Boolean(s.customer_id), cancelAtEnd: Boolean(s.cancel_at_end), updated: s.updated_at })),
   });
@@ -114,7 +115,7 @@ async function payments(env: Env): Promise<Response> {
 async function services(env: Env): Promise<Response> {
   return json({
     maintenance: maintenanceOn(env),
-    services: { convert: serviceOn(env, 'CONVERT'), video: serviceOn(env, 'VIDEO'), messages: serviceOn(env, 'MESSAGES') },
+    services: { convert: serviceOn(env, 'CONVERT'), video: serviceOn(env, 'VIDEO'), messages: serviceOn(env, 'MESSAGES'), ...(sharingOffered(env) ? { sharing: serviceOn(env, 'SHARING') } : {}) },
     // Health of the media container is fetched separately by the panel via /api/health/container.
   });
 }
@@ -199,6 +200,16 @@ async function revokePlan(env: Env, actor: User, request: Request): Promise<Resp
   return json({ ok: true });
 }
 
+/** The id is the link itself, so the log only says whose file it was. */
+async function settle(env: Env, actor: User, request: Request): Promise<Response> {
+  const body = await readJson(request);
+  const id = str(body.id);
+  const owner = await env.DB.prepare('SELECT user_id FROM transfers WHERE id = ?').bind(id).first<{ user_id: string }>();
+  await settleReport(env, id, str(body.action));
+  await record(env, actor, body.action === 'stop' ? 'stop_link' : 'ignore_reports', owner?.user_id ?? null, null);
+  return json({ ok: true });
+}
+
 async function setSuspended(env: Env, actor: User, request: Request): Promise<Response> {
   const body = await readJson(request);
   const id = str(body.userId);
@@ -240,6 +251,8 @@ export const adminRoutes: Route[] = [
   ['GET', /^\/api\/admin\/services$/, ({ env }) => services(env)],
   ['GET', /^\/api\/admin\/secrets$/, ({ env }) => secrets(env)],
   ['GET', /^\/api\/admin\/settings$/, ({ env }) => settings(env)],
+  ['GET', /^\/api\/admin\/reports$/, ({ env, request }) => listReports(request, env)],
+  ['POST', /^\/api\/admin\/reports$/, ({ env, user, request }) => settle(env, user, request)],
   ['GET', /^\/api\/admin\/logs$/, ({ env }) => logs(env)],
   ['POST', /^\/api\/admin\/settings$/, ({ env, user, request }) => putSettingAction(env, user, request)],
   ['POST', /^\/api\/admin\/secrets$/, ({ env, user, request }) => setSecretAction(env, user, request)],

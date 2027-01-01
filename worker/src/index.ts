@@ -9,9 +9,10 @@ import { cancelJob, claim, createJob, dispatchNext, jobEvents, jobResult, jobVie
 import { deleteFiles, downloadFile, listFiles } from './files.ts';
 import { disconnectDrive, driveUpload, finishDrive, savingView, setSaving, startDrive } from './saving.ts';
 import { cancelUpload, completeUpload, convertLimit, createUpload, deleteUpload, getUpload, limits, ownedUpload, putPart, type Upload } from './uploads.ts';
-import { PLAN, TIERS, freeLimits, giveBack, spend, standing, tierOf } from './plan.ts';
+import { PLAN, TIERS, freeLimits, giveBack, spend, sharingOffered, standing, tierOf, tiersOffered } from './plan.ts';
 import { createShare, shareCard, sharePage } from './share.ts';
 import { sweep } from './sweep.ts';
+import { TRANSFER_ID, completeTransfer, createTransfer, deleteTransfer, getTransfer, linkTransfer, listTransfers, openFile, openInfo, openTransfer, ownFile, putTransferPart, reportTransfer, transferPage } from './transfers.ts';
 import { adminRoutes, requireAdmin } from './admin.ts';
 import { maintenanceOn, serviceOn, withSettings } from './settings.ts';
 
@@ -57,14 +58,15 @@ async function config(request: Request, env: Env): Promise<Response> {
   const max = limits(env);
   const free = freeLimits(env);
   // How large a document each plan may convert on the server.
-  const convertBytes = { free: free.bytes, monthly: max.convert, max: max.convertMax };
+  const convertBytes = { free: free.bytes, monthly: max.convert, max: max.convertMax, premium: max.convertMax };
   const response = json({
     hosted: true,
     signIn,
     providers: signIn ? providers(env) : { google: false, apple: false, facebook: false },
     user: user && now ? { email: user.email, name: user.name, admin: user.admin, ...now, tier: await tierOf(env, user), saveTo: (await savingView(env, user.id)).to } : null,
-    plan: { cents: PLAN.cents, onSale: paymentsReady(env), inApp: appPayments(env), freeBytes: free.bytes, freeSeconds: free.seconds, tiers: Object.fromEntries((['free', 'monthly', 'max'] as const).map((t) => [t, { ...TIERS[t], convertBytes: convertBytes[t] }])) },
+    plan: { cents: PLAN.cents, onSale: paymentsReady(env), inApp: appPayments(env), freeBytes: free.bytes, freeSeconds: free.seconds, tiers: Object.fromEntries(tiersOffered(env).map((t) => [t, { ...TIERS[t], convertBytes: convertBytes[t] }])) },
     uploads: { sessions: true, directMaxBytes: DIRECT_MAX, maxTranscribeBytes: max.transcribe, maxConvertBytes: user ? await convertLimit(env, user) : max.convert },
+    ...(sharingOffered(env) && serviceOn(env, 'SHARING') ? { sharing: true } : {}),
     // Shown on the About/Contact page. Falls back to the sending address once email is set up.
     supportEmail: str(env.SUPPORT_EMAIL) || str(env.MAIL_FROM),
   });
@@ -148,6 +150,14 @@ const routes: Array<[string, RegExp, Handler]> = [
   ['PUT', new RegExp(`^/api/uploads/${ID}/parts/(\\d{1,4})$`), ({ request, env, user, p }) => putPart(request, env, user, p[0], Number(p[1]))],
   ['POST', new RegExp(`^/api/uploads/${ID}/complete$`), ({ env, user, p }) => completeUpload(env, user, p[0])],
   ['DELETE', new RegExp(`^/api/uploads/${ID}$`), ({ env, user, p }) => cancelUpload(env, user, p[0])],
+  ['POST', /^\/api\/transfers$/, ({ request, env, user }) => createTransfer(request, env, user)],
+  ['GET', /^\/api\/transfers$/, ({ request, env, user }) => listTransfers(request, env, user)],
+  ['GET', new RegExp(`^/api/transfers/${TRANSFER_ID}$`), ({ request, env, user, p }) => getTransfer(request, env, user, p[0])],
+  ['PUT', new RegExp(`^/api/transfers/${TRANSFER_ID}/parts/(\\d{1,4})$`), ({ request, env, user, p }) => putTransferPart(request, env, user, p[0], Number(p[1]))],
+  ['POST', new RegExp(`^/api/transfers/${TRANSFER_ID}/complete$`), ({ request, env, user, p }) => completeTransfer(request, env, user, p[0])],
+  ['POST', new RegExp(`^/api/transfers/${TRANSFER_ID}/link$`), ({ request, env, user, p }) => linkTransfer(request, env, user, p[0])],
+  ['GET', new RegExp(`^/api/transfers/${TRANSFER_ID}/file$`), ({ request, env, user, p }) => ownFile(request, env, user, p[0])],
+  ['DELETE', new RegExp(`^/api/transfers/${TRANSFER_ID}$`), ({ env, user, p }) => deleteTransfer(env, user, p[0])],
   ['GET', /^\/api\/jobs$/, ({ env, user }) => latestJob(env, user)],
   ['GET', new RegExp(`^/api/jobs/${ID}$`), async ({ env, user, p }) => json(jobView(await ownedJob(env, user, p[0])))],
   ['GET', new RegExp(`^/api/jobs/${ID}/events$`), async ({ request, env, user, p }) => jobEvents(env, (await ownedJob(env, user, p[0])).id, request.signal)],
@@ -171,7 +181,7 @@ const routes: Array<[string, RegExp, Handler]> = [
   ['POST', /^\/api\/connections\/google-drive\/upload$/, ({ request, env, user }) => driveUpload(request, env, user)],
   ['POST', /^\/api\/billing\/checkout$/, async ({ request, env, user }) => checkout(env, user, new URL(request.url).origin, (await readJson(request)).plan)],
   ['POST', /^\/api\/billing\/app$/, async ({ request, env, user }) => payInApp(env, user, (await readJson(request)).plan)],
-  ['POST', /^\/api\/billing\/upgrade$/, async ({ request, env, user }) => upgradeInApp(env, user, (await readJson(request)).at)],
+  ['POST', /^\/api\/billing\/upgrade$/, async ({ request, env, user }) => { const { at, plan } = await readJson(request); return upgradeInApp(env, user, at, plan); }],
   ['POST', /^\/api\/billing\/end$/, async ({ request, env, user }) => setEnding(env, user, (await readJson(request)).end)],
   ['POST', /^\/api\/billing\/portal$/, ({ request, env, user }) => portal(env, user, new URL(request.url).origin)],
   ['POST', /^\/api\/billing\/refresh$/, ({ env, user }) => refresh(env, user)],
@@ -183,6 +193,11 @@ const routes: Array<[string, RegExp, Handler]> = [
   // signed-in and same-site checks that requireUser applies to everything in this table.
   ...adminRoutes.map(([method, pattern, handler]): [string, RegExp, Handler] => [method, pattern, (c) => { requireAdmin(c.user); return handler(c); }]),
 ];
+
+const LINK = new RegExp(`^/d/${TRANSFER_ID}$`);
+const OPEN = new RegExp(`^/api/open/${TRANSFER_ID}(?:/(file|report))?$`);
+/** Switched off or paused, files cannot be sent and no link opens. */
+const sharingNow = (env: Env) => sharingOffered(env) && serviceOn(env, 'SHARING') && !maintenanceOn(env);
 
 async function route(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const { pathname } = new URL(request.url);
@@ -211,6 +226,24 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   // A link that lost characters when it was pasted: people get the "no longer available" page, not JSON.
   if (request.method === 'GET' && pathname.startsWith('/s/')) return sharePage(request, env, '');
 
+  // A shared file's link, for anybody who has it.
+  if (pathname.startsWith('/d/')) {
+    if (request.method !== 'GET' && request.method !== 'HEAD') return json({ ok: false, message: 'Method not allowed.', code: 'method' }, 405, { Allow: 'GET, HEAD' });
+    return transferPage(request, env, sharingNow(env) ? LINK.exec(pathname)?.[1] ?? '' : '');
+  }
+  const opened = OPEN.exec(pathname);
+  if (opened) {
+    if (!sharingNow(env)) throw new ApiError(503, 'This tool is switched off right now. Please check back soon.', 'service_off');
+    const [, id, what = ''] = opened;
+    switch (`${request.method} ${what}`) {
+      case 'GET ': return openInfo(env, id);
+      case 'POST ': return openTransfer(request, env, id);
+      case 'GET file': case 'HEAD file': return openFile(request, env, id);
+      case 'POST report': return reportTransfer(request, env, id);
+      default: return json({ ok: false, message: 'Method not allowed.', code: 'method' }, 405);
+    }
+  }
+
   const matches = routes.map(([method, pattern, handler]) => ({ method, handler, m: pattern.exec(pathname) })).filter((r) => r.m);
   if (!matches.length) throw new ApiError(404, 'Not found.', 'not_found');
   const hit = matches.find((r) => r.method === request.method);
@@ -219,7 +252,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   // the container health check the Services panel reads.
   if (maintenanceOn(env) && !pathname.startsWith('/api/admin/') && pathname !== '/api/health/container') throw new ApiError(503, 'The site is briefly down for maintenance. Please try again shortly.', 'maintenance');
   // A switched-off service refuses its own routes.
-  if ((pathname.startsWith('/api/convert') && !serviceOn(env, 'CONVERT')) || (pathname.startsWith('/api/media') && !serviceOn(env, 'VIDEO'))) throw new ApiError(503, 'This tool is switched off right now. Please check back soon.', 'service_off');
+  if ((pathname.startsWith('/api/convert') && !serviceOn(env, 'CONVERT')) || (pathname.startsWith('/api/media') && !serviceOn(env, 'VIDEO')) || (pathname.startsWith('/api/transfers') && !sharingNow(env))) throw new ApiError(503, 'This tool is switched off right now. Please check back soon.', 'service_off');
   const user = await requireUser(request, env);
   return hit.handler({ request, env, ctx, user, p: hit.m!.slice(1) });
 }
@@ -267,7 +300,7 @@ export default {
     } catch (e) {
       await readRest(request, env);
       if (e instanceof ApiError) return secure(errorResponse(e));
-      log('error', { path: new URL(request.url).pathname, name: e instanceof Error ? e.name : 'unknown',
+      log('error', { path: new URL(request.url).pathname.replace(/^(\/d|\/api\/open|\/api\/transfers)\/[^/]+/, '$1/…'), name: e instanceof Error ? e.name : 'unknown',
         // Messages can quote links, so they are only shown on this machine.
         detail: env.ENVIRONMENT === 'local' ? String(e) : undefined });
       return secure(errorResponse(new ApiError(500, 'Something went wrong. Try again.', 'internal')));

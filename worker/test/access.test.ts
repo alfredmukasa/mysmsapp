@@ -9,6 +9,7 @@ const PROTECTED: Array<[string, string]> = [
   ['GET', '/api/convert/capabilities'], ['POST', '/api/convert-to-image'], ['GET', '/api/health/container'],
   ['GET', '/api/admin/overview'], ['GET', '/api/admin/users'], ['GET', '/api/admin/usage'], ['GET', '/api/admin/payments'],
   ['GET', '/api/admin/services'], ['GET', '/api/admin/secrets'], ['GET', '/api/admin/settings'], ['GET', '/api/admin/logs'],
+  ['GET', '/api/transfers'], ['POST', '/api/transfers'], ['GET', '/api/admin/reports'], ['POST', '/api/admin/reports'],
   ['POST', '/api/admin/settings'], ['POST', '/api/admin/secrets'], ['POST', '/api/admin/plan/grant'], ['POST', '/api/admin/plan/revoke'], ['POST', '/api/admin/suspend'], ['POST', '/api/admin/delete'],
 ];
 

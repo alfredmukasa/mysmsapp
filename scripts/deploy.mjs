@@ -88,12 +88,14 @@ const queues = read(['queues', 'list']);
 ensure('queue', queues.some((q) => q.queue_name === name('jobs')), ['queues', 'create', '--queue-name', name('jobs')]);
 if (plan) { console.log('\nPlan only. Nothing was changed.'); process.exit(0); }
 
-// The Worker deletes files itself; these rules catch anything it misses. Files people keep are under
-// uploads/ and stay for up to 30 days (TIERS in worker/src/plan.ts), so that rule must be longer.
+// The Worker deletes files itself; these rules catch anything it misses, and where two fit, the first to act wins.
+// Files people keep are under uploads/ and stay for up to 30 days (TIERS in worker/src/plan.ts). Files sent with a
+// link are under sent/: up to 40 days, and an upload can be taken up again for 7 (worker/src/transfers.ts).
 const age = (days) => ({ condition: { type: 'Age', maxAge: days * 86400 } });
 run(['r2', 'buckets', 'lifecycle', 'replace', name('files'), '--force', '--rules', JSON.stringify([
   ...['results/', 'shares/'].map((prefix) => ({ id: `expire-${prefix.slice(0, -1)}`, enabled: true, conditions: { prefix }, deleteObjectsTransition: age(3) })),
-  { id: 'expire-everything', enabled: true, conditions: { prefix: '' }, deleteObjectsTransition: age(32), abortMultipartUploadsTransition: age(2) },
+  { id: 'expire-uploads', enabled: true, conditions: { prefix: 'uploads/' }, deleteObjectsTransition: age(32), abortMultipartUploadsTransition: age(2) },
+  { id: 'expire-everything', enabled: true, conditions: { prefix: '' }, deleteObjectsTransition: age(45), abortMultipartUploadsTransition: age(8) },
 ])]);
 
 const db = database();

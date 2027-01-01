@@ -4,17 +4,31 @@
  * twice, or in two windows, cannot use it twice. It is given back if the work failed.
  */
 import type { User } from './auth.ts';
-import { ApiError, countUse, int, network, secretOf, sha256 } from './http.ts';
+import { ApiError, countUse, int, network, secretOf, sha256, str } from './http.ts';
 
 const MB = 1024 * 1024;
 const GB = 1024 * MB;
-export type Tier = 'free' | 'monthly' | 'max';
-/** What each plan costs and holds. `fileBytes` is the largest single file that can be kept. */
-export const TIERS: Record<Tier, { cents: number; storageBytes: number; keepHours: number; fileBytes: number }> = {
-  free: { cents: 0, storageBytes: 50 * MB, keepHours: 24, fileBytes: 25 * MB },
-  monthly: { cents: 600, storageBytes: 3 * GB, keepHours: 7 * 24, fileBytes: GB },
-  max: { cents: 1500, storageBytes: 15 * GB, keepHours: 30 * 24, fileBytes: GB },
+export type Tier = 'free' | 'monthly' | 'max' | 'premium';
+/** From the smallest plan to the largest. */
+export const RANK: Record<Tier, number> = { free: 0, monthly: 1, max: 2, premium: 3 };
+/**
+ * What each plan costs and holds. `fileBytes` is the largest single file that can be kept. `shareBytes` is for
+ * files sent with a link: the largest one, and everything shared at the same time.
+ */
+export const TIERS: Record<Tier, { cents: number; storageBytes: number; keepHours: number; fileBytes: number; shareBytes: number }> = {
+  free: { cents: 0, storageBytes: 50 * MB, keepHours: 24, fileBytes: 25 * MB, shareBytes: 50 * MB },
+  monthly: { cents: 600, storageBytes: 3 * GB, keepHours: 7 * 24, fileBytes: GB, shareBytes: 10 * GB },
+  max: { cents: 1500, storageBytes: 15 * GB, keepHours: 30 * 24, fileBytes: GB, shareBytes: 50 * GB },
+  premium: { cents: 2500, storageBytes: 15 * GB, keepHours: 30 * 24, fileBytes: GB, shareBytes: 100 * GB },
 };
+export const tierNamed = (name: unknown): Tier => (name === 'premium' || name === 'max' ? name : 'monthly');
+/**
+ * File sharing, and the Premium plan that is sold for it. Off unless FILE_SHARING is exactly "on" when the site is
+ * published, so a missing setting can never sell a plan for something that is not there. Not in the admin panel.
+ */
+export const sharingOffered = (env: Env) => str(env.FILE_SHARING) === 'on';
+/** The plans this copy of the site has. */
+export const tiersOffered = (env: Env): Tier[] => (sharingOffered(env) ? ['free', 'monthly', 'max', 'premium'] : ['free', 'monthly', 'max']);
 export const PLAN = { cents: TIERS.monthly.cents, currency: 'usd' } as const;
 const PRICE = `$${PLAN.cents / 100}`;
 /** Failed work gives the try back, but not for ever: a file made to fail must not be a way to keep going. */
@@ -42,9 +56,9 @@ export async function standing(env: Env, user: User): Promise<Standing> {
 
 /** The plan somebody has right now. Administrators get everything. */
 export async function tierOf(env: Env, user: User): Promise<Tier> {
-  if (user.admin) return 'max';
+  if (user.admin) return sharingOffered(env) ? 'premium' : 'max';
   const row = await env.DB.prepare('SELECT tier FROM subscriptions WHERE user_id = ? AND paid_until > ?').bind(user.id, Date.now()).first<{ tier: string }>();
-  return !row ? 'free' : row.tier === 'max' ? 'max' : 'monthly';
+  return row ? tierNamed(row.tier) : 'free';
 }
 
 const planNeeded = (message: string, code = 'plan_needed') => new ApiError(402, message, code);

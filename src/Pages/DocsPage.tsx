@@ -1,8 +1,13 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
+import { useConfig } from '../api/client';
+import { money, size } from '../workspace/plan';
 
 /** A plain, user-facing guide: what each tool does, the free try and the monthly plan. */
-const DocsPage = () => (
+const DocsPage = () => {
+  const config = useConfig();
+  const tiers = config?.plan?.tiers;
+  return (
   <main className="tool-page">
     <div className="container">
       <div className="workspace-shell about-page">
@@ -31,6 +36,29 @@ const DocsPage = () => (
           you can make it smaller, put it into a PDF or read its words. Resize, Crop and Rotate open the picture so
           you can see each change, and you can use all three before you save. With several pictures, one button gives
           them all the same settings.
+        </p>
+
+        {config?.sharing && tiers?.premium && (
+          <>
+            <h2>Sharing files</h2>
+            <p>
+              Drop files or a whole folder on <Link to="/share">Share files</Link>. They are made smaller on your device, put into one
+              ZIP and sent. Then choose how long the link lasts, up to a month, and whether it asks for a code. Whoever
+              gets the link needs no account. When it ends, the file is deleted.
+            </p>
+            <p>
+              You can share up to {size(tiers.free.shareBytes ?? 0)} for free, {size(tiers.monthly.shareBytes ?? 0)} on Monthly, {size(tiers.max.shareBytes ?? 0)} on
+              Max and {size(tiers.premium.shareBytes ?? 0)} on Premium. That is the size before it is made smaller, and the most you can have shared at one time.
+              If the internet drops, the upload waits and carries on. If the page was closed, add the same files again: only what
+              is missing is sent, and a video that was made smaller.
+            </p>
+          </>
+        )}
+
+        <h2>Making files smaller</h2>
+        <p>
+          <Link to="/compress">Compress</Link> makes videos, sound, photos, PDFs and other files smaller on your own device. Videos, sound and photos
+          lose a little quality, so keep the original if you need it. A file that cannot get smaller is left as it is.
         </p>
 
         <h2>Passport and visa photos</h2>
@@ -91,7 +119,7 @@ const DocsPage = () => (
 
         <h2>Plans</h2>
         <p>
-          Monthly is $6 a month and Max, with more storage and larger files, is $15. Payments are handled by Stripe, so your card details never touch
+          Monthly is $6 a month and Max, with more storage and larger files, is $15.{tiers?.premium && ` Premium, for sharing the largest files, is ${money(tiers.premium.cents)}.`} Payments are handled by Stripe, so your card details never touch
           this app. You can change your card or cancel any time from your{' '}
           <Link to="/account">account</Link>. See <Link to="/pricing">pricing</Link> for what
           is included.
@@ -109,6 +137,7 @@ const DocsPage = () => (
       </div>
     </div>
   </main>
-);
+  );
+};
 
 export default DocsPage;

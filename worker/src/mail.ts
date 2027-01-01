@@ -24,6 +24,7 @@ export const mails = {
   reset: (url: string): Mail => ({ subject: 'Choose a new password', lines: [`Someone asked to reset the password of your ${NAME} account. The link works for 30 minutes.`, 'If it was not you, ignore this email. Your password stays the same.'], button: { label: 'Choose a new password', url } }),
   already: (url: string): Mail => ({ subject: 'You already have an account', lines: [`Someone tried to sign up to ${NAME} with this address, but it already has an account.`, 'If it was you, sign in instead. If not, you can ignore this email.'], button: { label: 'Sign in', url } }),
   changed: (url: string): Mail => ({ subject: 'Your password was changed', lines: [`The password of your ${NAME} account was just changed, and other devices were signed out.`, 'If it was not you, choose a new password now.'], button: { label: 'Choose a new password', url } }),
+  reported: (url: string): Mail => ({ subject: 'A shared file was reported', lines: [`Somebody reported a file that was shared with a ${NAME} link.`, 'Look at it in the admin panel. You can stop the link there.'], button: { label: 'See the report', url } }),
   deleted: (): Mail => ({ subject: 'Your account was deleted', lines: [`Your ${NAME} account and the files in it are deleted. If you had a monthly plan, it is cancelled and you will not be charged again.`] }),
 };
 

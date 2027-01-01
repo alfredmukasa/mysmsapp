@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, priceOf, useConfig } from '../api/client';
 import { say, withNext } from '../workspace/account';
-import { freePoints, maxPoints, money, planPoints } from '../workspace/plan';
+import { RANK, freePoints, maxPoints, money, planPoints, premiumPoints } from '../workspace/plan';
 import { Submit } from './AuthPage';
 
 const Points = ({ items }: { items: string[] }) => (
@@ -16,9 +16,11 @@ export default function PricingPage() {
   // A copy of the site without accounts (or without its server) has nothing to sign up to.
   const closed = config !== undefined && !config?.signIn;
   const max = config?.plan?.tiers?.max;
+  const premium = config?.plan?.tiers?.premium;
+  const mine = user?.tier ?? 'free';
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
-  const buy = async (plan: 'monthly' | 'max') => {
+  const buy = async (plan: 'monthly' | 'max' | 'premium') => {
     if (busy) return;
     setBusy(plan); setError('');
     try { window.location.assign((await api<{ url: string }>('/billing/checkout', { method: 'POST', json: { plan } })).url); } catch (e) { setError(say(e)); setBusy(''); }
@@ -31,7 +33,7 @@ export default function PricingPage() {
         <p>Messages and most image and PDF tools are free, with no account.</p>
       </header>
       {error && <p className="ws-notice" role="alert">{error}</p>}
-      <div className={`acc-grid price-grid${max ? ' has-max' : ''}`}>
+      <div className={`acc-grid price-grid${max ? ' has-max' : ''}${premium ? ' has-four' : ''}`}>
         <section className="acc-card" aria-labelledby="price-free">
           <h2 id="price-free">Free try</h2>
           <p className="acc-price"><strong>$0</strong> once</p>
@@ -56,8 +58,18 @@ export default function PricingPage() {
             <p className="acc-price"><strong>{money(max.cents)}</strong> a month</p>
             <Points items={maxPoints(config)} />
             {!closed && (!user ? <Link className="ws-btn acc-go is-quiet" to={withNext('/signup', '/pricing')}>Get Max</Link>
-              : user.tier === 'max' ? <Link className="ws-btn acc-go is-quiet" to="/account">See your plan</Link>
+              : RANK[mine] >= RANK.max ? <Link className="ws-btn acc-go is-quiet" to="/account">See your plan</Link>
                 : config?.plan?.onSale ? <Submit type="button" className="ws-btn acc-go is-quiet" busy={busy === 'max'} onClick={() => buy('max')}>Get Max</Submit> : notYet)}
+          </section>
+        )}
+        {premium && (
+          <section className="acc-card" aria-labelledby="price-premium">
+            <h2 id="price-premium">Premium</h2>
+            <p className="acc-price"><strong>{money(premium.cents)}</strong> a month</p>
+            <Points items={premiumPoints(config)} />
+            {!closed && (!user ? <Link className="ws-btn acc-go is-quiet" to={withNext('/signup', '/pricing')}>Get Premium</Link>
+              : mine === 'premium' ? <Link className="ws-btn acc-go is-quiet" to="/account">See your plan</Link>
+                : config?.plan?.onSale ? <Submit type="button" className="ws-btn acc-go is-quiet" busy={busy === 'premium'} onClick={() => buy('premium')}>Get Premium</Submit> : notYet)}
           </section>
         )}
       </div>

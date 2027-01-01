@@ -5,6 +5,7 @@ import { Logo } from './Logo';
 import { useConfig } from '../api/client';
 import {
   ArrowLeft,
+  ChevronsDownUp,
   CirclePlay,
   CircleUserRound,
   IdCard,
@@ -13,6 +14,7 @@ import {
   type LucideIcon,
   PenLine,
   ScanLine,
+  Share,
   SlidersHorizontal,
 } from 'lucide-react';
 
@@ -28,11 +30,15 @@ type NavItem = {
 const links: NavItem[] = [
   { to: '/', label: 'Convert', icon: LayoutGrid, end: true },
   { to: '/passport-photo', label: 'Passport', more: ' photo', icon: IdCard },
+  { to: '/compress', label: 'Compress', icon: ChevronsDownUp },
   { to: '/scan', label: 'Scan', more: ' a document', icon: ScanLine },
   { to: '/qr-code', label: 'QR code', icon: QrCode },
   { to: '/video-downloader', label: 'Video', icon: CirclePlay },
   { to: '/messages', label: 'Messages', icon: PenLine },
 ];
+
+/** Where files can be shared, that takes the place of the passport photo. */
+const sharing = links.map((l): NavItem => (l.to === '/passport-photo' ? { to: '/share', label: 'Share', more: ' files', icon: Share } : l));
 
 export function AppNav() {
   const config = useConfig();
@@ -50,7 +56,7 @@ export function AppNav() {
       </NavLink>
       <span className="ws-rail-label">Workspace</span>
       <nav className="ws-top" aria-label="Main navigation">
-        {links.map(({ to, label, more, icon: Icon, end }) => (
+        {(config?.sharing ? sharing : links).map(({ to, label, more, icon: Icon, end }) => (
           <NavLink key={to} to={to} end={end}>
             <Icon size={19} strokeWidth={1.7} />
             <span>{label}{more && <span className="ws-more-name">{more}</span>}</span>
@@ -122,6 +128,11 @@ export function AuthHeader() {
     </header>
   );
 }
+
+/** Above a file that somebody was sent: only whose site this is. */
+export const OpenHeader = () => (
+  <header className="auth-header"><Link className="ws-brand" to="/"><Logo /><span>Stationarry</span></Link></header>
+);
 
 /** Rests on the bottom of the screen when a page is short, and follows the content when it is long. */
 export function Footer() {

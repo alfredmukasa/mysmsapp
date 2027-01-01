@@ -1,5 +1,6 @@
 import { env as realEnv } from 'cloudflare:workers';
 import { vi } from 'vitest';
+import page from '../../index.html?raw';
 import { secretOf } from '../src/http.ts';
 import worker from '../src/index.ts';
 
@@ -41,7 +42,9 @@ export function setup(overrides: Partial<Record<keyof Env, string>> = {}) {
     cancelJob: vi.fn(async () => undefined),
   };
   const mails: Mail[] = [];
-  const env = { ...realEnv, ...overrides, EMAIL: { send: async (m: Mail) => { mails.push(m); } }, JOBS: { send: async (m: { jobId: string }) => { queued.push(m.jobId); } } } as unknown as Env;
+  const env = { ...realEnv, ...overrides, EMAIL: { send: async (m: Mail) => { mails.push(m); } },
+    // The built site is not there in these tests; its page is.
+    ASSETS: { fetch: async () => new Response(page, { headers: { 'content-type': 'text/html' } }) }, JOBS: { send: async (m: { jobId: string }) => { queued.push(m.jobId); } } } as unknown as Env;
   const names: string[] = [];
   const ctx = {
     waitUntil: (p: Promise<unknown>) => { pending.push(p); },

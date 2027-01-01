@@ -2625,3 +2625,9 @@ option { background: #18181b; color: #f4f4f5; }
   .adm-nav a span { font-size: 13px; }
   .adm-two { grid-template-columns: 1fr; }
 }
+
+/* Seven names fit beside each other on a phone. */
+@media (max-width: 430px) {
+  .ws-top { gap: 0; padding-inline: 3px; }
+  .ws-top a, .ws-top a[aria-current="page"] { padding-inline: 0; font-size: 10.5px; letter-spacing: -.02em; }
+}
