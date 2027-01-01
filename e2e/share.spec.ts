@@ -59,7 +59,7 @@ test.describe('sharing files', () => {
 
     // Beside it is the list. Deleting the file that is open also closes it here.
     const list = page.getByRole('region', { name: 'Your files' });
-    await expect(list.getByRole('listitem')).toHaveText(/3 files\.zip.*7 days left/);
+    await expect(list.getByRole('listitem')).toHaveText(/3 files\.zip.*24 hours left/);
     await list.getByRole('button', { name: /^Delete/ }).click();
     await list.getByRole('button', { name: /^Delete/ }).click();
     await expect(list).toHaveText(/Your files\s*Empty/);

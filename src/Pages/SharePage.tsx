@@ -20,7 +20,8 @@ export default function SharePage() {
   const list = useRef<HTMLElement>(null);
   const signedIn = Boolean(config?.user);
   const load = useCallback(() => { if (signedIn) void api<{ files: Shared[] }>('/transfers').then((r) => setMine(r.files), () => undefined); }, [signedIn]);
-  useEffect(load, [load, now.step]);
+  const shown = now.step === 'done' ? `${now.file.id} ${now.file.link ?? ''}` : now.step; // a new link changes the list too
+  useEffect(load, [load, shown]);
 
   if (config === undefined) return <main className="ws sh" aria-busy="true" />;
   if (!config?.sharing) return <main className="ws sh"><div className="sh-stage sh-card sh-hi"><h1>Sharing files is off right now</h1><p>Please check back soon.</p></div></main>;

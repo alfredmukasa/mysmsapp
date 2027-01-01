@@ -84,8 +84,8 @@ test('navigation moves between tools', async ({ page }) => {
     await page.keyboard.press('Escape');
     await expect(sheet).toBeHidden();
   }
-  // Nothing in the menu may be cut off, also where it is a bar at the bottom of a phone.
-  expect(await nav.locator('a > span:visible').evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent))).toEqual([]);
+  // Nothing in the menu may be cut off, also where it is a bar at the bottom of a tablet. A phone shows only the icons.
+  if (!small) expect(await nav.locator('a > span').evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent))).toEqual([]);
   await openTool(page, 'Video');
   await expect(page).toHaveURL('/video-downloader');
   await expect(sheet).toBeHidden();

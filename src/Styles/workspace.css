@@ -2577,6 +2577,7 @@ option { background: var(--pop); color: var(--ink); }
 .adm-switches { display: flex; flex-direction: column; gap: 10px; margin-bottom: 8px; }
 .adm-switch { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px; border-radius: 14px; background: var(--subtle); }
 .adm-switch > div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.adm-switch .adm-dim { white-space: normal; }
 .adm-switch-l { font-weight: 550; font-size: 14.5px; }
 .adm-switch-danger { border: 1px solid rgba(242, 92, 84, .28); }
 .adm-toggle { width: 44px; height: 26px; border-radius: 999px; border: 0; background: var(--line-strong); position: relative; cursor: pointer; flex: none; transition: background .18s; }
@@ -2632,26 +2633,28 @@ option { background: var(--pop); color: var(--ink); }
   .adm-two { grid-template-columns: 1fr; }
 }
 
-/* ===== Phones: three tools and a plus. The plus holds the rest. ===== */
+/* ===== Phones: three tools and a plus, in a bar that floats. The plus holds the rest. ===== */
 .ws-plus { display: none; }
 @media (max-width: 640px) {
-  :root { --tabs: 74px; }
-  .ws-top { gap: 0; align-items: center; height: calc(var(--tabs) + env(safe-area-inset-bottom, 0px)); padding: 0 8px env(safe-area-inset-bottom, 0px); }
-  .ws-top a { gap: 4px; min-height: 56px; padding-inline: 0; font-size: 11.5px; }
-  .ws-top a > svg { width: 22px; height: 22px; }
-  .ws-top a[aria-current="page"] { background: none; }
-  .ws-top a[aria-current="page"] > svg { color: rgb(var(--accent)); }
+  :root { --tabs: 84px; } /* the bar and the space under it */
+  .ws-top { right: 16px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); left: 16px; gap: 0; align-items: center; height: 72px; padding: 0 8px; border: 0; border-radius: 36px; background: var(--raised); backdrop-filter: none; box-shadow: 0 14px 40px rgba(var(--shade),calc(.6*var(--deep))), inset 0 0 0 1px var(--line); }
+  .ws-top a { min-height: 0; padding: 0; background: none; }
+  .ws-top a > svg { box-sizing: content-box; width: 25px; height: 25px; padding: 14px; border-radius: 50%; transition: background .2s; }
+  .ws-top a > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .ws-top a:hover, .ws-top a[aria-current="page"] { background: none; }
+  .ws-top a[aria-current="page"] > svg { background: rgba(var(--accent),.18); color: var(--accent-ink); }
   .ws-top a.is-more { display: none; }
   .ws-plus { display: grid; flex: 1 1 0; place-items: center; min-width: 0; padding: 0; border: 0; background: none; color: var(--on-accent); }
-  .ws-plus span { display: grid; place-items: center; width: 54px; height: 54px; border-radius: 50%; background: rgb(var(--accent)); box-shadow: 0 6px 20px rgba(var(--accent),.3); transition: transform .15s; }
-  .ws-plus.is-on span { box-shadow: 0 0 0 3px var(--bar-fill), 0 0 0 5px rgb(var(--accent)); }
+  .ws-plus span { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: rgb(var(--accent)); box-shadow: 0 6px 20px rgba(var(--accent),.3); transition: transform .15s; }
+  .ws-plus.is-on span { box-shadow: 0 0 0 2.5px var(--raised), 0 0 0 4.5px rgb(var(--accent)); }
   .ws-plus:active span { transform: scale(.94); }
   .ws-plus:focus-visible { outline: none; }
   .ws-plus:focus-visible span { outline: 2px solid var(--ink); outline-offset: 3px; }
   .app-content { padding-bottom: calc(var(--tabs) + env(safe-area-inset-bottom, 0px)); }
-  .acc-prompt { bottom: calc(var(--tabs) + 14px + env(safe-area-inset-bottom, 0px)); }
+  .acc-prompt { bottom: calc(var(--tabs) + 12px + env(safe-area-inset-bottom, 0px)); }
+  .msg-toast { bottom: calc(var(--tabs) + 14px + env(safe-area-inset-bottom, 0px)); }
 }
-.ws-tools { position: fixed; inset: auto 0 0; width: auto; max-width: none; margin: 0 10px calc(var(--tabs, 0px) + 10px + env(safe-area-inset-bottom, 0px)); padding: 10px; border: 0; border-radius: 26px; background: var(--menu); color: var(--ink); }
+.ws-tools { position: fixed; inset: auto 0 0; width: auto; max-width: none; margin: 0 16px calc(var(--tabs, 0px) + 10px + env(safe-area-inset-bottom, 0px)); padding: 10px; border: 0; border-radius: 26px; background: var(--menu); color: var(--ink); }
 .ws-tools::backdrop { background: rgba(var(--shade),calc(.6*var(--veil))); }
 .ws-tools[open] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; animation: ws-rise .24s cubic-bezier(.22,1,.36,1); }
 @keyframes ws-rise { from { transform: translateY(40px); opacity: 0; } }

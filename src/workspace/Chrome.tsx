@@ -51,7 +51,12 @@ export function AppNav() {
   const config = useConfig();
   const { pathname } = useLocation();
   const more = React.useRef<HTMLDialogElement>(null);
-  React.useEffect(() => more.current?.close(), [pathname]);
+  // A tap in it closes it. Going back does too, which no tap announces.
+  React.useEffect(() => {
+    const shut = () => more.current?.close();
+    window.addEventListener('popstate', shut);
+    return () => window.removeEventListener('popstate', shut);
+  }, []);
   const tools = config?.sharing ? sharing : links;
   const rest = tools.slice(ON_A_PHONE);
   return (
