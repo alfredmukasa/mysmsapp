@@ -87,7 +87,7 @@ export async function fromLink(request: Request, env: Env, user: User): Promise<
     if (!r.ok || page) {
       void r.body?.cancel();
       throw page && r.ok ? new ApiError(415, 'That link opens a page, not a file.', 'not_a_file')
-        : new ApiError(422, [401, 403].includes(r.status) ? 'That file is private. Ask for a link that everyone can open.' : [404, 410].includes(r.status) ? 'There is no file at that link.' : 'That site did not give the file.', 'no_file');
+        : new ApiError(422, r.status === 401 ? 'That file is private. Ask for a link that everyone can open.' : r.status === 403 ? 'That site does not let us take the file. Download it, then add it from your device.' : [404, 410].includes(r.status) ? 'There is no file at that link.' : 'That site did not give the file.', 'no_file');
     }
     return passOn(r, nameOf(r, url), max);
   }

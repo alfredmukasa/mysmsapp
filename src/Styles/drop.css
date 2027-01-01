@@ -41,7 +41,7 @@
 .is-start > .db { display: grid; }
 .is-start > .sh-side { position: static; align-self: stretch; max-height: none; }
 .is-start :is(.vt-works, .pd-buttons) { justify-content: center; }
-.is-start :is(.vt-urlform, .ws-url, .ph-fields) { margin-right: auto; margin-left: auto; }
+.is-start :is(.vt-urlform, .ws-url) { margin-right: auto; margin-left: auto; }
 .is-start .vt-hint { text-align: center; }
 @media (max-width: 900px) {
   .ws-grid.is-start { grid-template-columns: minmax(0, 1fr); }

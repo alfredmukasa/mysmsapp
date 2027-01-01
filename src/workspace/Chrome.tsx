@@ -9,7 +9,6 @@ import {
   ChevronsDownUp,
   CirclePlay,
   CircleUserRound,
-  IdCard,
   LayoutGrid,
   Moon,
   QrCode,
@@ -33,7 +32,6 @@ type NavItem = {
 
 const links: NavItem[] = [
   { to: '/', label: 'Convert', icon: LayoutGrid, end: true },
-  { to: '/passport-photo', label: 'Passport', more: ' photo', icon: IdCard },
   { to: '/compress', label: 'Compress', icon: ChevronsDownUp },
   { to: '/scan', label: 'Scan', more: ' a document', icon: ScanLine },
   { to: '/qr-code', label: 'QR code', icon: QrCode },
@@ -41,8 +39,8 @@ const links: NavItem[] = [
   { to: '/messages', label: 'Messages', icon: PenLine },
 ];
 
-/** Where files can be shared, that takes the place of the passport photo. */
-const sharing = links.map((l): NavItem => (l.to === '/passport-photo' ? { to: '/share', label: 'Share', more: ' files', icon: Share } : l));
+/** Where files can be shared, that comes second. */
+const sharing: NavItem[] = [links[0], { to: '/share', label: 'Share', more: ' files', icon: Share }, ...links.slice(1)];
 
 /** A phone has room for this many, and a plus with the rest behind it. */
 const ON_A_PHONE = 3;

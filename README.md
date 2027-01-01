@@ -20,8 +20,7 @@ To run the whole Cloudflare version on your machine, or to deploy it, follow
 Everything done to a file is on the Convert page. `src/workspace/services.ts` lists what each kind of file can become and
 `toolActions.tsx` does it. Resize, Crop and Rotate are one editor (`PictureEditor.tsx`, with its rules in `edit.ts`) on top of
 `images.ts`. PDF and Word code is in `src/workspace/pdf/`. The QR code maker is at `/qr-code`.
-Passport photos (`/passport-photo`, `src/workspace/passport/`) and the document scanner (`/scan`, `src/workspace/scan/`) have
-pages of their own; the rules of each country, with their sources, are in `passport/rules.ts`. All of this runs in the browser.
+The document scanner is at `/scan` (`src/workspace/scan/`). All of this runs in the browser.
 New libraries go in `public/open-source.txt`.
 
 The account page shows what someone did while signed in. `src/workspace/activity.ts` keeps that list in the browser, apart

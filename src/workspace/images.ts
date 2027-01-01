@@ -229,7 +229,7 @@ const CRC = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k
 const crc32 = (data: Uint8Array) => { let c = 0xffffffff; for (const b of data) c = CRC[(c ^ b) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
 
 /** Writes “dots per inch” into a JPG or PNG. Without it a print shop guesses the size on paper. */
-export async function withDensity(blob: Blob, dpi: number): Promise<Blob> {
+async function withDensity(blob: Blob, dpi: number): Promise<Blob> {
   const data = new Uint8Array(await blob.arrayBuffer());
   const view = new DataView(data.buffer);
   if (starts(data, 0xff, 0xd8, 0xff, 0xe0) && String.fromCharCode(...data.slice(6, 10)) === 'JFIF') {
