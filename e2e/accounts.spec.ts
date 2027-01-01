@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { PASSWORD, connection, emailForm, expect, mailedLink, newEmail, signIn, test } from './helpers';
+import { PASSWORD, connection, emailForm, expect, mailedLink, newEmail, openMenu, signIn, test } from './helpers';
 import { asPhoto, photo } from './made';
 
 const session = (page: import('@playwright/test').Page) => page.getByRole('navigation', { name: 'Site navigation and account' }).getByRole('link', { name: /^(Sign in|Account)$/ });
@@ -142,6 +142,29 @@ test.describe('accounts', () => {
     await expect(page).toHaveURL('/');
     await expect(session(page)).toHaveText('Sign in');
   });
+});
+
+test('the account rests at the bottom of the menu, under a line', async ({ page }) => {
+  await signIn(page, { plan: false });
+  const foot = () => page.evaluate(() => {
+    const open = document.querySelector('.ws-drawer[open]');
+    const menu = open ?? document.querySelector('.ws-shell-header')!;
+    const all = menu.querySelector(':scope > .ws-rail-foot, :scope > div > .ws-rail-foot');
+    const mine = all?.querySelector('a[href="/account"]')?.getBoundingClientRect();
+    if (!all || !mine?.height) return 'not there yet';
+    return { line: getComputedStyle(all).borderTopWidth, gap: Math.round(innerHeight - mine.bottom) <= 32, inside: mine.bottom <= innerHeight };
+  });
+  const right = { line: '1px', gap: true, inside: true };
+  // A computer, a phone, and a phone on its side, where the tools need more room than there is.
+  for (const size of [{ width: 1280, height: 720 }, { width: 390, height: 780 }, { width: 780, height: 360 }]) {
+    await page.setViewportSize(size);
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'Convert Any File' })).toBeVisible();
+    await openMenu(page);
+    await expect.poll(foot, { message: `${size.width} by ${size.height}` }).toEqual(right);
+  }
+  await page.getByRole('dialog', { name: 'Menu' }).getByRole('link', { name: 'Account' }).click();
+  await expect(page).toHaveURL('/account');
 });
 
 test.describe('signing out while the page is still loading', () => {

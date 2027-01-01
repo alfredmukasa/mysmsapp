@@ -94,6 +94,7 @@ test('navigation moves between tools', async ({ page }) => {
     await open.click();
     await expect(drawer).toBeVisible();
     await expect(drawer.getByRole('button', { name: 'Close menu' })).toBeVisible();
+    await expect(drawer.getByRole('link', { name: /^(Pricing|About|Docs)$/ })).toHaveCount(0); // those are in the footer
   }
   await expect(nav.getByRole('link')).toHaveText(tools);
   expect(await nav.locator('a > span').evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent))).toEqual([]); // no name is cut off
@@ -272,7 +273,7 @@ test('the top bar lines up with the sidebar and stays; the footer rests at the b
   for (const path of ['/about', '/', '/messages', '/pricing']) {
     await page.goto(path);
     const bar = page.getByRole('navigation', { name: 'Site navigation and account' });
-    await expect(bar.getByRole('link', { name: 'Pricing' })).toBeVisible({ visible: page.viewportSize()!.width > 640 }); // on a phone it is in the menu
+    await expect(bar.getByRole('link', { name: 'Pricing' })).toBeVisible({ visible: page.viewportSize()!.width > 640 }); // on a phone it is in the footer
     await expect(page.locator('h1').first()).toBeVisible();
     await expect.poll(() => page.evaluate(() => {
       scrollTo(0, document.documentElement.scrollHeight);

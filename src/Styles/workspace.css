@@ -2237,7 +2237,7 @@ option { background: var(--pop); color: var(--ink); }
 /* The signed-in footer of the rail: Admin (owner only) above Account. */
 .ws-rail-foot { display: flex; align-items: center; gap: 4px; order: 2; margin-left: auto; }
 .ws-rail-foot .ws-rail-about { order: 0; margin-left: 0; margin-top: 0; }
-@media (min-width: 1025px) { .ws-rail-foot { order: 0; margin-left: 0; margin-top: auto; flex-direction: column; align-items: stretch; gap: 2px; } }
+@media (min-width: 1025px) { .ws-rail-foot { order: 0; margin-left: 0; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--line); flex-direction: column; align-items: stretch; gap: 2px; } }
 /* The hero glow reaches past the edge of small screens; don't let it widen the page. */
 .app-content { overflow-x: clip; }
 
@@ -2426,7 +2426,7 @@ option { background: var(--pop); color: var(--ink); }
   .ws-topbar { gap: 0; padding-right: 12px; }
   .ws-topbar a { padding: 8px 9px; font-size: 13.5px; }
   .ws-topbar a.is-main { margin-left: 4px; padding-inline: 14px; }
-  .ws-topbar a.ws-topbar-more { display: none; } /* in the menu, and in the footer */
+  .ws-topbar a.ws-topbar-more { display: none; } /* in the footer */
 }
 @media (max-width: 374px) { .ws-shell-header .ws-brand > span:last-child { display: none; } }
 
@@ -2591,12 +2591,9 @@ html:has(.ws-drawer[open]) { overflow: hidden; }
 .ws-drawer .ws-top { display: grid; gap: 4px; order: 0; }
 .ws-drawer .ws-top a { min-height: 48px; gap: 14px; border-radius: 10px; font-size: 15.5px; }
 .ws-drawer .ws-top a[aria-current="page"] svg { color: var(--accent-ink); }
-.ws-drawer-more { display: flex; gap: 4px; padding-top: 12px; border-top: 1px solid var(--line); }
-.ws-drawer-more a { padding: 10px 12px; border-radius: 10px; color: var(--muted); font-size: 14px; text-decoration: none; }
-.ws-drawer-more a:hover { background: var(--hover); color: var(--ink); }
-.ws-drawer-more a:focus-visible { outline: 2px solid var(--press-hover); outline-offset: 2px; }
-@media (min-width: 641px) { .ws-drawer-more { display: none; } } /* there is room for them in the top bar */
-.ws-drawer .ws-rail-foot { flex-direction: column; align-items: stretch; order: 0; margin: auto 0 0; }
+/* The account rests at the bottom under a line, also when the tools above it have to scroll. */
+.ws-drawer .ws-rail-foot { --foot: calc(12px + env(safe-area-inset-bottom, 0px)); position: sticky; bottom: 0; flex-direction: column; align-items: stretch; order: 0; margin: auto 0 calc(-4px - var(--foot)); padding: 12px 0 var(--foot); border-top: 1px solid var(--line); background: var(--bar-fill); }
+.ws-drawer .ws-rail-foot .ws-rail-about { min-height: 48px; gap: 14px; border-radius: 10px; font-size: 15.5px; }
 
 /* ===== The sidebar with only its icons. Each name comes back beside its icon while you point at it. ===== */
 @media (min-width: 1025px) {
