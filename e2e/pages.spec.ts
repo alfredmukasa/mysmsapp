@@ -192,13 +192,20 @@ test('a long file name keeps every control on the screen, and a bad file shows a
   await expect(page.locator('.ws-go').first()).toBeEnabled(); // it can be tried again
 });
 
-test('the live site is blue and a copy on this machine is green', async ({ page }) => {
-  const live = process.env.E2E_BASE_URL && !/^https?:\/\/(localhost|127\.0\.0\.1)[:/]?/.test(process.env.E2E_BASE_URL);
-  const accent = live ? '77, 141, 255' : '52, 199, 123';
+test('the live site and a copy on this machine are green, and only the test site is blue', async ({ page }) => {
+  const accent = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim());
+  const testSite = /staging/.test(process.env.E2E_BASE_URL ?? '');
   for (const path of ['/', '/messages', '/signin']) {
     await page.goto(path);
-    await expect(page.locator('.ws-brand .ws-logo').first(), path).toBeVisible(); // the logo itself is the same green on both
-    await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()), { message: path }).toBe(accent);
+    await expect(page.locator('.ws-brand .ws-logo').first(), path).toBeVisible(); // the logo is the same green everywhere
+    await expect.poll(accent, { message: path }).toBe(testSite ? '77, 141, 255' : '52, 199, 123');
+  }
+  // The mark that a build for the test site gets, and none at all, as on the live site. In both themes.
+  for (const [theme, green, blue] of [['dark', '52, 199, 123', '77, 141, 255'], ['light', '1, 142, 65', '37, 99, 235']]) {
+    for (const [copy, colour] of [['', green], ['local', green], ['staging', blue]]) {
+      await page.evaluate(([t, c]) => { const d = document.documentElement.dataset; if (t === 'light') d.theme = t; else delete d.theme; if (c) d.copy = c; else delete d.copy; }, [theme, copy]);
+      expect(await accent(), `${theme} ${copy || 'live'}`).toBe(colour);
+    }
   }
 });
 
