@@ -1,10 +1,13 @@
 /** Word to PDF on the person's own device. The browser lays the document out with fonts that match Word's; paper.ts makes the PDF. */
 import fontkit from '@pdf-lib/fontkit';
 import { renderAsync } from 'docx-preview';
-import JSZip from 'jszip';
+import type JSZip from 'jszip';
+import { openZip, TooLarge } from '../office/unzip';
 import { PDFDocument, PDFHexString, PDFName } from 'pdf-lib';
 import { FontShelf } from './fonts';
 import { COUNT_MARK, PAGE_MARK, PT, Painter, chooseFonts, openStage, pageStarts, plain, read, textNodes, type Layer, type Look, type Sheet } from './paper';
+import type { Loss } from '../office/book';
+import { markDrawings, placeDrawings } from './wordDrawings';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -115,13 +118,13 @@ function writeListNumbers(root: Element) {
   }
 }
 
-export async function wordToPdf(file: File, onProgress?: (pct: number) => void): Promise<{ bytes: Uint8Array; pages: number; notes: string[] }> {
-  const notes: string[] = [];
+export async function wordToPdf(file: File, onProgress?: (pct: number) => void): Promise<{ bytes: Uint8Array; pages: number; notes: string[]; losses: Loss[] }> {
+  const losses: Loss[] = [];
   let zip: JSZip;
-  try { zip = await JSZip.loadAsync(await file.arrayBuffer()); if (!zip.file('word/document.xml')) throw new Error(); } catch { throw new Error('This Word file can’t be opened. It may be damaged or locked with a password.'); }
+  try { zip = await openZip(file); if (!zip.file('word/document.xml')) throw new Error(); } catch (e) { throw new Error(e instanceof TooLarge ? 'This Word file is too large to open safely here.' : 'This Word file can’t be opened. It may be damaged or locked with a password.'); }
   const body = await zip.file('word/document.xml')!.async('string');
-  if (/<c:chart |<dgm:|<w:txbxContent|<wps:txbx/.test(body)) notes.push('This document has a chart, diagram or text box, which may look different here. Check the PDF before you send it.');
-  if (/<w:footnoteReference /.test(body)) notes.push('Footnotes are placed at the end of their section instead of at the foot of each page.');
+  if (/<dgm:|<w:txbxContent|<wps:txbx/.test(body)) losses.push({ what: 'This document has a diagram or text box, which may look different here. Check the PDF before you send it.' });
+  if (/<w:footnoteReference /.test(body)) losses.push({ what: 'Footnotes are placed at the end of their section instead of at the foot of each page.', mild: true });
   const [title] = [/<dc:title>([^<]*)<\/dc:title>/.exec(await zip.file('docProps/core.xml')?.async('string') ?? '')?.[1]?.trim()];
   await markPageNumbers(zip);
   // Some programs write a bare tab character where Word writes a tab.
@@ -139,12 +142,15 @@ export async function wordToPdf(file: File, onProgress?: (pct: number) => void):
   const shelf = new FontShelf();
   try {
     await disarm(zip);
+    const { found, lost } = await markDrawings(zip);
+    if (lost) losses.push({ what: `${lost === 1 ? 'One chart is' : `${lost} charts are`} of a kind we can’t draw, so ${lost === 1 ? 'it was' : 'they were'} left out.`, gone: { charts: lost } });
     const packed = await zip.generateAsync({ type: 'blob' });
     const layOut = async () => {
       await renderAsync(packed, stage, styles, { ignoreFonts: true, experimental: true, renderAltChunks: false, ignoreLastRenderedPageBreak: true, breakPages: true }).catch(() => { throw new Error('This Word file can’t be read. It may be damaged.'); });
       const page = stage.querySelector('.docx-wrapper');
       if (!page) throw new Error('This Word file is empty.');
       writeListNumbers(page);
+      placeDrawings(page, found);
       return { wrapper: page, ...chooseFonts(page) };
     };
     const first = await layOut();
@@ -211,8 +217,8 @@ export async function wordToPdf(file: File, onProgress?: (pct: number) => void):
       if (sheet.footer) await painter.paint(page, sheet.footer, { shift: -sheet.footerTop, from: 0, to: sheet.height, ...both });
       onProgress?.(40 + Math.round(((i + 1) / plans.length) * 55));
     }
-    if (painter.missing) notes.push(`${painter.missing === 1 ? 'One picture is' : `${painter.missing} pictures are`} in an old Windows format (WMF or EMF) this browser can’t draw, so ${painter.missing === 1 ? 'it was' : 'they were'} left out.`);
-    return { bytes: await doc.save(), pages: plans.length, notes };
+    if (painter.missing) losses.push({ gone: { pictures: painter.missing }, what: `${painter.missing === 1 ? 'One picture is' : `${painter.missing} pictures are`} in an old Windows format (WMF or EMF) this browser can’t draw, so ${painter.missing === 1 ? 'it was' : 'they were'} left out.` });
+    return { bytes: await doc.save(), pages: plans.length, notes: losses.map((l) => l.what), losses };
   } finally {
     close();
     shelf.clear();

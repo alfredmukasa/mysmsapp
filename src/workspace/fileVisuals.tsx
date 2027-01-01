@@ -91,9 +91,11 @@ type MarkProps = {
   /** The ring starts again when this changes. */
   step?: string;
   label?: string;
+  /** Done, but it needs a look. */
+  warn?: boolean;
 };
 
-export const StatusMark = ({ status, progress, busy = false, step = '', label }: MarkProps) => {
+export const StatusMark = ({ status, progress, busy = false, step = '', label, warn = false }: MarkProps) => {
   // Let the ring finish (or turn red) before it gives way to the tick or cross.
   const [shown, setShown] = useState<MarkStatus>(status);
   const [reached, setReached] = useState(progress);
@@ -112,7 +114,7 @@ export const StatusMark = ({ status, progress, busy = false, step = '', label }:
       : { role: 'img' };
 
   return (
-    <span className="ws-mark" data-status={status} aria-label={label ?? LABEL[status]} {...a11y}>
+    <span className="ws-mark" data-status={status} data-quality={warn && status === 'done' ? 'check' : undefined} aria-label={label ?? (warn && status === 'done' ? 'Done, but check it' : LABEL[status])} {...a11y}>
       <AnimatePresence initial={false}>
         {shown === 'running' ? (
           <motion.span
@@ -145,9 +147,9 @@ export const StatusMark = ({ status, progress, busy = false, step = '', label }:
             exit={{ opacity: 0, scale: 0.6 }}
             transition={pop}
           >
-            <i className={`ws-mark-end is-${shown}`}>
+            <i className={`ws-mark-end is-${warn && shown === 'done' ? 'check' : shown}`}>
               <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-                {(shown === 'done' ? ['M2.8 7.4 5.8 10.3 11.2 4.2'] : ['M3.8 3.8 10.2 10.2', 'M10.2 3.8 3.8 10.2']).map((d, i) => (
+                {(warn && shown === 'done' ? ['M7 3 7 7.8', 'M7 10.9 7 11'] : shown === 'done' ? ['M2.8 7.4 5.8 10.3 11.2 4.2'] : ['M3.8 3.8 10.2 10.2', 'M10.2 3.8 3.8 10.2']).map((d, i) => (
                   <motion.path
                     key={d}
                     d={d}

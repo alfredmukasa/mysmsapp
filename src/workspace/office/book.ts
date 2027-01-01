@@ -1,5 +1,7 @@
 /** A workbook the way every converter here sees it, whether it came from Excel, CSV, Word or a PDF. */
 import { dateToSerial, format as formatted } from 'numfmt';
+import type { Chart } from './chart';
+import type { Picture } from './picture';
 
 export type Edge = 'top' | 'right' | 'bottom' | 'left';
 export type Look = {
@@ -10,7 +12,7 @@ export type Look = {
   /** Lines round the cell, as CSS. */ edges?: Partial<Record<Edge, string>>;
 };
 /** `text` is what people see. `number` and `format` are there when it is really a number or a date. */
-export type Cell = { text: string; number?: number; bool?: boolean; format?: string; look?: Look; link?: string };
+export type Cell = { text: string; number?: number; bool?: boolean; format?: string; look?: Look; link?: string; /** Words in different styles in one cell. */ runs?: Array<{ text: string; look: Look }> };
 export type Span = { row: number; col: number; rows: number; cols: number };
 export type Sheet = {
   name: string;
@@ -19,8 +21,30 @@ export type Sheet = {
   spans?: Span[];
   /** How many rows at the top are headings, which repeat on every page. */ head?: number;
   hiddenRows?: Set<number>; hiddenCols?: Set<number>;
+  /** Row heights in pixels, where the file says them, and what the other rows and columns have. */ heights?: Array<number | undefined>; usual?: { width: number; height: number };
+  /** False when the lines between the cells are switched off. */ grid?: boolean;
+  drawings?: Drawing[];
+  print?: PrintSetup;
 };
-export type Book = { sheets: Sheet[]; notes: string[] };
+/** Something that lies on top of the cells. The box is in pixels of the sheet as it is on the screen. */
+export type Drawing = {
+  kind: 'picture' | 'chart' | 'words' | 'other';
+  /** The cell its corner is in, and how far into it. */ row: number; col: number; dx: number; dy: number; width: number; height: number;
+  name: string; alt: string;
+  /** Where it is in the file, to check later that it arrived. */ part: string;
+  picture?: Picture; chart?: Chart; words?: { lines: string[]; look: Look };
+  /** A picture that belongs to the cell itself instead of lying on top. */ inCell?: boolean;
+  /** Why it can't come along. */ problem?: string;
+};
+export type PrintSetup = {
+  /** Only these cells are printed. */ areas: Span[]; wide?: boolean; /** In percent. */ scale?: number; fit?: { across: number; down: number };
+  paper?: [number, number]; /** In pixels. */ margins?: { top: number; right: number; bottom: number; left: number };
+  /** A new page starts at these rows and columns. */ rows: number[]; cols: number[];
+  centred?: boolean; grid?: boolean; header?: string; footer?: string; /** Rows at the top that come back on every page. */ repeat?: number;
+};
+/** What a file says about itself, for the report. */
+export type Loss = { /** What is missing or different. */ what: string; /** Where in the file. */ where?: string; /** What to do about it. */ fix?: string; /** Changed, but still there. */ mild?: boolean; /** How many pictures and charts this explains, so they aren't reported twice. */ gone?: { pictures?: number; charts?: number } };
+export type Book = { sheets: Sheet[]; notes: string[]; losses?: Loss[] };
 
 export const show = (pattern: string, value: number, locale?: string) => {
   try { return formatted(pattern, value, { nbsp: false, throws: false, ...(locale ? { locale } : {}) }).trim(); } catch { return String(value); }
@@ -33,6 +57,22 @@ export function trimmed(sheet: Sheet): Sheet {
   const kept = sheet.rows.map((r) => { let n = r.length; while (n && !r[n - 1]?.text && !r[n - 1]?.look?.fill && !r[n - 1]?.look?.edges) n -= 1; return r.slice(0, n); });
   while (kept.length && !kept[kept.length - 1].length) kept.pop();
   return { ...sheet, rows: kept };
+}
+
+const LETTERS = (n: number): string => (n < 26 ? '' : LETTERS(Math.floor(n / 26) - 1)) + String.fromCharCode(65 + (n % 26));
+/** B12, the way people write it. */
+export const cellName = (row: number, col: number) => `${LETTERS(col)}${row + 1}`;
+const KIND = { picture: ['picture', 'pictures'], chart: ['chart', 'charts'], words: ['text box', 'text boxes'], other: ['drawing', 'drawings'] } as const;
+
+/** What a converter can't bring along: everything on top of the cells, or only what is broken or unknown. */
+export function leftOut(book: Pick<Book, 'sheets'>, everything = false): Loss[] {
+  const groups = new Map<string, { count: number; kind: Drawing['kind']; why?: string; where: string[] }>();
+  for (const s of book.sheets) for (const d of s.drawings ?? []) {
+    if (!d.problem && !everything) continue;
+    const why = everything ? undefined : d.problem; const key = `${d.kind}|${why}`; const g = groups.get(key) ?? { count: 0, kind: d.kind, why, where: [] };
+    g.count += 1; g.where.push(`${s.name}, cell ${cellName(d.row, d.col)}`); groups.set(key, g);
+  }
+  return [...groups.values()].map(({ count, kind, why, where }) => ({ what: `${count} ${KIND[kind][count === 1 ? 0 : 1]} ${count === 1 ? 'is' : 'are'} not included${why ? `: ${why}` : ''}.`, where: where.slice(0, 5).join('; '), gone: kind === 'picture' ? { pictures: count } : kind === 'chart' ? { charts: count } : undefined, fix: why && /link/.test(why) ? 'In Excel, insert the picture into the sheet instead of linking to it.' : undefined }));
 }
 
 /* ---- numbers and dates hidden in words ---- */

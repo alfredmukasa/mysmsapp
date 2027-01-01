@@ -60,8 +60,10 @@ function run(bin, args, { env, cwd, timeoutMs = 120000, signal, maxOutput = 32 *
     child.stderr.on('data', (d) => { err = (err + d.toString()).slice(-16384); });
     const finish = () => { clearTimeout(timer); if (watch) clearInterval(watch); if (signal) signal.removeEventListener('abort', onAbort); };
     child.on('error', (e) => { finish(); reject(e); });
-    child.on('close', (code) => {
+    child.on('close', (code, killedBy) => {
       finish();
+      // Nobody here stopped it, so the system did: that happens when the memory of the whole container runs out.
+      if (!reason && killedBy === 'SIGKILL') reason = 'memory';
       if (reason === 'aborted') return reject(new ProcessError('aborted', { aborted: true }));
       if (reason === 'timeout') return reject(new ProcessError('This took too long and was stopped.', { stderr: err, timedOut: true }));
       if (reason === 'memory') return reject(new ProcessError('This used too much memory and was stopped.', { stderr: err, oversized: true }));
@@ -75,7 +77,9 @@ function run(bin, args, { env, cwd, timeoutMs = 120000, signal, maxOutput = 32 *
 function cleanErr(err) {
   const line = (err || '').split('\n').reverse().find((l) => /error/i.test(l));
   if (!line) return '';
-  return line.replace(/^ERROR:\s*/i, '').replace(/^\[[^\]]+\]\s*/, '').trim().slice(0, 300);
+  const said = line.replace(/^ERROR:\s*/i, '').replace(/^\[[^\]]+\]\s*/, '').trim().slice(0, 300);
+  // Where files lie on the server is nobody's business, and says nothing to the person.
+  return /^Postprocessing\b|(^|[\s"'(]|file:)\/[\w.-]+\//i.test(said) ? 'This file could not be processed.' : said;
 }
 
 /** Small counting gate. Work beyond the limit is refused so the caller can retry later. */

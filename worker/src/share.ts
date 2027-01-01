@@ -120,12 +120,12 @@ function pageHtml(o: { title: string; desc: string; origin: string; cardUrl: str
   const t = esc(o.title); const d = esc(o.desc); const card = esc(o.cardUrl); const page = esc(o.pageUrl); const home = esc(o.origin);
   return `<!doctype html><html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${t} · My SMS App</title>
+<title>${t} · Stationarry</title>
 <link rel="icon" type="image/svg+xml" href="${home}/favicon.svg">
 <link rel="apple-touch-icon" href="${home}/apple-touch-icon.png">
 <meta name="description" content="${d}">
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="My SMS App">
+<meta property="og:site_name" content="Stationarry">
 <meta property="og:title" content="${t}">
 <meta property="og:description" content="${d}">
 <meta property="og:url" content="${page}">
@@ -152,10 +152,10 @@ body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:c
 .foot a{color:#a1a1aa}
 </style></head>
 <body><main class="wrap">
-<a class="brand" href="${home}/"><img src="${home}/logo.svg" alt="" width="34" height="28"> My SMS App</a>
+<a class="brand" href="${home}/"><img src="${home}/logo.svg" alt="" width="34" height="28"> Stationarry</a>
 <img class="card" src="${card}" alt="${d}" width="1200" height="630">
 <a class="cta" href="${home}/messages">Create your own message →</a>
-<p class="foot">Sent with <a href="${home}/">My SMS App</a> — messages to copy &amp; share. This link is temporary.</p>
+<p class="foot">Sent with <a href="${home}/">Stationarry</a> — messages to copy &amp; share. This link is temporary.</p>
 </main></body></html>`;
 }
 
@@ -163,7 +163,7 @@ function expiredHtml(origin: string): string {
   const home = esc(origin);
   return `<!doctype html><html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>This message has expired · My SMS App</title>
+<title>This message has expired · Stationarry</title>
 <link rel="icon" type="image/svg+xml" href="${home}/favicon.svg">
 <meta name="robots" content="noindex">
 <style>

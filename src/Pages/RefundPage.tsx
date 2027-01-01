@@ -13,7 +13,7 @@ const RefundPage = () => {
           <h1>Refund Policy</h1>
           <p className="legal-updated">Last updated: December 2026</p>
           <p>
-            We want you to be happy with My SMS App. This policy explains when we give refunds for the
+            We want you to be happy with Stationarry. This policy explains when we give refunds for the
             monthly plan. It sits alongside our <Link to="/terms">Terms &amp; Conditions</Link>.
           </p>
 

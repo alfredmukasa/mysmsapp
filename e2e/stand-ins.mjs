@@ -38,7 +38,7 @@ export function standIns({ app, self, file }) {
       return true;
     }
     if (what === 'pay') { const session = stripe.state.sessions.find((s) => s.id === id); await tell('customer.subscription.created', stripe.pay(id)); return to(session.success_url); }
-    if (what === 'change') { await tell('customer.subscription.updated', stripe.change()); return to(url.searchParams.get('back')); }
+    if (what === 'change') { await tell('customer.subscription.updated', stripe.change(id)); return to(url.searchParams.get('back')); }
     if (what === 'manage') { for (const s of stripe.state.subscriptions) if (s.customer === id) { s.cancel_at_period_end = true; await tell('customer.subscription.updated', s); } return to(url.searchParams.get('back')); }
     return false;
   }

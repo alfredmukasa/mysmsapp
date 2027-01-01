@@ -71,3 +71,19 @@ export async function signIn(page: Page, { plan = true, email = newEmail() } = {
   }
   return email;
 }
+
+/** Go to a tool from the menu. On a phone most of them are behind the plus. */
+export async function openTool(page: Page, name: string) {
+  const plus = page.getByRole('button', { name: 'More tools' });
+  const link = page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name });
+  await expect(link.or(plus).first()).toBeVisible();
+  if (await link.isVisible()) return link.click();
+  await plus.click();
+  return page.getByRole('dialog', { name: 'More tools' }).getByRole('link', { name }).click();
+}
+
+/** The page takes the visitor for someone who is signed in. The server does not, so the lists beside the work are empty here. */
+export const asMember = async (page: Page) => {
+  for (const list of ['account/kept', 'transfers']) await page.route(`**/api/${list}`, (route) => route.fulfill({ json: { files: [] } }));
+  await page.route('**/api/config', async (route) => { const res = await route.fetch(); await route.fulfill({ json: { ...(await res.json()), user: { email: 'someone@example.com', name: 'Someone', admin: false, paid: true, tier: 'max', saveTo: 'device' } } }); });
+};

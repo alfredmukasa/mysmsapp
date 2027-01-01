@@ -1,4 +1,4 @@
-# MySMSApp
+# Stationarry
 
 Message ideas to copy and share, video tools and file conversion. React and Vite, with a Node backend
 for media work and an optional Cloudflare deployment.

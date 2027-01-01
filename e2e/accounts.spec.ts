@@ -182,7 +182,9 @@ test.describe('Max', () => {
     await button(page, 'Change to Max').click();
     await expect(page.getByText('Max subscription')).toBeVisible();
     await expect(page.getByText('of 15 GB used')).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Upgrade' })).toHaveCount(0);
+    // Premium is above Max, and is on sale only where files can be shared.
+    const { plan } = await (await page.request.get('/api/config')).json();
+    await expect(page.getByRole('link', { name: 'Upgrade' })).toHaveCount(plan.tiers.premium ? 1 : 0);
   });
 
   test('a click right after paying is not undone when the page finishes checking', async ({ page }) => {
@@ -298,10 +300,12 @@ test('the account page shows what was done here, to that person only', async ({ 
   expect(await page.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith('mysms.activity.')).join())).not.toContain('example.com');
   // Kept apart from the next person on this computer, without their address in the storage.
   expect(await page.evaluate(() => JSON.stringify(Object.entries(localStorage)))).not.toContain(first);
+  await page.waitForLoadState('networkidle'); // or the open page would ask for its devices while signed out
   await page.context().clearCookies();
   await signIn(page, { email: newEmail() });
   await page.goto('/account');
   await expect(mine).toContainText('Nothing yet');
+  await page.waitForLoadState('networkidle'); // or the open page would ask for its devices while signed out
   await page.context().clearCookies();
   await signIn(page, { email: first, plan: false }); // still has the plan from before
   // A damaged list never breaks the page. Its owner can clear it.
@@ -354,4 +358,21 @@ test('passport photos and scans show up on the account page', async ({ page }) =
   await page.goto('/account');
   await expect(page.locator('#activity .ac-bars li')).toHaveText([/(Passport photo|Scan a document)\s*1 time/, /(Passport photo|Scan a document)\s*1 time/]);
   await expect(page.locator('#activity .ac-last li')).toHaveText([/France Passport or ID card.*Photo rules/, /letter-scan\.pdf.*Scanned 1 page/]);
+});
+
+test('a device can be signed out from another one, and says so', async ({ page, browser, baseURL }) => {
+  const email = await signIn(page, { plan: false });
+  const phone = await (await browser.newContext({ baseURL, extraHTTPHeaders: connection() })).newPage();
+  await phone.goto('/about');
+  expect((await phone.request.post('/api/auth/sign-in/email', { data: { email, password: PASSWORD }, headers: { origin: baseURL!, ...connection() } })).ok()).toBe(true);
+  await phone.goto('/account');
+  await page.goto('/account');
+  await expect(page.locator('.ac-device')).toHaveCount(2);
+  await page.locator('.ac-device').getByRole('button', { name: /Sign out/ }).click();
+  await expect(page.locator('.ac-done')).toContainText('is signed out');
+  await expect(page.locator('.ac-device')).toHaveCount(1);
+  await phone.waitForTimeout(5_200); // it asks at most every five seconds
+  await phone.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(phone.getByText('You were signed out on this device.')).toBeVisible();
+  await phone.context().close();
 });

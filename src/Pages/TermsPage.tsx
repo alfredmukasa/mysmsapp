@@ -14,14 +14,14 @@ const TermsPage = () => {
           <h1>Terms &amp; Conditions</h1>
           <p className="legal-updated">Last updated: December 2026</p>
           <p>
-            These terms are the agreement between you and My SMS App (&ldquo;we&rdquo;, &ldquo;us&rdquo;)
+            These terms are the agreement between you and Stationarry (&ldquo;we&rdquo;, &ldquo;us&rdquo;)
             when you use our website and tools. By using the service you accept them. Please read them
             alongside our <Link to="/refunds">Refund Policy</Link>.
           </p>
 
           <h2>1. The service</h2>
           <p>
-            My SMS App provides file conversion, text extraction, media tools and message drafting.
+            Stationarry provides file conversion, text extraction, media tools and message drafting.
             Many tools run in your browser and are free to use without an account. Some tools run on our
             servers and need either your one free try or an active monthly plan.
           </p>
@@ -46,13 +46,23 @@ const TermsPage = () => {
             on the server are kept only as long as the job needs them and are then removed. If you choose to
             save finished files to Cloud storage, we keep them for the time your plan states (24 hours, 7 days
             or 30 days) and then delete them, so it is not a backup. If you connect Google Drive, we can only
-            see the files this app puts there, and you can disconnect it at any time. We do not sell
+            see the files this app puts there, and you can disconnect it at any time. When you add files from a
+            link or a cloud drive, we fetch only the files you choose and pass them on to your browser. If you
+            connect Dropbox or OneDrive, we can list and read your files there, never change them, until you disconnect it. We do not sell
             your data or use your files to train models.
           </p>
+          {config?.sharing && (
+            <p>
+              When you share a file with a link, anyone who has the link, and the code if you asked for one, can download
+              it until the link ends. We then delete it. Share only what you have the right to share: nothing that breaks
+              copyright, the law or somebody&rsquo;s privacy, and nothing that harms a device. Every link has a Report button.
+              We may look at a reported file, stop its link, and close the account that shared it.
+            </p>
+          )}
 
           <h2>5. Plans and payment</h2>
           <p>
-            The monthly plan costs {priceOf(config)} a month{config?.plan?.tiers ? ` and Max costs ${money(config.plan.tiers.max.cents)} a month` : ''}. Plans are
+            The monthly plan costs {priceOf(config)} a month{config?.plan?.tiers ? `, Max costs ${money(config.plan.tiers.max.cents)}${config.plan.tiers.premium ? ` and Premium costs ${money(config.plan.tiers.premium.cents)}` : ''} a month` : ''}. Plans are
             billed through Stripe. A plan renews
             automatically each month until you cancel, which you can do at any time from your{' '}
             <Link to="/account">account</Link>; your access then continues to the end of the paid period.

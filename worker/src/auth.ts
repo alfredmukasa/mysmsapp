@@ -35,7 +35,7 @@ export const providers = (env: Env) => ({ google: Boolean(env.GOOGLE_CLIENT_ID &
 export const isAdmin = (env: Env, email: string) => env.ADMIN_EMAILS.toLowerCase().split(',').map((s) => s.trim()).filter(Boolean).includes(email.toLowerCase());
 
 /** Passwords that are long enough but guessed first, or that are simply the person's own address. */
-const OBVIOUS = /^(password|qwerty|iloveyou|welcome|letmein|admin|abc|mysmsapp)[\d!@#$%^&*._-]*$|^(\d)\2+$|^(0?123456789\d*|9876543210?|qwertyuiop.*|1q2w3e4r.*)$/i;
+const OBVIOUS = /^(password|qwerty|iloveyou|welcome|letmein|admin|abc|mysmsapp|stationarry)[\d!@#$%^&*._-]*$|^(\d)\2+$|^(0?123456789\d*|9876543210?|qwertyuiop.*|1q2w3e4r.*)$/i;
 async function weakPassword(env: Env, password: string, email: string): Promise<boolean> {
   const name = email.toLowerCase().split('@')[0];
   if (OBVIOUS.test(password) || (name.length > 3 && password.toLowerCase().replace(/[\d\W_]+$/, '') === name)) return true;
@@ -60,7 +60,7 @@ function build(env: Env, origin: string) {
   const later = (work: Promise<unknown>) => { waitUntil(work); }; // not awaited, so the reply takes the same time whether or not the address is known
   const social = (id: string, secret: string) => ({ clientId: id, clientSecret: secret, requireEmailVerification: confirm, disableIdTokenSignIn: true });
   return betterAuth({
-    appName: 'My SMS App',
+    appName: 'Stationarry',
     baseURL: origin,
     basePath: '/api/auth',
     secret: secretOf(env),
@@ -154,6 +154,13 @@ export async function currentUser(request: Request, env: Env): Promise<User | nu
   const row = await env.DB.prepare('SELECT suspended FROM "user" WHERE id = ?').bind(id).first<{ suspended: number }>();
   if (row?.suspended) return null;
   return { id, email, name, admin: isAdmin(env, email) };
+}
+
+/** Which sign-in this request uses, so it can be told apart from the person's other ones. */
+export async function sessionId(request: Request, env: Env): Promise<string> {
+  const found = await authFor(request, env).api.getSession({ headers: request.headers, query: { disableRefresh: true } });
+  if (!found) throw new ApiError(401, 'Sign in to use this tool.', 'signin');
+  return found.session.id;
 }
 
 /** A recently-created session, for stepping up before a destructive or secret-setting action. */

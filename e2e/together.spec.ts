@@ -12,8 +12,9 @@ const row = (page: Page, name: string) => page.locator('.ws-file').filter({ has:
 const job = (page: Page, name: string) => row(page, name).locator('select');
 const mark = (page: Page, name: string) => row(page, name).locator('.ws-mark');
 const main = (page: Page) => page.locator('.ws-go');
-/** The big card at the top. It floats gently, so it never counts as standing still. */
-const topList = async (page: Page) => { await page.locator('.ws-card-out').click({ force: true }); return page.locator('.ws-viz .ws-menu button'); };
+/** The big card at the top. It floats gently, so it never counts as standing still, and a forced click
+ *  does not notice the top bar: with the page scrolled down it would press "Sign up" instead. */
+const topList = async (page: Page) => { await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' })); await page.locator('.ws-card-out').click({ force: true }); return page.locator('.ws-viz .ws-menu button'); };
 /** Notes how many files were ever being worked on at the same moment, and each file that was started. */
 const watch = (page: Page) => page.evaluate(() => {
   const seen = { most: 0, started: [] as string[] }; Object.assign(window, { seen });

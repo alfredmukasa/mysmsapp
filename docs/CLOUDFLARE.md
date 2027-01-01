@@ -1,4 +1,4 @@
-# Running MySMSApp on Cloudflare
+# Running Stationarry on Cloudflare
 
 One Worker serves the app and `/api/*`. D1 stores jobs and usage; R2 stores files
 privately; a Queue feeds long jobs to a container that runs the existing Node backend.
@@ -73,6 +73,8 @@ privately; a Queue feeds long jobs to a container that runs the existing Node ba
    | `MAIL_FROM` | The sender from step 3. Accounts stay off without it |
    | `GOOGLE_SIGN_IN`, `APPLE_SIGN_IN`, `FACEBOOK_SIGN_IN`, `PAYMENTS` | `on` once their keys are in the secrets file |
    | `STRIPE_PUBLISHABLE_KEY` | Stripe's public key (`pk_live_…`, for staging `pk_test_…`). Only for paying inside the phone app |
+   | `GOOGLE_PICKER`, `DROPBOX_FILES`, `ONEDRIVE_FILES` | `on` once people can add files from there, see below |
+   | `FILE_SHARING` | `on` lets people share files with a link, and puts the Premium plan on sale. Unset: neither is there. Ask Stripe first: file sharing needs their approval |
    | `APP_PAYMENTS` | Where the phone app may sell plans itself: `ios`, `android` or `ios,android`. Unset: the app opens the website. Apple and Google limit this for digital plans, so read their payment rules first |
    | `SUPPORT_EMAIL` | The address people write to, shown on the About page. It must be able to receive mail: `MAIL_FROM`, used when this is unset, only sends. Live: `hello@stationarry.com`, forwarded by Cloudflare Email Routing |
    | `ADMIN_EMAILS` | Comma separated. These accounts need no plan and can see container diagnostics |
@@ -82,8 +84,20 @@ privately; a Queue feeds long jobs to a container that runs the existing Node ba
    **Secret keys.** Put them in `.secrets.staging` or `.secrets.production`, one `NAME=value` per line.
    Git ignores these files. The deploy adds `AUTH_SECRET` itself the first time; keep the file, because a
    new value signs everybody out. Names: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `APPLE_CLIENT_ID`,
-   `APPLE_CLIENT_SECRET`, `FACEBOOK_CLIENT_ID`, `FACEBOOK_CLIENT_SECRET`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`.
+   `APPLE_CLIENT_SECRET`, `FACEBOOK_CLIENT_ID`, `FACEBOOK_CLIENT_SECRET`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`,
+   `DROPBOX_KEY`, `DROPBOX_SECRET`, `MICROSOFT_ID`, `MICROSOFT_SECRET`.
    For GitHub Actions, store the whole file as the secret `APP_SECRETS`.
+
+   **Adding files from a cloud drive.** Each stays hidden until its switch is `on`.
+   - **Google Drive:** uses the Google sign-in keys. Turn on "Google Drive API" and "Google Picker API" in the same Google
+     Cloud project. The address `https://your.host/api/connections/google-drive/callback` must be among the allowed redirects.
+   - **Dropbox:** make an app at `https://www.dropbox.com/developers/apps` (scoped access, full Dropbox) with the permissions
+     `files.metadata.read` and `files.content.read`, and the redirect `https://your.host/api/from/dropbox/callback`. A new
+     app works only for its owner until "Enable additional users" is pressed, and needs Dropbox's review after 50 people.
+   - **OneDrive:** register an app in the Microsoft Entra admin center for work and personal accounts, as a Web app with the
+     redirect `https://your.host/api/from/onedrive/callback`, the delegated permission `Files.Read`, and a client secret.
+     The secret runs out on the date chosen there.
+
 6. **Deploy:** `npm run deploy:staging`. It creates anything missing, prints a database
    restore point, applies migrations, then uploads the Worker, app and container.
 7. **Check:** `npm run smoke -- https://<address>`, then
@@ -158,6 +172,8 @@ browsers do not remember it. To bring the Vercel site back, remove `redirects`.
 | Accounts | Until the person deletes theirs; sign-ups nobody confirmed, 7 days |
 | That an email address has used its free try (a hash, not the address) | Kept, so deleting an account does not give a new one |
 | Files kept in Cloud storage | 24 hours, 7 days (Monthly) or 30 days (Max) |
+| The key to a connected Dropbox or OneDrive (encrypted) | Until it is disconnected or the account is deleted |
+| What was chosen in Google Drive (encrypted key, names) | 1 hour |
 | Anything left in the bucket | 3 days, or 32 for uploads (bucket rules set by the deploy script) |
 
 ## Limits and cost

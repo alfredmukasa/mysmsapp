@@ -1,8 +1,8 @@
 import React, { DragEvent, FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import {
-  AlignLeft, Clapperboard, Copy, Download, FileDown, FileText, Globe,
-  Link2, Play, Plus, RotateCcw, UploadCloud, X,
+  AlignLeft, Copy, Download, FileDown, FileText, Globe,
+  Link2, Play, Plus, RotateCcw, X,
 } from 'lucide-react';
 import type { IconType } from 'react-icons';
 import {
@@ -17,6 +17,11 @@ import { ApiProblem, cancelJob, getConfig, needsAccount, postWhenFree, problem, 
 import { saveFinished } from '../api/saving';
 import { noteDone } from '../workspace/activity';
 import { clock as fmt } from '../workspace/clock';
+import { DropArt } from '../workspace/DropArt';
+import { DropBox } from '../workspace/DropBox';
+import { useTouch } from '../workspace/useDrop';
+import { AddFrom } from '../workspace/AddFrom';
+import { YourFiles } from '../workspace/YourFiles';
 import { WorkCard, type Work } from '../workspace/WorkCard';
 import { saveSession, loadSession, clearSession, saveLocal, loadLocal, clearLocal, onSessionReset } from '../workspace/session';
 
@@ -24,10 +29,10 @@ import { saveSession, loadSession, clearSession, saveLocal, loadLocal, clearLoca
 type Brand = { match: RegExp; Icon: IconType; color: string; label: string };
 const BRANDS: Brand[] = [
   { match: /youtu/i, Icon: SiYoutube, color: '#FF0000', label: 'YouTube' },
-  { match: /tiktok/i, Icon: SiTiktok, color: '#f4f4f5', label: 'TikTok' },
+  { match: /tiktok/i, Icon: SiTiktok, color: 'var(--ink)', label: 'TikTok' },
   { match: /instagram/i, Icon: SiInstagram, color: '#E4405F', label: 'Instagram' },
   { match: /facebook|fb\b/i, Icon: SiFacebook, color: '#1877F2', label: 'Facebook' },
-  { match: /twitter|(^|[^a-z])x([^a-z]|$)/i, Icon: SiX, color: '#f4f4f5', label: 'X' },
+  { match: /twitter|(^|[^a-z])x([^a-z]|$)/i, Icon: SiX, color: 'var(--ink)', label: 'X' },
   { match: /vimeo/i, Icon: SiVimeo, color: '#1AB7EA', label: 'Vimeo' },
   { match: /twitch/i, Icon: SiTwitch, color: '#9146FF', label: 'Twitch' },
   { match: /dailymotion/i, Icon: SiDailymotion, color: '#0A84FF', label: 'Dailymotion' },
@@ -35,6 +40,8 @@ const BRANDS: Brand[] = [
   { match: /soundcloud/i, Icon: SiSoundcloud, color: '#FF5500', label: 'SoundCloud' },
 ];
 // Icons shown on the start screen as a hint of what works.
+/** The folders of this page. */
+const OWN: React.ComponentProps<typeof YourFiles>['only'] = ['video', 'transcript'];
 const POPULAR = BRANDS.slice(0, 7);
 const brandFor = (s: string) => BRANDS.find((b) => b.match.test(s || ''));
 
@@ -238,6 +245,7 @@ const VideoDownload = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url, file, info, probing]);
 
+  const touch = useTouch();
   /* ---------- pick / drop a local file ---------- */
   const takeFile = (f: File) => {
     // The limit is not known until the settings arrive; the server checks the size again before an upload.
@@ -293,7 +301,7 @@ const VideoDownload = () => {
       const ext = quality === 'audio' ? 'mp3' : 'mp4';
       const name = `${info.title.replace(/[^\w\s.-]/g, '').trim() || 'video'}.${ext}`;
       saveBlob(blob, name);
-      void saveFinished([{ name, blob }]);
+      void saveFinished([{ name, blob }], 'video');
       void noteDone('video', quality === 'audio' ? 'Audio saved' : 'Video saved', name, [{ blob }]);
       setSavedSize(blob.size);
       setSaving({ ...base, state: 'done', step: 'save', label: 'Saved', note: prettyBytes(blob.size), pct: 100 });
@@ -358,7 +366,7 @@ const VideoDownload = () => {
       });
       setTranscript({ title, source, segments, text: result.text });
       const written = mdFile({ title, source, segments, text: result.text });
-      void saveFinished([written]);
+      void saveFinished([written], 'transcript');
       void noteDone('video', 'Transcript', title || written.name, [written]);
       setWork({ state: 'done', step: 'transcribe', label: 'Transcript ready', note: `Finished in ${fmt((Date.now() - startedAt) / 1000)}`, pct: 100, startedAt });
     } catch (e) {
@@ -548,7 +556,7 @@ const VideoDownload = () => {
       <AnimatePresence>
         {dragging && (
           <motion.div className="ws-overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-            <UploadCloud size={44} strokeWidth={1.4} />
+            <DropArt name="video" />
             <strong>Drop a video or link</strong>
           </motion.div>
         )}
@@ -578,13 +586,7 @@ const VideoDownload = () => {
       {notice && <p className="ws-notice" role="status">{notice}</p>}
 
       {!hasSource && showPicker && (
-        <motion.section className="ws-drop" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }}>
-          <Clapperboard size={34} strokeWidth={1.4} className="ws-drop-icon" />
-          <h2>Add a video to start</h2>
-          <p>Paste a link, or drop a file anywhere on this page</p>
-          <button type="button" className="ws-btn ws-btn-solid" onClick={() => fileInput.current?.click()}>
-            <Plus size={16} /> Select file
-          </button>
+        <div className="ws-grid is-start"><DropBox art="video" label="Add a video" title={touch ? 'Choose a video' : 'Drop a video here'} hint="or paste a link below" action={<AddFrom label="Add video" plain noLink only={/\.(mp4|m4v|mov|webm|mkv|avi|mpe?g|3gp|ogv|mp3|m4a|aac|wav|flac|ogg|oga|opus)$/i} onPick={() => fileInput.current?.click()} onFiles={([f]) => { if (f) takeFile(f); }} />} below={<div className="vt-start">
           <form className="vt-urlform" onSubmit={probe}>
             <span className="vt-urlin">
               <Link2 size={16} strokeWidth={1.7} />
@@ -596,7 +598,7 @@ const VideoDownload = () => {
                 aria-label="Video link"
               />
             </span>
-            <button type="submit" className="ws-btn ws-btn-line" disabled={probing}>
+            <button type="submit" className="ws-btn is-plain" disabled={probing}>
               {probing ? 'Reading…' : 'Load'}
             </button>
           </form>
@@ -615,7 +617,7 @@ const VideoDownload = () => {
           </div>
 
           <p className="vt-hint">Only download videos you have the right to use.</p>
-        </motion.section>
+        </div>} /><YourFiles only={OWN} /></div>
       )}
 
       {hasSource && (
@@ -688,6 +690,7 @@ const VideoDownload = () => {
           </section>
 
           {/* ---------- right: white transcript document ---------- */}
+          <div className="vt-side">
           <section className="vt-right" aria-label="Transcript" aria-busy={transcribing}>
             <div className="vt-doc-head">
               <span><FileText size={15} /> Transcript</span>
@@ -740,6 +743,8 @@ const VideoDownload = () => {
               )}
             </div>
           </section>
+          <YourFiles only={OWN} />
+          </div>
         </div>
       )}
     </main>

@@ -14,10 +14,9 @@ const Card = ({ Icon, label, out = false }: Side & { out?: boolean }) => (
   </div>
 );
 export const PageTop = ({ title, line, from, to, Icon }: { title: string; line: string; from: Side; to: Side; Icon: LucideIcon }) => (
-  <header className="ws-hero th">
+  <header className="ws-hero is-compact th">
     <div className="ws-hero-copy"><h1>{title}</h1><p>{line}</p></div>
     <div className="ws-viz" aria-hidden="true">
-      <div className="ws-radar"><span /><span /><span /></div>
       <Card {...from} />
       <div className="ws-conv"><span className="ws-conv-ring th-ring"><Icon size={19} /></span><small>TO</small></div>
       <Card {...to} out />

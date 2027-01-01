@@ -34,3 +34,6 @@ export function useDrop(add: (files: File[]) => void): boolean {
   }, []);
   return dragging;
 }
+
+/** There is nothing to drop with on a phone. */
+export const useTouch = () => useState(() => window.matchMedia?.('(pointer: coarse)').matches ?? false)[0];

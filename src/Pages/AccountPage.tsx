@@ -1,13 +1,15 @@
 import { AudioLines, CirclePlay, Cloud, Download, FileText, Folder, Images, LogOut, MessageSquareText, Pencil, Share2, SlidersHorizontal, Smartphone, Trash2 } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
-import { FaGoogleDrive } from 'react-icons/fa';
-import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { FaDropbox, FaGoogleDrive } from 'react-icons/fa';
+import { Link, Navigate, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { API_BASE_URL } from '../apiConfig';
-import { api, priceOf, refreshConfig, useConfig } from '../api/client';
+import { api, leavingNow, priceOf, refreshConfig, useConfig } from '../api/client';
+import { onWindow, openWindow } from '../api/from';
 import { say } from '../workspace/account';
 import { ActivityPanel } from '../workspace/ActivityPanel';
 import { clearActivity, useActivity } from '../workspace/activity';
-import { TIER_NAME, keptFor, money, size, type Tier } from '../workspace/plan';
+import { RANK, TIER_NAME, keptFor, money, size, type Tier } from '../workspace/plan';
+import { Devices } from '../workspace/Devices';
 import { Field, Submit } from './AuthPage';
 
 type Plan = { active: boolean; status: string; renews: number | null; ending: boolean; onSale: boolean };
@@ -21,6 +23,7 @@ type Account = {
   storage?: { used: number; limit: number; keepHours: number; kinds: Array<{ id: KindId; bytes: number; files: number }>; folders: Array<{ id: string; name: string; bytes: number; files: number; nextDelete: number | null }> };
   today?: { convert: Used; transcribe: Used; links: Used };
   saving?: { to: SaveTo; drive: { email: string | null } };
+  clouds?: Array<{ id: 'dropbox' | 'onedrive'; name: string; connected: boolean }>;
 };
 
 const day = (ms: number) => new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
@@ -33,7 +36,7 @@ const KIND: Record<KindId, { label: string; color: string }> = {
   document: { label: 'Office files', color: '#4a8bf5' },
   image: { label: 'Images', color: '#b48cf2' },
   media: { label: 'Audio and video', color: '#3ebd7a' },
-  text: { label: 'Text and transcripts', color: '#d4d4d8' },
+  text: { label: 'Text and transcripts', color: 'var(--press-hover)' },
 };
 
 /** The whole allowance as a sheet of blocks: each block is an equal share, coloured by what fills it. */
@@ -115,6 +118,9 @@ export default function AccountPage() {
 
   const load = useCallback(() => api<Account>('/account').then(setAccount).catch((e) => setError(say(e))), []);
   useEffect(() => { if (signedIn) void load(); }, [signedIn, load]);
+  /** Places to add files from. The other site asks for permission in a small window of its own. */
+  const [asking, setAsking] = useState('');
+  useEffect(() => (asking ? onWindow(asking, () => { setAsking(''); void load(); }, () => { void load(); }) : undefined), [asking, load]);
   // The page is long, so an answer to a button far down must still be seen.
   useEffect(() => { if (error || info) notices.current?.scrollIntoView({ block: 'nearest' }); }, [error, info]);
 
@@ -147,10 +153,15 @@ export default function AccountPage() {
     })();
   }, [managed, signedIn, load, setQuery]);
 
+  // A link to one part of this page, like /account#saving. That part is only there once everything has arrived.
+  const { hash } = useLocation();
+  const arrived = Boolean(account);
+  useEffect(() => { if (arrived && hash) document.getElementById(hash.slice(1))?.scrollIntoView(); }, [arrived, hash]);
+
   // Back from Google.
   useEffect(() => {
     if (!drivePart) return;
-    if (drivePart === 'connected') setInfo('Google Drive is connected. Finished files will be saved there, in a folder called My SMS App.');
+    if (drivePart === 'connected') setInfo('Google Drive is connected. Finished files will be saved there, in a folder called Stationarry.');
     else setError(drivePart === 'cancelled' ? 'Google Drive was not connected, because the permission was not given.' : 'Google Drive could not be connected. Try again.');
     setQuery({}, { replace: true });
   }, [drivePart, setQuery]);
@@ -165,7 +176,7 @@ export default function AccountPage() {
   };
   const post = (path: string, json: object = {}) => api<{ url: string }>(path, { method: 'POST', json });
   const portal = () => run('portal', async () => { window.location.assign((await post('/billing/portal')).url); });
-  const leave = async () => { await refreshConfig(); navigate('/', { replace: true }); };
+  const leave = async () => { leavingNow(); await refreshConfig(); navigate('/', { replace: true }); };
   const startEdit = () => { setName(account?.name ?? ''); setEditing(true); };
   const saveProfile = (e: FormEvent) => {
     e.preventDefault();
@@ -198,9 +209,13 @@ export default function AccountPage() {
   const tiers = config.plan?.tiers;
   const tier: Tier = account?.tier ?? (account?.paid ? 'monthly' : 'free');
   const owing = plan?.status === 'past_due' || plan?.status === 'unpaid';
+  const cloud = (id: 'dropbox' | 'onedrive', connected: boolean) => {
+    if (!connected) { const mark = crypto.randomUUID(); openWindow(id, mark); setAsking(mark); return; }
+    void run('cloud', async () => { await post(`/from/${id}/disconnect`); await load(); });
+  };
   const { storage, today, saving } = account ?? {};
   const gift = account?.paid && (!plan?.active || plan.status === 'comp'); // an administrator, or a plan somebody gave them
-  const docLimit = tiers?.[tier].convertBytes ?? (tier === 'free' ? account?.free.bytes ?? 0 : config.uploads.maxConvertBytes);
+  const docLimit = tiers?.[tier]?.convertBytes ?? (tier === 'free' ? account?.free.bytes ?? 0 : config.uploads.maxConvertBytes);
   const mediaLimit = tier === 'free' ? account?.free.bytes ?? 0 : config.uploads.maxTranscribeBytes;
   const locked = tier === 'free' && !account?.freeLeft;
   const paidUse = (u?: Used) => (tier === 'free' ? (locked ? 'Free try used' : '1 free try') : u ? `${u.used} of ${u.limit} today` : 'Included');
@@ -265,10 +280,10 @@ export default function AccountPage() {
                   </p>
                 )}
               </div>
-              <p className="ac-cost"><strong>{tier === 'free' || (gift && !owing) ? '$0' : tier === 'max' && tiers ? money(tiers.max.cents) : priceOf(config)}</strong>{tier !== 'free' && !gift && ' a month'}</p>
+              <p className="ac-cost"><strong>{tier === 'free' || (gift && !owing) ? '$0' : tiers?.[tier] ? money(tiers[tier].cents) : priceOf(config)}</strong>{tier !== 'free' && !gift && ' a month'}</p>
             </div>
             <div className="ac-buttons">
-              {!owing && (tier === 'free' || (tier === 'monthly' && tiers && plan.active && !gift)) && <Link className="ws-btn ac-tiny" to="/pricing">Upgrade</Link>}
+              {!owing && (tier === 'free' || (RANK[tier] < RANK[tiers?.premium ? 'premium' : tiers ? 'max' : 'monthly'] && plan.active && !gift)) && <Link className="ws-btn ac-tiny" to="/pricing">Upgrade</Link>}
               {((plan.active && !gift) || owing) && <Submit type="button" className="ws-btn ws-btn-line ac-tiny" busy={busy === 'portal'} onClick={portal}>{owing ? 'Update card' : plan.ending ? 'Keep plan or change card' : 'Change card or cancel'}</Submit>}
             </div>
           </Section>
@@ -322,6 +337,19 @@ export default function AccountPage() {
             </Section>
           )}
 
+          {Boolean(account?.clouds?.length) && (
+            <Section id="clouds" title="Where to add files from">
+              <div className="ac-places">
+                {account!.clouds!.map(({ id, name, connected }) => (
+                  <div key={id} className="ac-place is-cloud">
+                    <i aria-hidden="true">{id === 'dropbox' ? <FaDropbox size={20} /> : <Cloud size={21} strokeWidth={1.6} />}</i><b>{name}</b>
+                    <button type="button" className="ws-ghost" disabled={Boolean(busy)} onClick={() => cloud(id, connected)} aria-label={`${connected ? 'Disconnect' : 'Connect'} ${name}`}>{connected ? 'Disconnect' : 'Connect'}</button>
+                  </div>
+                ))}
+              </div>
+            </Section>
+          )}
+
           <Section id="services" title="Services">
             <ul className="ac-tiles">
               {services.map((s) => (
@@ -351,10 +379,7 @@ export default function AccountPage() {
                 )}
               </div>
             ) : <p className="ac-muted">You sign in with Google, so there is no password here.</p>}
-            <div className="ac-line">
-              <div><b>Other devices</b><small>Sign out everywhere except here.</small></div>
-              <button type="button" className="ws-ghost" disabled={Boolean(busy)} onClick={() => run('others', async () => { await post('/auth/revoke-other-sessions'); setInfo('Your other devices are signed out.'); })}>Sign out other devices</button>
-            </div>
+            <Devices />
           </Section>
 
           <Section id="danger" title="Danger zone" note="These cannot be undone.">

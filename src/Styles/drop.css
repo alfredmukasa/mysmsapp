@@ -1,0 +1,108 @@
+/* The box that files go into, and the colours of its picture. */
+:root {
+  --go: rgb(var(--accent)); --card: rgba(var(--tint),.035);
+  --fold: color-mix(in srgb, rgb(var(--accent)) 84%, #000); --fold-back: color-mix(in srgb, rgb(var(--accent)) 50%, #000); --fold-top: color-mix(in srgb, rgb(var(--accent)) 66%, #000);
+}
+:root[data-theme="light"] {
+  --go: var(--accent-ink); --card: var(--surface);
+  --fold: color-mix(in srgb, rgb(var(--accent)) 78%, #fff); --fold-back: var(--accent-ink); --fold-top: color-mix(in srgb, rgb(var(--accent)) 92%, #fff);
+}
+.db { position: relative; container-type: inline-size; }
+.db:has(.ws-menu, .in-tip) { z-index: 5; } /* only while something of its own is open, or it would cover the menus above it */
+.ws-drop { position: relative; display: block; width: 100%; margin: 0; padding: 28px 30px; border: 1.5px dashed color-mix(in srgb, var(--go) 75%, transparent); border-radius: 18px; background: rgba(var(--accent),.065); transition: background .2s, border-color .2s, padding .3s; animation: db-in .4s ease; }
+@keyframes db-in { from { opacity: 0; transform: translateY(10px); } }
+.db-row { display: flex; align-items: center; gap: 26px; min-height: 148px; transition: min-height .3s; }
+.db-say { flex: 1; min-width: 0; }
+.db-say :is(h2, strong) { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--ink); font-size: 1.45rem; font-weight: 650; letter-spacing: -.025em; line-height: 1.25; }
+.db-say > :is(p, small) { display: block; margin: 5px 0 0; color: var(--muted); font-size: 15.5px; }
+.db-do { flex: none; }
+.ws-drop .ws-btn { min-height: 46px; padding: 0 20px; border: 1.5px solid var(--go); background: var(--card); color: var(--go); white-space: nowrap; }
+.ws-drop .ws-btn:hover:not(:disabled), .is-tap:hover .ws-btn { background: var(--go); color: var(--on-accent); }
+.ws-drop .ws-split .ws-btn-caret { padding: 0 12px; border-left: 0 !important; }
+.ws-drop .ws-split .ws-menu { scroll-margin-bottom: 104px; } /* clear of the bar on a phone */
+.ws-drop .ws-split .ws-menu button { justify-content: flex-start; }
+.ws-drop .ws-btn:focus-visible { outline: 2px solid var(--go); outline-offset: 2px; }
+
+/* The container on the right. */
+.sh-side { position: sticky; top: 18px; display: flex; flex-direction: column; align-self: start; min-height: 322px; max-height: calc(100dvh - 36px); padding: 16px 8px 10px 18px; border: 1px solid var(--line); border-radius: 18px; background: var(--card); outline: none; }
+.sh-head { display: flex; align-items: center; justify-content: space-between; min-height: 40px; padding-right: 4px; }
+.sh-head h2 { margin: 0; color: var(--ink); font-size: 17px; font-weight: 650; letter-spacing: -.015em; }
+.sh-none { display: grid; flex: 1; place-content: center; justify-items: center; gap: 12px; margin: 0 10px 34px 0; color: var(--muted); font-size: 15px; }
+.sh-none svg { opacity: .55; }
+@media (min-width: 1025px) { .sh-side { top: calc(var(--bar) + 12px); max-height: calc(100dvh - var(--bar) - 28px); } }
+@media (max-width: 760px) { .sh-side { position: static; min-height: 210px; max-height: none; } }
+
+/* A page with nothing on it yet: a big box on the left, and the container on the right. */
+:is(.is-page, .is-start) .ws-drop:not(.is-small) { display: grid; align-items: center; min-height: 322px; }
+:is(.is-page, .is-start) .ws-drop:not(.is-small) .db-row { flex-direction: column; justify-content: center; gap: 16px; text-align: center; }
+:is(.is-page, .is-start) .ws-drop:not(.is-small) .db-say { flex: none; }
+:is(.is-page, .is-start) .ws-drop:not(.is-small) .db-say :is(h2, strong) { justify-content: center; }
+.ws-grid.is-start { grid-template-columns: minmax(0, 1fr) clamp(290px, 36%, 390px); align-items: stretch; }
+.is-start > .db { display: grid; }
+.is-start > .sh-side { position: static; align-self: stretch; max-height: none; }
+.is-start :is(.vt-works, .pd-buttons) { justify-content: center; }
+.is-start :is(.vt-urlform, .ws-url, .ph-fields) { margin-right: auto; margin-left: auto; }
+.is-start .vt-hint { text-align: center; }
+@media (max-width: 900px) {
+  .ws-grid.is-start { grid-template-columns: minmax(0, 1fr); }
+  .is-start > .sh-side { min-height: 0; }
+  .is-start > .sh-side:has(.sh-none) { display: none; } /* under the box it would only be empty space */
+}
+
+.vt-start { margin-top: 20px; }
+.ws-drop .vt-urlform { margin-top: 0; }
+.ws-drop .vt-works { justify-content: flex-start; }
+.ws-drop .ws-url .ws-btn { min-height: 0; border-radius: 0 12px 12px 0; }
+.is-small .ws-url { width: 100%; margin: 10px 0 4px; }
+
+.is-tap { cursor: pointer; }
+.is-tap input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.is-tap:hover, .is-tap.is-over { border-color: var(--go); background: rgba(var(--accent),.115); }
+.is-tap:has(:focus-visible) { outline: 2px solid var(--go); outline-offset: 3px; }
+
+/* Small, once there is a file. */
+.ws-drop.is-small { padding: 10px 14px 10px 18px; border-radius: 14px; }
+.is-small .db-row { gap: 15px; min-height: 54px; }
+.is-small .db-art { width: 62px; }
+.is-small .db-say :is(h2, strong) { font-size: 16px; }
+.is-small .db-say > :is(p, small) { margin-top: 1px; font-size: 13.5px; }
+.is-small .ws-btn { min-height: 40px; padding: 0 14px; border-radius: 10px; font-size: 14px; }
+
+.db-art { flex: none; width: 168px; height: auto; transition: width .3s; }
+.db-art .a-shade { fill: rgba(var(--tint),.13); }
+.db-art .a-back { fill: var(--fold-back); }
+.db-art .a-front { fill: var(--fold); }
+.db-art .a-top { fill: var(--fold-top); }
+.db-art .a-edge { fill: none; stroke: rgba(255,255,255,.38); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.db-art .a-white { fill: none; stroke: #fff; stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; }
+.db-art .a-white.is-thin { stroke-width: 2.6; }
+.db-art .a-beam { stroke: var(--go); stroke-width: 3; stroke-linecap: round; filter: drop-shadow(0 0 4px var(--go)); }
+.db-art .a-hill { fill: color-mix(in srgb, rgb(var(--accent)) 60%, #fff); }
+.db-art .a-sheet { fill: #fff; stroke: rgba(40,40,30,.16); stroke-width: 1; }
+.db-art .a-lines { stroke: #c3c8c6; stroke-width: 2.4; stroke-linecap: round; }
+.db-art :is(.a-up, .a-press, .a-squeeze, .a-clap) { transition: transform .3s cubic-bezier(.3,1.4,.6,1); }
+.db-art .a-squeeze { transform-origin: 84px 92px; }
+.db-art .a-clap { transform: rotate(-9deg); transform-origin: 34px 44px; }
+.ws-drop:hover .a-up { transform: translateY(-3px); }
+.ws-drop.is-over .a-up { transform: translateY(-9px); }
+.ws-drop:is(:hover, .is-over) .a-press { transform: translateY(7px); }
+.ws-drop:is(:hover, .is-over) .a-squeeze { transform: scaleY(.84); }
+.ws-drop:hover .a-clap { transform: rotate(-2deg); }
+
+/* It goes by its own width, not the window's. */
+@container (max-width: 600px) {
+  .ws-drop { padding: 24px 18px; }
+  .ws-drop:not(.is-small) .db-row { flex-direction: column; justify-content: center; gap: 16px; text-align: center; }
+  .ws-drop:not(.is-small) .db-say { flex: none; width: 100%; }
+  .ws-drop:not(.is-small) .db-say :is(h2, strong) { justify-content: center; font-size: 1.3rem; }
+  .ws-drop:not(.is-small) .db-art { width: 150px; }
+  .ws-drop:not(.is-small) .vt-works { justify-content: center; }
+  .ws-drop .vt-hint { text-align: center; }
+}
+@container (max-width: 470px) {
+  .ws-drop.is-small { padding: 9px 11px 9px 13px; }
+  .is-small .db-row { gap: 11px; }
+  .is-small .db-art { width: 54px; }
+  .is-small .db-say > :is(p, small) { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .ws-drop, .ws-drop * { animation: none !important; transition: none !important; } }

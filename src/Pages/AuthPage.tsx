@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState, type FormEvent, type ReactNode } fr
 import { FaApple } from 'react-icons/fa';
 import { FcGoogle } from 'react-icons/fc';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { api, refreshConfig, useConfig } from '../api/client';
+import { api, refreshConfig, useConfig, useOusted } from '../api/client';
 import { nextPage, say, withNext } from '../workspace/account';
 
 type View = 'signin' | 'signup' | 'confirm' | 'forgot' | 'reset';
@@ -67,6 +67,7 @@ export default function AuthPage({ view }: { view: View }) {
   const [confirmMode, setConfirmMode] = useState(false);
   const [done, setDone] = useState(false);
   const [showEmail, setShowEmail] = useState(false);
+  const ousted = useOusted();
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
@@ -150,6 +151,7 @@ export default function AuthPage({ view }: { view: View }) {
         {!done && !sent && !off && <p className="acc-lead">{lead}</p>}
         {error && <p className="ws-notice" role="alert">{error}</p>}
         {info && <p className="ws-notice is-info" role="status">{info}</p>}
+        {ousted && view === 'signin' && !error && !info && <p className="ws-notice is-info" role="status">You were signed out on this device.</p>}
         {body}
       </section>
       {!off && (

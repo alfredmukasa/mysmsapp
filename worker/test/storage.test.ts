@@ -107,6 +107,26 @@ describe('cloud storage', () => {
   });
 });
 
+describe('the folders beside a tool', () => {
+  it('know which tool made a file, and for how long it stays', async () => {
+    const app = await freeApp();
+    await keep(app, 'older.pdf');
+    const { id } = await body(app.post('/api/uploads', { purpose: 'keep', name: 'small.zip', size: 5, by: 'compress' }, free));
+    expect((await body(app.call('/api/account/kept', free))).files).toHaveLength(1); // not before it has all arrived
+    await app.call(`/api/uploads/${id}/parts/1`, { method: 'PUT', body: 'hello', headers: { 'content-length': '5' }, ...free });
+    await app.post(`/api/uploads/${id}/complete`, {}, free);
+    const now = await body(app.call('/api/account/kept', free));
+    expect(now.keepHours).toBe(24);
+    expect(now.files.map((f: { name: string; by: string }) => [f.name, f.by]).sort()).toEqual([['older.pdf', 'other'], ['small.zip', 'compress']]);
+    expect(now.files[0].deletesAt).toBeGreaterThan(Date.now());
+    expect((await body(app.call('/api/account/kept', ben))).files).toEqual([]);
+    const words = await body(app.post('/api/uploads', { purpose: 'keep', name: 'talk.md', size: 5, by: 'transcript' }, free));
+    expect(await app.env.DB.prepare('SELECT made_by FROM uploads WHERE id = ?').bind(words.id).first()).toEqual({ made_by: 'transcript' });
+    const odd = await body(app.post('/api/uploads', { purpose: 'keep', name: 'x.pdf', size: 5, by: '<b>' }, free));
+    expect((await app.env.DB.prepare('SELECT made_by FROM uploads WHERE id = ?').bind(odd.id).first<{ made_by: string | null }>())!.made_by).toBe(null);
+  });
+});
+
 describe('the account page', () => {
   it('saves a name, and only a sensible one', async () => {
     const app = await freeApp();

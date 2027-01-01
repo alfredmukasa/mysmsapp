@@ -1,11 +1,20 @@
 import fs from 'node:fs';
-import { expect, test } from './helpers';
+import { expect, openTool, test } from './helpers';
 import { asPhoto, facePhoto } from './made';
 
 const PAGES: Array<[string, RegExp]> = [
   ['/', /./], ['/messages', /^Messages$/], ['/messages/generate', /^Messages$/], ['/video-downloader', /^Video Studio$/], ['/about', /./],
-  ['/passport-photo', /^Passport photo$/], ['/scan', /^Scan a document$/], ['/qr-code', /^QR code$/], ['/tools/web', /^QR code$/], ['/tools', /./],
+  ['/passport-photo', /^Passport photo$/], ['/scan', /^Scan a document$/], ['/qr-code', /^QR code$/], ['/share', /^(Share files|Sharing files is off right now)$/], ['/compress', /^Compress files$/], ['/tools/web', /^QR code$/], ['/tools', /./],
 ];
+
+test('the address with www in front leads to the one without it, and keeps the page', async ({ browser, baseURL }) => {
+  test.skip(!/localhost/.test(baseURL!), 'this copy has no second address');
+  const other = await browser.newPage();
+  await other.goto(`${baseURL!.replace('://', '://www.')}/about?a=1`);
+  await expect(other).toHaveURL(`${baseURL}/about?a=1`);
+  await expect(other.getByRole('heading', { level: 1 }).first()).toBeVisible();
+  await other.close();
+});
 
 for (const [path, heading] of PAGES) {
   test(`${path} loads directly and after a refresh`, async ({ page }) => {
@@ -17,6 +26,22 @@ for (const [path, heading] of PAGES) {
     }
   });
 }
+
+test('a page with nothing on it yet has the box on the left, and a container of the same height on the right', async ({ page }) => {
+  const wide = page.viewportSize()!.width > 900;
+  for (const path of ['/', '/scan', '/passport-photo', '/video-downloader', '/compress']) {
+    await page.goto(path);
+    const [drop, side] = [page.locator('.ws-drop'), page.locator('.sh-side')];
+    await expect(drop).toBeVisible();
+    if (!wide) { await expect(side).toBeHidden(); continue; } // empty folders would only be in the way there
+    // The boxes slide into place when a page opens.
+    await expect.poll(async () => Math.abs((await drop.boundingBox())!.y - (await side.boundingBox())!.y), { message: path }).toBeLessThan(2);
+    const [a, b] = [(await drop.boundingBox())!, (await side.boundingBox())!];
+    expect(b.x, path).toBeGreaterThan(a.x + a.width);
+    expect(Math.abs(a.height - b.height), path).toBeLessThan(2);
+    expect(a.width / b.width, path).toBeGreaterThan(1.2);
+  }
+});
 
 test('the picture editor fits the screen, with nothing cut off', async ({ page }) => {
   await page.goto('/');
@@ -69,12 +94,27 @@ test('missing pages show the 404 view, missing API routes are JSON', async ({ pa
 test('navigation moves between tools', async ({ page }) => {
   await page.goto('/');
   const nav = page.getByRole('navigation', { name: 'Main navigation' });
-  await expect(nav.getByRole('link')).toHaveText(['Convert', 'Passport photo', 'Scan a document', 'QR code', 'Video', 'Messages']);
-  // Nothing in the menu may be cut off, also where it is a bar at the bottom of a phone.
-  expect(await nav.locator('a > span').evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent))).toEqual([]);
-  await nav.getByRole('link', { name: 'Video' }).click();
+  // Sharing takes the place of passport photos where it is switched on.
+  const { sharing } = await (await page.request.get('/api/config')).json();
+  const tools = ['Convert', sharing ? 'Share files' : 'Passport photo', 'Compress', 'Scan a document', 'QR code', 'Video', 'Messages'];
+  const plus = page.getByRole('button', { name: 'More tools' });
+  const sheet = page.getByRole('dialog', { name: 'More tools' });
+  // A phone has room for three; the plus beside them opens the rest. Everywhere else they are all there.
+  const small = page.viewportSize()!.width <= 640;
+  await expect(nav.getByRole('link')).toHaveText(small ? tools.slice(0, 3) : tools);
+  await expect(plus).toBeVisible({ visible: small });
+  if (small) {
+    await plus.click();
+    await expect(sheet.getByRole('link')).toHaveText(tools.slice(3));
+    await page.keyboard.press('Escape');
+    await expect(sheet).toBeHidden();
+  }
+  // Nothing in the menu may be cut off, also where it is a bar at the bottom of a tablet. A phone shows only the icons.
+  if (!small) expect(await nav.locator('a > span').evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent))).toEqual([]);
+  await openTool(page, 'Video');
   await expect(page).toHaveURL('/video-downloader');
-  await nav.getByRole('link', { name: 'Messages' }).click();
+  await expect(sheet).toBeHidden();
+  await openTool(page, 'Messages');
   await expect(page.getByRole('heading', { name: 'Messages', level: 1 })).toBeVisible();
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'Video Studio' })).toBeVisible();
@@ -164,6 +204,27 @@ test('the live site is blue and a copy on this machine is green', async ({ page 
     await expect(page.locator('.ws-brand .ws-logo').first(), path).toBeVisible(); // the logo itself is the same green on both
     await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()), { message: path }).toBe(accent);
   }
+});
+
+test('the cream theme is remembered, and is there before the page is drawn', async ({ page }) => {
+  await page.addInitScript(() => {
+    new MutationObserver((_, me) => { if (document.body) { me.disconnect(); Object.assign(window, { first: document.documentElement.dataset.theme ?? 'dark' }); } }).observe(document, { childList: true, subtree: true });
+  });
+  const look = () => page.evaluate(() => ({ first: (window as unknown as { first: string }).first, page: getComputedStyle(document.body).backgroundColor, words: getComputedStyle(document.body).color }));
+  const dark = { first: 'dark', page: 'rgb(5, 5, 6)', words: 'rgb(244, 244, 245)' };
+  const cream = { first: 'light', page: 'rgb(253, 250, 241)', words: 'rgb(31, 28, 21)' };
+  await page.goto('/about');
+  expect(await look()).toEqual(dark);
+  await page.getByRole('button', { name: 'Light theme' }).click();
+  await expect(page.getByRole('button', { name: 'Dark theme' })).toBeVisible();
+  await expect.poll(look).toEqual({ ...cream, first: 'dark' });
+  await page.goto('/signin'); // also where there is no switch
+  expect(await look()).toEqual(cream);
+  await page.goto('/about');
+  await page.getByRole('button', { name: 'Dark theme' }).click();
+  await expect.poll(look).toEqual({ ...dark, first: 'light' });
+  await page.reload();
+  expect(await look()).toEqual(dark);
 });
 
 test('the top bar lines up with the sidebar and stays; the footer rests at the bottom', async ({ page }) => {

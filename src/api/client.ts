@@ -3,16 +3,21 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { API_BASE_URL } from '../apiConfig';
 
 /** Storage and size limits of one plan. Absent until the server supports kept files and the Max plan. */
-export type PlanTier = { cents: number; storageBytes: number; keepHours: number; fileBytes: number; convertBytes: number };
+export type PlanTier = { cents: number; storageBytes: number; keepHours: number; fileBytes: number; convertBytes: number; /** Files sent with a link. */ shareBytes?: number };
+export type TierId = 'free' | 'monthly' | 'max' | 'premium';
 
 export type AppConfig = {
   hosted: boolean;
   signIn?: boolean;
   providers?: { google: boolean; apple: boolean; facebook: boolean };
-  user: { email: string; name?: string; admin: boolean; paid?: boolean; freeLeft?: boolean; tier?: 'free' | 'monthly' | 'max'; saveTo?: 'app' | 'device' | 'drive' } | null;
-  plan?: { cents: number; onSale: boolean; freeBytes: number; freeSeconds: number; tiers?: Record<'free' | 'monthly' | 'max', PlanTier> };
+  user: { email: string; name?: string; admin: boolean; paid?: boolean; freeLeft?: boolean; tier?: TierId; saveTo?: 'app' | 'device' | 'drive' } | null;
+  plan?: { cents: number; onSale: boolean; freeBytes: number; freeSeconds: number; /** Premium is only there where file sharing is on. */ tiers?: Record<'free' | 'monthly' | 'max', PlanTier> & { premium?: PlanTier } };
   uploads: { sessions: boolean; directMaxBytes?: number; maxTranscribeBytes: number; maxConvertBytes: number };
   supportEmail?: string;
+  /** Sending files with a link. Absent where it is switched off. */
+  sharing?: boolean;
+  /** Where files can be added from, besides the device and a link. Only what this copy is set up for. */
+  places?: string[];
 };
 
 /** A value that components can follow. */
@@ -30,6 +35,7 @@ const need = store<{ code: string; message: string } | null>(null);
 const NEEDS_ACCOUNT = new Set(['signin', 'plan_needed', 'plan_size']);
 export const useNeed = () => useSyncExternalStore(need.subscribe, need.get);
 export const clearNeed = () => need.set(null);
+export const askToSignIn = () => need.set({ code: 'signin', message: 'Sign in to add files from other places.' });
 /** The prompt already says it, so a page need not repeat it. */
 export const needsAccount = (e: unknown) => e instanceof ApiProblem && NEEDS_ACCOUNT.has(e.code);
 
@@ -38,16 +44,17 @@ export class ApiProblem extends Error {
 }
 
 /** Turn a failed reply into an error carrying the server's own explanation. */
-export async function problem(res: Response, fallback: string): Promise<ApiProblem> {
+export async function problem(res: Response, fallback: string, quiet = false): Promise<ApiProblem> {
   const data = (await res.json().catch(() => ({}))) as { message?: string; code?: string };
-  if (data.code && NEEDS_ACCOUNT.has(data.code)) { need.set({ code: data.code, message: data.message || fallback }); void refreshConfig(); }
+  if (data.code && NEEDS_ACCOUNT.has(data.code) && !(quiet && data.code !== 'signin')) { need.set({ code: data.code, message: data.message || fallback }); void refreshConfig(); }
   return new ApiProblem(data.message || fallback, res.status, data.code, data);
 }
 
-export async function api<T>(path: string, init: RequestInit & { json?: unknown } = {}, fallback = 'Something went wrong. Try again.'): Promise<T> {
-  const { json, ...rest } = init;
+/** `quiet`: the page says by itself that the plan is too small, so the prompt stays away. */
+export async function api<T>(path: string, init: RequestInit & { json?: unknown; quiet?: boolean } = {}, fallback = 'Something went wrong. Try again.'): Promise<T> {
+  const { json, quiet, ...rest } = init;
   const res = await fetch(`${API_BASE_URL}${path}`, json === undefined ? rest : { ...rest, body: JSON.stringify(json), headers: { 'Content-Type': 'application/json' } });
-  if (!res.ok) throw await problem(res, fallback);
+  if (!res.ok) throw await problem(res, fallback, quiet);
   return (await res.json()) as T;
 }
 
@@ -67,6 +74,7 @@ export async function createShare(form: FormData): Promise<{ id: string; url: st
 
 let pending: Promise<AppConfig | null> | null = null;
 const known = store<AppConfig | null | undefined>(undefined);
+let wasIn = false;
 /** What this deployment offers. Null when there is no API to ask. */
 export const getConfig = (): Promise<AppConfig | null> => {
   if (!pending) {
@@ -76,6 +84,35 @@ export const getConfig = (): Promise<AppConfig | null> => {
   }
   return pending;
 };
+/** True once this device was signed out from somewhere else, until somebody signs in here again. */
+const ousted = store(false);
+let leaving = false;
+export const useOusted = () => useSyncExternalStore(ousted.subscribe, ousted.get);
+export const clearOusted = () => ousted.set(false);
+/** Call before signing out here on purpose, so nobody is told that it happened to them. */
+export const leavingNow = () => { leaving = true; };
+known.subscribe(() => {
+  const now = known.get();
+  if (!now) return; // still asking, or no answer: that says nothing about being signed in
+  if (now.user) { wasIn = true; leaving = false; if (ousted.get()) ousted.set(false); } else if (wasIn) { wasIn = false; if (!leaving) ousted.set(true); leaving = false; }
+});
+
+/** Runs when nobody is signed in any more, so that the next person does not see what was open. */
+export const onSignedOut = (fn: () => void) => known.subscribe(() => { const now = known.get(); if (now && !now.user) fn(); });
+
+/** Somebody may have signed this device out while the page was in the background, so look when they come back to it. */
+export function watchSignIn(): () => void {
+  let last = Date.now();
+  const look = () => {
+    if (document.visibilityState !== 'visible' || !known.get()?.user || Date.now() - last < 5000) return;
+    last = Date.now();
+    void refreshConfig();
+  };
+  document.addEventListener('visibilitychange', look);
+  window.addEventListener('focus', look);
+  return () => { document.removeEventListener('visibilitychange', look); window.removeEventListener('focus', look); };
+}
+
 /** Ask again after signing in or out, paying, or using the free try. */
 export const refreshConfig = () => { pending = null; return getConfig(); };
 
@@ -131,15 +168,15 @@ const remember = {
  * Upload in parts and return the upload id. If an earlier attempt with the same file was
  * interrupted, only the missing parts are sent. Aborting removes what was uploaded.
  */
-export async function uploadFile(file: File, purpose: 'transcribe' | 'convert' | 'keep', opts: { signal?: AbortSignal; keepOnAbort?: () => boolean; onProgress?: (pct: number) => void } = {}): Promise<string> {
-  const { signal, onProgress } = opts;
+export async function uploadFile(file: File, purpose: 'transcribe' | 'convert' | 'keep', opts: { signal?: AbortSignal; keepOnAbort?: () => boolean; onProgress?: (pct: number) => void; /** The tool that made a kept file. */ by?: string } = {}): Promise<string> {
+  const { signal, onProgress, by } = opts;
   const key = resumeKey(file, purpose);
   let session: Session | null = null;
   const earlier = remember.get(key);
   if (earlier) {
     try { session = await api<Session>(`/uploads/${earlier}`, { signal }); } catch (e) { if (!(e instanceof ApiProblem)) throw e; remember.drop(key); }
   }
-  session ??= await api<Session>('/uploads', { method: 'POST', json: { purpose, name: file.name, size: file.size }, signal }, 'The upload could not start.');
+  session ??= await api<Session>('/uploads', { method: 'POST', json: { purpose, name: file.name, size: file.size, by }, signal }, 'The upload could not start.');
   const { id, partSize, parts } = session;
   remember.set(key, id);
 
@@ -253,7 +290,9 @@ export type AdminOverview = { users: number; paying: number; comp: number; freeU
 export type AdminUser = { id: string; email: string; name: string; joined: string; suspended: boolean; admin: boolean; plan: 'paid' | 'comp' | 'free' | 'free-used' | 'suspended'; paidUntil: number; cancelAtEnd: boolean };
 export type AdminUsage = { day: string; kinds: { kind: string; n: number }[]; topUsers: { email: string; n: number }[]; running: { id: string; email: string; status: string; progress: string; created_at: number }[] };
 export type AdminPayments = { counts: { active: number; paying: number; comp: number; mrrCents: number }; stripeLive: boolean; rows: { email: string; status: string; paidUntil: number; comp: boolean; viaStripe: boolean; cancelAtEnd: boolean; updated: number }[] };
-export type AdminServices = { maintenance: boolean; services: { convert: boolean; video: boolean; messages: boolean } };
+export type AdminServices = { maintenance: boolean; services: { convert: boolean; video: boolean; messages: boolean; /** Absent where sharing files is not offered at all. */ sharing?: boolean } };
+/** A shared file that somebody reported. */
+export type AdminReport = { id: string; name: string; size: number; stopped: boolean; expires: number; email: string; userId: string; reports: number; last: number; reasons: string[]; link: string };
 export type AdminSecretKey = 'GOOGLE_CLIENT_ID' | 'GOOGLE_CLIENT_SECRET' | 'APPLE_CLIENT_ID' | 'APPLE_CLIENT_SECRET' | 'FACEBOOK_CLIENT_ID' | 'FACEBOOK_CLIENT_SECRET' | 'STRIPE_SECRET_KEY' | 'STRIPE_WEBHOOK_SECRET';
 export type AdminSecrets = { connected: boolean; error?: boolean; secrets: { key: AdminSecretKey; set: boolean }[]; providers: { google: boolean; apple: boolean; facebook: boolean }; paymentsReady: boolean; features: string };
 export type AdminSetting = { key: string; kind: 'number' | 'flag' | 'text'; value: string; overridden: boolean };
@@ -265,6 +304,8 @@ export const adminPayments = () => api<AdminPayments>('/admin/payments', {}, 'Co
 export const adminServices = () => api<AdminServices>('/admin/services', {}, 'Could not load the services.');
 export const adminSecrets = () => api<AdminSecrets>('/admin/secrets', {}, 'Could not load the secrets.');
 export const adminSettings = () => api<{ settings: AdminSetting[] }>('/admin/settings', {}, 'Could not load the settings.');
+export const adminReports = () => api<{ rows: AdminReport[] }>('/admin/reports', {}, 'Could not load the reports.');
+export const adminSettleReport = (id: string, action: 'stop' | 'ignore') => api('/admin/reports', { method: 'POST', json: { id, action } }, 'That did not work.');
 export const adminContainer = () => api<{ ok?: boolean; status?: string }>('/health/container', {}, 'The media service did not answer.');
 
 export const adminGrant = (userId: string, days: number) => api('/admin/plan/grant', { method: 'POST', json: { userId, days } }, 'Could not grant the plan.');

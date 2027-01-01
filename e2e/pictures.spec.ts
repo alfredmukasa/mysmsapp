@@ -3,8 +3,10 @@
  * a person would. Then the file that was made is opened and checked. The shared `test` also fails on
  * any error or call to another host.
  */
+import fs from 'node:fs';
 import path from 'node:path';
 import jsQR from 'jsqr';
+import { FAMILIES } from '../src/workspace/catalogue';
 import { expect, test } from './helpers';
 import { addFiles, asPhoto, choose, go, makePdf, openPdf, photo, pictureInfo, save, zipNames } from './made';
 
@@ -259,7 +261,7 @@ test.describe('pictures', () => {
 test('Convert is one clean page, and each kind of file has every job in one list', async ({ page }) => {
   await page.goto('/');
   const main = page.locator('main');
-  await expect(main.getByRole('link')).toHaveCount(0);
+  await expect(main.getByRole('link')).toHaveText(['Sign in']); // beside the folders, and no other
   await expect(main).not.toContainText(/tools/i);
   const jobs = page.locator('.ws-pick select option:not([hidden])');
   await addFiles(page, asPhoto('beach.jpg', await photo(page, 300, 200)));
@@ -267,6 +269,7 @@ test('Convert is one clean page, and each kind of file has every job in one list
   await expect(main).not.toContainText(/tools/i);
   // The button for resizing opens the editor as soon as a picture is picked.
   await page.goto('/');
+  await page.getByRole('radio', { name: 'Pictures' }).check();
   const picking = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Resize a picture' }).click();
   await (await picking).setFiles(asPhoto('beach.jpg', await photo(page, 300, 200)));
@@ -302,12 +305,15 @@ test('a QR code can be scanned', async ({ page }) => {
     const got = await page.evaluate(async () => {
       const img = document.querySelector<HTMLImageElement>('.tl-code img')!; await img.decode();
       const c = Object.assign(document.createElement('canvas'), { width: img.naturalWidth, height: img.naturalHeight }); const g = c.getContext('2d')!; g.drawImage(img, 0, 0);
-      return { width: c.width, data: Array.from(g.getImageData(0, 0, c.width, c.height).data) };
+      // As text: millions of separate numbers took a busy machine longer than the whole wait.
+      const dots = g.getImageData(0, 0, c.width, c.height).data; let data = '';
+      for (let n = 0; n < dots.length; n += 0x8000) data += String.fromCharCode(...dots.subarray(n, n + 0x8000));
+      return { width: c.width, data: btoa(data) };
     });
-    return { width: got.width, words: jsQR(new Uint8ClampedArray(got.data), got.width, got.width)?.data };
+    return { width: got.width, words: jsQR(new Uint8ClampedArray(Buffer.from(got.data, 'base64')), got.width, got.width)?.data };
   };
-  await choose(page, 'Small');
   await page.getByLabel('Web address').fill('example.com/menu');
+  await choose(page, 'Small');
   await expect(page.locator('.tl-code img')).toBeVisible();
   await expect.poll(scan).toEqual({ width: 512, words: 'https://example.com/menu' });
   await choose(page, 'Wi-Fi');
@@ -324,6 +330,7 @@ test('a QR code can be scanned', async ({ page }) => {
 test('an email code carries the message, and labels move into the border instead of going away', async ({ page }) => {
   await page.goto('/qr-code');
   await choose(page, 'Email');
+  await expect(page.getByLabel('Subject')).toHaveCount(0);
   await page.getByLabel('Write to').fill('grace@example.com');
   const message = page.getByLabel('Message');
   await expect(message).toHaveJSProperty('tagName', 'TEXTAREA');
@@ -339,7 +346,61 @@ test('an email code carries the message, and labels move into the border instead
   await expect(page.locator('.tl-code img')).toBeVisible();
   await expect(page.locator('.qr-sum')).toContainText('grace@example.com');
   await choose(page, 'Contact card');
+  await page.getByLabel('First name').fill('Grace');
   await expect(page.locator('.ff', { has: page.getByLabel('Website') })).toContainText('https://www.example.com');
+});
+
+test('the QR page starts with one or two boxes, and the rest follows once something is typed', async ({ page }) => {
+  await page.goto('/qr-code');
+  const boxes = page.locator('.qr-form .ff'); const colours = page.getByText('Colours and size');
+  for (const [kind, first, typed, before, after] of [
+    ['Link', 'Web address', 'e', 1, 1], ['Contact card', 'First name', 'Grace', 2, 7], ['Email', 'Write to', 'g', 1, 3],
+    ['Phone', 'Phone number', '+', 1, 1], ['Wi-Fi', 'Network name', 'Cafe', 1, 2], ['Text', 'Your words', 'Hi', 1, 1],
+  ] as const) {
+    await choose(page, kind);
+    await expect(boxes).toHaveCount(before); await expect(colours).toHaveCount(0);
+    await page.getByLabel(first).fill(typed);
+    await expect(boxes).toHaveCount(after); await expect(colours).toBeVisible();
+  }
+  // What was chosen stays, and a box never goes away while someone is still in it.
+  await choose(page, 'Large, for print');
+  await choose(page, 'Contact card');
+  await page.getByLabel('First name').fill('');
+  await expect(colours).toHaveCount(0);
+  await page.getByLabel('Company').fill('Lakeside');
+  await page.getByLabel('Company').fill('');
+  await expect(page.getByLabel('Company')).toBeFocused();
+  await page.getByLabel('Company').fill('Lakeside');
+  await expect(page.getByRole('radio', { name: 'Large, for print' })).toBeChecked();
+  await expect(page.locator('.qr-sum')).toHaveText('Saves Lakeside as a contact');
+});
+
+test('everything the part under the box promises is taken, and opens with the right job chosen', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto('/');
+  const guide = page.locator('.fg'); const kinds = guide.getByRole('radio'); const names: string[] = [];
+  const server = fs.readFileSync('backend/convert.js', 'utf8');
+  const on = (set: string) => new RegExp(`const ${set} = new Set\\(\\[(.*?)\\]`).exec(server)![1].match(/[a-z0-9]+/g)!;
+  const known = new Set([...['OFFICE', 'RAW', 'VECTOR', 'RASTER'].flatMap(on), 'jfif', 'svg', 'xltx', 'tsv', 'eml', 'msg']); // the last ones are for the device alone
+  for (const n of Array(await kinds.count()).keys()) {
+    await kinds.nth(n).check();
+    names.push(...await guide.locator('.fg-names li').allTextContents());
+    for (const way of await guide.locator('.fg-ways button').all()) {
+      const label = (await way.locator('b').textContent())!;
+      const picking = page.waitForEvent('filechooser'); await way.click(); expect((await picking).isMultiple()).toBe(true);
+      const { from, to } = FAMILIES.flatMap((f) => f.ways).find((w) => w.label === label)!;
+      await page.locator('main input[type=file]').first().setInputFiles({ name: `a.${from}`, mimeType: '', buffer: Buffer.from('x') });
+      await expect(page.locator('.ws-pick select'), label).toHaveValue(to);
+      await expect(guide).toHaveCount(0); // only work on the page now
+      await page.getByRole('button', { name: 'Clear' }).click();
+      await kinds.nth(n).check();
+    }
+  }
+  expect(new Set(names).size).toBe(names.length);
+  expect(names.filter((name) => !known.has(name.toLowerCase()))).toEqual([]);
+  await page.locator('main input[type=file]').first().setInputFiles(names.map((name) => ({ name: `a.${name.toLowerCase()}`, mimeType: '', buffer: Buffer.from('x') })));
+  await expect(page.locator('.ws-file')).toHaveCount(names.length);
+  await expect(page.locator('.ws-notice')).toHaveCount(0);
 });
 
 test('addresses of the old tools still lead somewhere useful', async ({ page }) => {
@@ -351,6 +412,6 @@ test('addresses of the old tools still lead somewhere useful', async ({ page }) 
   for (const old of ['/tools/web', '/tools/qr-code']) {
     await page.goto(old);
     await expect(page).toHaveURL('/qr-code');
-    await expect(page).toHaveTitle('QR code | My SMS App');
+    await expect(page).toHaveTitle('QR code | Stationarry');
   }
 });

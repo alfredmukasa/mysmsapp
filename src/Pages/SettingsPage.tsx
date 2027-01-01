@@ -2,13 +2,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Navigate, NavLink, useParams } from 'react-router-dom';
 import {
-  AlertTriangle, BarChart3, CreditCard, Gauge, KeyRound, LayoutDashboard, Loader2, ShieldCheck, Trash2, Users, X,
+  AlertTriangle, BarChart3, CreditCard, Flag, Gauge, KeyRound, LayoutDashboard, Loader2, ShieldCheck, Trash2, Users, X,
 } from 'lucide-react';
 import {
-  adminContainer, adminDelete, adminGrant, adminOverview, adminPayments, adminPutSetting, adminRevoke, adminSecrets, adminServices, adminSetSecret, adminSettings, adminSuspend, adminUsage, adminUsers, useConfig,
-  type AdminOverview, type AdminPayments, type AdminSecretKey, type AdminSecrets, type AdminServices, type AdminSetting, type AdminUsage, type AdminUser,
+  adminContainer, adminDelete, adminGrant, adminOverview, adminPayments, adminPutSetting, adminReports, adminRevoke, adminSecrets, adminServices, adminSetSecret, adminSettleReport, adminSettings, adminSuspend, adminUsage, adminUsers, useConfig,
+  type AdminOverview, type AdminPayments, type AdminReport, type AdminSecretKey, type AdminSecrets, type AdminServices, type AdminSetting, type AdminUsage, type AdminUser,
 } from '../api/client';
 import { say } from '../workspace/account';
+import { size } from '../workspace/plan';
 
 const money = (cents: number) => `$${cents % 100 ? (cents / 100).toFixed(2) : cents / 100}`;
 const day = (ms: number) => (ms ? new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
@@ -19,6 +20,7 @@ const SECTIONS = [
   { id: 'people', label: 'People', icon: Users },
   { id: 'payments', label: 'Payments', icon: CreditCard },
   { id: 'usage', label: 'Usage', icon: BarChart3 },
+  { id: 'reports', label: 'Reports', icon: Flag },
   { id: 'services', label: 'Services', icon: Gauge },
   { id: 'secrets', label: 'Keys & sign-in', icon: KeyRound },
   { id: 'config', label: 'Settings', icon: ShieldCheck },
@@ -59,7 +61,8 @@ export default function SettingsPage() {
   if (config === undefined) return <main className="ws adm is-wide"><Loading /></main>;
   if (!config?.user) return <Navigate to="/signin?next=%2Fsettings" replace />;
   if (!config.user.admin) return <Navigate to="/" replace />;
-  const current = SECTIONS.find((s) => s.id === section) ?? SECTIONS[0];
+  const shown = SECTIONS.filter((s) => s.id !== 'reports' || config.plan?.tiers?.premium); // only where files can be shared
+  const current = shown.find((s) => s.id === section) ?? shown[0];
   return (
     <main className="ws adm is-wide">
       <header className="acc-head adm-head">
@@ -67,7 +70,7 @@ export default function SettingsPage() {
       </header>
       <div className="adm-shell">
         <nav className="adm-nav" aria-label="Admin sections">
-          {SECTIONS.map(({ id, label, icon: Icon }) => (
+          {shown.map(({ id, label, icon: Icon }) => (
             <NavLink key={id} to={`/settings/${id}`} end={id === 'overview'} className={id === current.id ? 'is-on' : undefined}>
               <Icon size={17} strokeWidth={1.7} /> <span>{label}</span>
             </NavLink>
@@ -78,6 +81,7 @@ export default function SettingsPage() {
           {current.id === 'people' && <People />}
           {current.id === 'payments' && <Payments />}
           {current.id === 'usage' && <Usage />}
+          {current.id === 'reports' && <Reports />}
           {current.id === 'services' && <Services />}
           {current.id === 'secrets' && <Secrets />}
           {current.id === 'config' && <Config />}
@@ -282,6 +286,38 @@ function Usage() {
   );
 }
 
+/* ---- Reports ---- */
+function Reports() {
+  const { data, error, reload } = useLoad<{ rows: AdminReport[] }>(adminReports);
+  const [busy, setBusy] = useState('');
+  const [err, setErr] = useState<unknown>(null);
+  const settle = async (r: AdminReport, action: 'stop' | 'ignore') => {
+    if (action === 'stop' && !window.confirm(`Stop the link to “${r.name}”? Nobody can open it again, and this cannot be undone.`)) return;
+    setBusy(r.id); setErr(null);
+    try { await adminSettleReport(r.id, action); reload(); } catch (e) { setErr(e); } finally { setBusy(''); }
+  };
+  if (error) return <Problem e={error} />;
+  if (!data) return <Loading />;
+  return (
+    <>
+      <h2>Reports</h2>
+      {err ? <Problem e={err} /> : null}
+      {data.rows.length === 0 && <p className="acc-small">No shared file was reported.</p>}
+      {data.rows.map((r) => (
+        <section className="acc-card adm-report" key={r.id}>
+          <h3>{r.name}</h3>
+          <p className="adm-dim">{size(r.size)} · {r.email} · {r.stopped ? 'stopped' : `link ends ${day(r.expires)}`}</p>
+          <ul>{r.reasons.map((text, i) => <li key={i}>{text}</li>)}</ul>
+          <div className="adm-report-do">
+            {!r.stopped && <button type="button" className="ws-btn" disabled={busy === r.id} onClick={() => { void settle(r, 'stop'); }}>Stop the link</button>}
+            <button type="button" className="ws-ghost" disabled={busy === r.id} onClick={() => { void settle(r, 'ignore'); }}>{r.stopped ? 'Remove from this list' : 'Nothing wrong'}</button>
+          </div>
+        </section>
+      ))}
+    </>
+  );
+}
+
 /* ---- Services ---- */
 function Toggle({ on, busy, onChange, label }: { on: boolean; busy: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
@@ -306,6 +342,7 @@ function Services() {
     { key: 'SERVICE_CONVERT', label: 'Convert files', hint: 'Images, documents and PDFs', on: data.services.convert },
     { key: 'SERVICE_VIDEO', label: 'Video & transcription', hint: 'Needs the media container', on: data.services.video },
     { key: 'SERVICE_MESSAGES', label: 'Messages & sharing', hint: 'Personalized share links', on: data.services.messages },
+    ...(data.services.sharing === undefined ? [] : [{ key: 'SERVICE_SHARING', label: 'Share files', hint: 'While this is off, links do not open either', on: data.services.sharing }]),
   ];
   return (
     <>

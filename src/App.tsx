@@ -1,19 +1,25 @@
-import React, { Suspense } from 'react';
+import React, { Suspense, useEffect } from 'react';
 import { Link, Navigate, Route, BrowserRouter as Router, Routes, useLocation } from 'react-router-dom';
 import HomePage from './Pages/HomePage';
 import AboutPage from './Pages/AboutPage';
-import { AppNav, AuthHeader, Footer, TopBar } from './workspace/Chrome';
+import { AppNav, AuthHeader, Footer, OpenHeader, TopBar } from './workspace/Chrome';
 import { AccountPrompt } from './workspace/AccountPrompt';
 import { SaveNotice } from './workspace/SaveNotice';
 import { page } from './workspace/fresh';
+import { watchSignIn } from './api/client';
 import './Styles/workspace.css';
+import './Styles/drop.css';
 import './Styles/account.css';
 import './Styles/tools.css';
+import './Styles/light.css';
 
 // Heavy routes are code-split so their deps (Lottie, jsPDF, react-player)
 // load only when the user opens them.
 const QrPage = page(() => import('./Pages/QrPage'));
 const PassportPage = page(() => import('./Pages/PassportPage'));
+const SharePage = page(() => import('./Pages/SharePage'));
+const OpenPage = page(() => import('./Pages/OpenPage'));
+const CompressPage = page(() => import('./Pages/CompressPage'));
 const ScanPage = page(() => import('./Pages/ScanPage'));
 const VideoDownload = page(() => import('./Pages/VideoDownload'));
 const Messages = page(() => import('./Pages/Messages'));
@@ -51,14 +57,19 @@ const AUTH_PATHS = new Set(['/signin', '/signup', '/forgot-password', '/reset-pa
 const Shell = () => {
   const { pathname } = useLocation();
   const isAuth = AUTH_PATHS.has(pathname);
+  const isLink = pathname.startsWith('/d/'); // somebody was sent a file: they came for that, not for the tools
+  useEffect(watchSignIn, []);
   return (
-    <div className={isAuth ? 'app-shell is-auth' : 'app-shell'}>
-      {isAuth ? <AuthHeader /> : <><AppNav /><TopBar /></>}
+    <div className={isAuth || isLink ? 'app-shell is-auth' : 'app-shell'}>
+      {isAuth ? <AuthHeader /> : isLink ? <OpenHeader /> : <><AppNav /><TopBar /></>}
       <div className="app-content" id="workspace-start" tabIndex={-1}>
         <Suspense fallback={<RouteFallback />}>
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/passport-photo" element={<PassportPage />} />
+          <Route path="/share" element={<SharePage />} />
+          <Route path="/d/:id" element={<OpenPage />} />
+          <Route path="/compress" element={<CompressPage />} />
           <Route path="/scan" element={<ScanPage />} />
           <Route path="/qr-code" element={<QrPage />} />
           {/* There was a page of tools once. The QR code has its own page now, and Convert does the rest. */}
@@ -95,7 +106,7 @@ const Shell = () => {
           <Route path="*" element={<NotFound />} />
         </Routes>
         </Suspense>
-        {!isAuth && <Footer />}
+        {!isAuth && !isLink && <Footer />}
       </div>
       <SaveNotice />
       <AccountPrompt />

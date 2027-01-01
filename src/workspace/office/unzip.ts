@@ -2,15 +2,22 @@
 import JSZip from 'jszip';
 
 const MOST = 400 * 1024 * 1024;
+export class TooLarge extends Error {}
+/** The only way a packed file is opened here: one that says it unpacks to more than a browser can hold is refused first. */
+export async function openZip(file: Blob | ArrayBuffer, options?: JSZip.JSZipLoadOptions): Promise<JSZip> {
+  const zip = await JSZip.loadAsync(file instanceof Blob ? await file.arrayBuffer() : file, options);
+  const size = Object.values(zip.files).reduce((n, f) => n + ((f as unknown as { _data?: { uncompressedSize?: number } })._data?.uncompressedSize ?? 0), 0);
+  if (size > MOST) throw new TooLarge('This file is too large to open safely here.');
+  return zip;
+}
+
 export async function openOffice(file: Blob, kind: 'Word' | 'Excel', needs: string): Promise<JSZip> {
   const data = await file.arrayBuffer();
   const head = new Uint8Array(data, 0, Math.min(4, data.byteLength));
   // A file with a password, and the format used before 2007, are not ZIP files.
   if (head[0] === 0xd0 && head[1] === 0xcf) throw new Error(`This ${kind} file is locked with a password, or was saved by a very old version. Open it in ${kind}, save it again as ${kind === 'Word' ? '.docx' : '.xlsx'} without a password, and add that file.`);
   let zip: JSZip;
-  try { zip = await JSZip.loadAsync(data); } catch { throw new Error(`This ${kind} file can’t be opened. It may be damaged.`); }
-  const size = Object.values(zip.files).reduce((n, f) => n + ((f as unknown as { _data?: { uncompressedSize?: number } })._data?.uncompressedSize ?? 0), 0);
-  if (size > MOST) throw new Error(`This ${kind} file is too large to open safely here.`);
+  try { zip = await openZip(data); } catch (e) { throw new Error(e instanceof TooLarge ? `This ${kind} file is too large to open safely here.` : `This ${kind} file can’t be opened. It may be damaged.`); }
   if (!zip.file(needs)) throw new Error(`This is not ${kind === 'Excel' ? 'an Excel' : 'a Word'} file we can read. It may be damaged.`);
   return zip;
 }

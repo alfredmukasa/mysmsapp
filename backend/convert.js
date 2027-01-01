@@ -10,6 +10,7 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const { run } = require('./lib/proc');
 const { zipTotals, epsBox } = require('./lib/archive');
+const { fits } = require('./lib/kind');
 
 const OFFICE = new Set(['doc','docx','docm','dot','dotx','odt','rtf','txt','md','csv','xls','xlsx','xlsm','ods','ppt','pptx','pptm','pps','ppsx','odp','key','pages','numbers','pub','wpd','html','htm','xps']);
 const RAW = new Set(['cr2','cr3','nef','arw','dng','orf','rw2','raf','raw','3fr','erf','mrw','pef','dcr','kdc']);
@@ -117,6 +118,7 @@ async function convert(source, originalName, options, dir, signal) {
   if (!format) throw fail(400, 'Format must be jpg, png, webp or pdf.');
   if (![OFFICE, RAW, VECTOR, RASTER].some((set) => set.has(ext))) throw fail(415, 'This file type is not supported.');
   if (!fs.statSync(source).size) throw fail(400, 'That file is empty.');
+  if (!fits(source, ext)) throw fail(422, `This is not a real .${ext} file.`);
   const settings = {
     format,
     quality: Math.min(100, Math.max(10, Math.round(Number(options.quality)) || 85)),
