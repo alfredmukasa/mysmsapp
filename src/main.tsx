@@ -1,3 +1,4 @@
+import './mainAddress'; // first: nothing else should start at the other address
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import 'bootstrap/dist/css/bootstrap.css';  // Import Bootstrap CSS

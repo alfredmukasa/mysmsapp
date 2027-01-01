@@ -7,6 +7,15 @@ const PAGES: Array<[string, RegExp]> = [
   ['/passport-photo', /^Passport photo$/], ['/scan', /^Scan a document$/], ['/qr-code', /^QR code$/], ['/tools/web', /^QR code$/], ['/tools', /./],
 ];
 
+test('the address with www in front leads to the one without it, and keeps the page', async ({ browser, baseURL }) => {
+  test.skip(!/localhost/.test(baseURL!), 'this copy has no second address');
+  const other = await browser.newPage();
+  await other.goto(`${baseURL!.replace('://', '://www.')}/about?a=1`);
+  await expect(other).toHaveURL(`${baseURL}/about?a=1`);
+  await expect(other.getByRole('heading', { level: 1 }).first()).toBeVisible();
+  await other.close();
+});
+
 for (const [path, heading] of PAGES) {
   test(`${path} loads directly and after a refresh`, async ({ page }) => {
     for (const go of [() => page.goto(path), () => page.reload()]) {

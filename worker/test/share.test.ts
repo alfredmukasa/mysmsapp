@@ -16,6 +16,14 @@ function shareForm(over: { name?: string; text?: string; card?: Uint8Array[]; ty
 }
 
 describe('shares', () => {
+  it('a link passed on with www in front leads to the address without it', async () => {
+    const { call } = setup();
+    const www = { user: null, origin: 'https://www.app.example.test' };
+    const r = await call('/s/abc?x=1', www);
+    expect([r.status, r.headers.get('location')]).toEqual([301, 'https://app.example.test/s/abc?x=1']);
+    expect((await call('/api/health', www)).status).toBe(200);
+  });
+
   it('creates a share, then serves its page and card without signing in', async () => {
     const { call } = setup();
     const res = await call('/api/share', { method: 'POST', body: shareForm(), user: null });
