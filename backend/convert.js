@@ -27,6 +27,9 @@ const MAX_RSS_MB = Number(process.env.CONVERT_MAX_RSS_MB) || 1536;
 const EPS_MAX_POINTS = 20000; // ~277 inches on a side
 const EPS_MAX_PIXELS = 5000; // longest side, before resolution is reduced to fit
 
+/** How a program is started: with this job's own folder as its home and for its temporary files. */
+const within = (dir, options = {}) => ({ ...options, env: { HOME: dir, TMPDIR: dir, ...options.env } });
+
 const fail = (status, message) => Object.assign(new Error(message), { status, expose: true });
 
 /** For the person: plain words. For whoever runs the server: what to install. */
@@ -93,7 +96,7 @@ async function rasterise(input, out, { format, quality, width }, dir, signal) {
     const args = [`${input}[0]`, '-auto-orient', '-background', 'white', '-alpha', 'remove', '-alpha', 'off'];
     if (width) args.push('-resize', `${width}x`);
     args.push('-quality', String(quality), out);
-    await run(im, args, { signal, timeoutMs: 120000, env: { MAGICK_TEMPORARY_PATH: dir } });
+    await run(im, args, within(dir, { signal, timeoutMs: 120000, env: { MAGICK_TEMPORARY_PATH: dir } }));
     return;
   }
   if (process.platform === 'darwin' && await has('sips')) {
@@ -101,7 +104,7 @@ async function rasterise(input, out, { format, quality, width }, dir, signal) {
     const args = ['-s', 'format', format, '-s', 'formatOptions', String(quality)];
     if (width) args.push('--resampleWidth', String(width));
     args.push(input, '--out', out);
-    await run('sips', args, { signal });
+    await run('sips', args, within(dir, { signal }));
     return;
   }
   throw missing('images', 'ImageMagick', 'imagemagick');
@@ -137,7 +140,7 @@ async function convert(source, originalName, options, dir, signal) {
         }
       }
       await run('soffice', [`-env:UserInstallation=${officeProfile(dir)}`, '--headless', '--norestore', '--convert-to', 'pdf', '--outdir', dir, input],
-        { signal, timeoutMs: 120000, maxRssMb: MAX_RSS_MB, env: { HOME: dir, ...DEAD_PROXY } });
+        within(dir, { signal, timeoutMs: 120000, maxRssMb: MAX_RSS_MB, env: DEAD_PROXY }));
       input = path.join(dir, 'in.pdf');
       if (!fs.existsSync(input)) throw new Error('no pdf produced');
       if (format === 'pdf') return { file: input, ext: 'pdf' };
@@ -147,7 +150,7 @@ async function convert(source, originalName, options, dir, signal) {
 
     if (OFFICE.has(ext) || ext === 'pdf' || ext === 'ai') {
       if (!(await has('pdftoppm'))) throw missing('documents to images', 'Poppler', 'poppler');
-      await run('pdftoppm', ['-png', '-r', '150', '-f', '1', '-l', '1', '-singlefile', input, path.join(dir, 'page')], { signal });
+      await run('pdftoppm', ['-png', '-r', '150', '-f', '1', '-l', '1', '-singlefile', input, path.join(dir, 'page')], within(dir, { signal, maxRssMb: MAX_RSS_MB }));
       input = path.join(dir, 'page.png');
     } else if (ext === 'eps') {
       if (!(await has('gs'))) throw missing('EPS files', 'Ghostscript', 'ghostscript');
@@ -157,11 +160,11 @@ async function convert(source, originalName, options, dir, signal) {
       const longest = box ? Math.max(box.w, box.h) / 72 : 0;
       const dpi = longest > 0 ? Math.max(36, Math.min(150, Math.floor(EPS_MAX_PIXELS / longest))) : 150;
       const page = path.join(dir, 'page.png');
-      await run('gs', ['-dSAFER', '-dBATCH', '-dNOPAUSE', '-dEPSCrop', '-dLastPage=1', '-dMaxBitmap=100000000', '-sDEVICE=png16m', `-r${dpi}`, `-sOutputFile=${page}`, input], { signal, timeoutMs: 30000, maxRssMb: MAX_RSS_MB });
+      await run('gs', ['-dSAFER', '-dBATCH', '-dNOPAUSE', '-dEPSCrop', '-dLastPage=1', '-dMaxBitmap=100000000', '-sDEVICE=png16m', `-r${dpi}`, `-sOutputFile=${page}`, input], within(dir, { signal, timeoutMs: 30000, maxRssMb: MAX_RSS_MB }));
       input = page;
     } else if (RAW.has(ext) && await has('dcraw_emu')) {
       const tiff = path.join(dir, 'raw.tiff');
-      await run('dcraw_emu', ['-T', '-w', '-Z', tiff, input], { signal });
+      await run('dcraw_emu', ['-T', '-w', '-Z', tiff, input], within(dir, { signal, maxRssMb: MAX_RSS_MB * 2 })); // the largest cameras need more than a document
       input = tiff;
     }
     const outExt = format === 'jpeg' ? 'jpg' : format;
