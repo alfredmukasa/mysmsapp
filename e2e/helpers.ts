@@ -72,15 +72,16 @@ export async function signIn(page: Page, { plan = true, email = newEmail() } = {
   return email;
 }
 
-/** Go to a tool from the menu. On a phone most of them are behind the plus. */
-export async function openTool(page: Page, name: string) {
-  const plus = page.getByRole('button', { name: 'More tools' });
-  const link = page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name });
-  await expect(link.or(plus).first()).toBeVisible();
-  if (await link.isVisible()) return link.click();
-  await plus.click();
-  return page.getByRole('dialog', { name: 'More tools' }).getByRole('link', { name }).click();
+/** The list of tools. On phones and tablets a button at the top opens it. */
+export async function openMenu(page: Page) {
+  const menu = page.getByRole('navigation', { name: 'Main navigation' });
+  const open = page.getByRole('button', { name: 'Open menu' });
+  await expect(menu.or(open).first()).toBeVisible();
+  if (await open.isVisible()) await open.click();
+  return menu;
 }
+/** Go to a tool from the menu. */
+export const openTool = async (page: Page, name: string) => (await openMenu(page)).getByRole('link', { name }).click();
 
 /** The page takes the visitor for someone who is signed in. The server does not, so the lists beside the work are empty here. */
 export const asMember = async (page: Page) => {

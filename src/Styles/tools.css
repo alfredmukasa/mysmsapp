@@ -179,7 +179,6 @@ fieldset.ws-settings:disabled { opacity: .55; }
 .sc-cards > li { position: relative; }
 .sc-x { position: absolute; top: 4px; right: 4px; width: 26px; height: 26px; background: rgba(0,0,0,.6); color: #fff; opacity: .8; }
 .ws-top a > span > .ws-more-name { white-space: pre; }
-@media (max-width: 1024px) { .ws-top a > span > .ws-more-name { display: none; } } /* six names have to fit in the bar at the bottom */
 
 .ws-grid :is(.ws-ghost, .ws-x):disabled { opacity: .35; cursor: default; }
 
