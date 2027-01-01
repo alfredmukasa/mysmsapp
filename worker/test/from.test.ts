@@ -68,6 +68,8 @@ describe('a file from a link', () => {
     expect(await with_(new Response('<html>', { headers: { 'content-type': 'text/html; charset=utf-8' } }))).toEqual([415, 'not_a_file']);
     expect(await with_(new Response('', { status: 403 }))).toEqual([422, 'no_file']);
     expect(await with_(new Response('', { status: 404 }))).toEqual([422, 'no_file']);
+    // A site that turns our server away is not the same as a file that needs a password.
+    for (const [status, words] of [[401, 'private'], [403, 'does not let us take']] as const) { net(() => new Response('', { status })); expect(await (await link(app, 'https://example.com/a')).text()).toContain(words); }
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('dns'); }));
     expect(await said(link(app, 'https://example.com/a'))).toEqual([502, 'from_failed']);
     expect((await link(app, 'https://example.com/a', { user: null })).status).toBe(401);

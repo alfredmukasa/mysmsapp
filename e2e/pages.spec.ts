@@ -261,7 +261,7 @@ test.describe('right after a release', () => {
     let asked = 0;
     await page.route(/\/assets\/ScanPage-.*\.js/, (r) => { asked += 1; return asked === 1 ? r.fulfill(gone) : r.continue(); });
     await page.goto('/');
-    await page.getByRole('link', { name: /Scan/ }).first().click();
+    await openTool(page, 'Scan');
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Scan');
     expect(asked).toBe(2);
   });

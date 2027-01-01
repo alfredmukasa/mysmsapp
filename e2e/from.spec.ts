@@ -18,9 +18,11 @@ test.describe('adding files from elsewhere', () => {
     await signIn(page); await page.goto('/share');
     await from(page, 'By URL');
     const ask = page.getByRole('dialog', { name: 'Add by URL' });
+    await expect(ask.getByLabel('Link to a file')).toBeFocused(); // not the Close button
     for (const bad of ['http://fixtures.mysms.test/to-internal.mp4', 'http://192.168.1.1/a.pdf']) {
       await ask.getByLabel('Link to a file').fill(bad); await ask.getByRole('button', { name: 'Add' }).click();
       await expect(ask.getByRole('alert')).toHaveText('That address is not allowed.');
+      await expect(ask.getByLabel('Link to a file')).toHaveValue(bad); // still there to correct
     }
     await ask.getByLabel('Link to a file').fill('http://fixtures.mysms.test/office.docx'); await ask.getByRole('button', { name: 'Add' }).click();
     await expect(ask).toHaveCount(0); await expect(added(page)).toHaveText(/office\.docx/);

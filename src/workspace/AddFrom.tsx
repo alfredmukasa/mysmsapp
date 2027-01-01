@@ -73,7 +73,9 @@ function From({ place, mark, only, onFiles, onHidden }: { place: Place; mark: st
   const [problem, setProblem] = useState('');
   const stop = useRef<AbortController | null>(null);
   const id = useId();
-  useEffect(() => { const d = dialog.current!; if (!d.open) d.showModal(); return () => { stop.current?.abort(); if (d.open) d.close(); }; }, []);
+  const [url, setUrl] = useState('');
+  // A window puts the cursor on its first button, which is Close. The address box is what people came for.
+  useEffect(() => { const d = dialog.current!; if (!d.open) d.showModal(); d.querySelector<HTMLInputElement>('.af-link input')?.focus(); return () => { stop.current?.abort(); if (d.open) d.close(); }; }, []);
   const end = useRef({ onFiles, onHidden }); end.current = { onFiles, onHidden };
   /** What did arrive before something went wrong. It is added when this closes, so that the message stays until then. */
   const held = useRef<File[]>([]);
@@ -95,7 +97,7 @@ function From({ place, mark, only, onFiles, onHidden }: { place: Place; mark: st
       <div className="af-card">
         <header><span aria-hidden="true">{icon}</span><h2 id={id}>{place === 'link' ? 'Add by URL' : name}</h2><button type="button" className="sh-ic" aria-label="Close" onClick={leave}><X size={19} strokeWidth={1.9} /></button></header>
         {busy ? <div className="af-busy" role="status"><b title={busy.name}>{busy.name}</b><Bar part={busy.part} label={`Getting ${busy.name}`} /></div>
-          : place === 'link' ? <ByLink onUrl={(url) => { void take([{ name: url, get: (tell, signal) => fromLink(url, tell, signal) }]); }} />
+          : place === 'link' ? <ByLink url={url} onChange={setUrl} onUrl={(link) => { void take([{ name: link, get: (tell, signal) => fromLink(link, tell, signal) }]); }} />
             : place === 'google' ? <InGoogle mark={mark} onFiles={(files) => { void take(files.map((f) => ({ name: f.name, get: (tell, signal) => fetchFile(pathOf(place, f, mark), {}, tell, signal, f.name) }))); }} />
               : <InCloud place={place} mark={mark} only={only} onFiles={(files) => { void take(files.map((f) => ({ name: f.name, get: (tell, signal) => fetchFile(pathOf(place, f, mark), {}, tell, signal, f.name) }))); }} />}
         {problem && <p className="sh-err" role="alert">{problem}</p>}
@@ -105,11 +107,11 @@ function From({ place, mark, only, onFiles, onHidden }: { place: Place; mark: st
   );
 }
 
-function ByLink({ onUrl }: { onUrl: (url: string) => void }) {
-  const [url, setUrl] = useState('');
+/** The address is kept outside, so that it is still there to correct when the file could not be fetched. */
+function ByLink({ url, onChange, onUrl }: { url: string; onChange: (url: string) => void; onUrl: (url: string) => void }) {
   return (
     <form className="af-link" onSubmit={(e) => { e.preventDefault(); if (url.trim()) onUrl(url.trim()); }}>
-      <input type="text" inputMode="url" autoComplete="off" placeholder="https://…" aria-label="Link to a file" value={url} onChange={(e) => setUrl(e.target.value)} autoFocus />
+      <input type="text" inputMode="url" autoComplete="off" placeholder="https://…" aria-label="Link to a file" value={url} onChange={(e) => onChange(e.target.value)} autoFocus />
       <button type="submit" className="ws-btn" disabled={!url.trim()}>Add</button>
     </form>
   );
