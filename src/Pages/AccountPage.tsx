@@ -330,7 +330,7 @@ export default function AccountPage() {
           </Section>
 
           {storage && (
-            <Section id="storage" title="Storage" note={`Storage here is temporary. Files are deleted ${keptFor(storage.keepHours)} after you add them.`}>
+            <Section id="storage" title="Storage" note={driveOf ? `Files in Cloud are deleted after ${keptFor(storage.keepHours)}. Files in Google Drive stay, and take no room here.` : `Storage here is temporary. Files are deleted ${keptFor(storage.keepHours)} after you add them.`}>
               <div className="ac-split">
                 <div className="ac-usage">
                   <p className="ac-used"><strong>{size(storage.used)}</strong> of {size(storage.limit)} used <span>{size(Math.max(0, storage.limit - storage.used))} free</span></p>
@@ -350,7 +350,7 @@ export default function AccountPage() {
                   ) : (
                     <div className="ac-none">
                       <FolderOpen size={38} strokeWidth={1.2} aria-hidden="true" />
-                      <p>{driveOf && !inDrive ? 'Looking in your Google Drive…' : 'No files stored right now.'}</p>
+                      <p>{!kept || (driveOf && !inDrive) ? 'Looking for your files…' : 'No files stored right now.'}</p>
                       {saving?.to === 'device' && <small>New files stay on your device. <a href="#saving">Change</a></small>}
                     </div>
                   )}

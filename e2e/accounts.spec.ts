@@ -332,7 +332,8 @@ test.describe('storage', () => {
     await page.goto('/account');
     const rows = page.locator('#storage .ac-folder > button');
     await expect(rows).toHaveText(['Converted1 file · Google Drive2 KB', 'Google Drive1 file4 KB']);
-    await expect(page.locator('.ac-used strong')).toHaveText('0 MB'); // they take no room here
+    await expect(page.locator('.ac-used strong')).toHaveText('0 MB');
+    await expect(page.getByText('Files in Google Drive stay, and take no room here.')).toBeVisible();
     await rows.first().click();
     await expect(page.getByRole('link', { name: 'Open letter.pdf in Google Drive' })).toHaveAttribute('href', 'https://drive.google.com/file/d/a1/view');
   });
