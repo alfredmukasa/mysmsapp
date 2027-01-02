@@ -5,7 +5,7 @@
  */
 import { countUse, int, log, sha256 } from './http.ts';
 
-type Mail = { subject: string; lines: string[]; button?: { label: string; url: string } };
+export type Mail = { subject: string; lines: string[]; button?: { label: string; url: string } };
 const PER_ADDRESS_DAILY = 10;
 
 /** The name customers know, the same as the address of the site. */
@@ -24,9 +24,18 @@ export const mails = {
   reset: (url: string): Mail => ({ subject: 'Choose a new password', lines: [`Someone asked to reset the password of your ${NAME} account. The link works for 30 minutes.`, 'If it was not you, ignore this email. Your password stays the same.'], button: { label: 'Choose a new password', url } }),
   already: (url: string): Mail => ({ subject: 'You already have an account', lines: [`Someone tried to sign up to ${NAME} with this address, but it already has an account.`, 'If it was you, sign in instead. If not, you can ignore this email.'], button: { label: 'Sign in', url } }),
   changed: (url: string): Mail => ({ subject: 'Your password was changed', lines: [`The password of your ${NAME} account was just changed, and other devices were signed out.`, 'If it was not you, choose a new password now.'], button: { label: 'Choose a new password', url } }),
-  reported: (url: string): Mail => ({ subject: 'A shared file was reported', lines: [`Somebody reported a file that was shared with a ${NAME} link.`, 'Look at it in the admin panel. You can stop the link there.'], button: { label: 'See the report', url } }),
   deleted: (): Mail => ({ subject: 'Your account was deleted', lines: [`Your ${NAME} account and the files in it are deleted. If you had a monthly plan, it is cancelled and you will not be charged again.`] }),
 };
+
+/** Hand a message over, or throw. Whoever calls this keeps to limits of its own. */
+export async function deliver(env: Env, to: string, mail: Mail): Promise<void> {
+  const message = { to, from: { email: env.MAIL_FROM || 'app@example.test', name: NAME }, subject: mail.subject, text: plain(mail), html: html(mail, env.PUBLIC_ORIGIN) };
+  // Browser tests read the messages from their own pretend mail server.
+  if (env.ENVIRONMENT === 'local' && env.LOCAL_MAIL) {
+    if (!(await fetch(`${env.LOCAL_MAIL}/mail`, { method: 'POST', body: JSON.stringify(message) })).ok) throw new Error('refused');
+  } else await env.EMAIL!.send(message);
+  log('mail.sent', { subject: mail.subject });
+}
 
 /** Never throws, and says nothing to the visitor: whether an address has an account is private. */
 export async function sendMail(env: Env, to: string, mail: Mail): Promise<void> {
@@ -34,10 +43,6 @@ export async function sendMail(env: Env, to: string, mail: Mail): Promise<void> 
     // Stops the forms here from being used to flood somebody's inbox, or to run up the bill.
     await countUse(env, `mail:${(await sha256(to.toLowerCase())).slice(0, 32)}`, 'mail', PER_ADDRESS_DAILY);
     await countUse(env, 'everyone', 'mail', int(env.MAIL_SITE_DAILY, 1000));
-    const message = { to, from: { email: env.MAIL_FROM || 'app@example.test', name: NAME }, subject: mail.subject, text: plain(mail), html: html(mail, env.PUBLIC_ORIGIN) };
-    // Browser tests read the messages from their own pretend mail server.
-    if (env.ENVIRONMENT === 'local' && env.LOCAL_MAIL) await fetch(`${env.LOCAL_MAIL}/mail`, { method: 'POST', body: JSON.stringify(message) });
-    else await env.EMAIL!.send(message);
-    log('mail.sent', { subject: mail.subject });
+    await deliver(env, to, mail);
   } catch (e) { log('mail.failed', { subject: mail.subject, code: String((e as { code?: string }).code ?? (e as Error).name) }); }
 }

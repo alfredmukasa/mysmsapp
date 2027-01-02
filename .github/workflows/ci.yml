@@ -30,6 +30,36 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - run: backend/scripts/test-linux.sh
+  # The real malware scanner, in the image that is published, with the real signatures: harmless files pass, the official
+  # EICAR test text does not, and a file as large as people may send is read to the end. Only test files made on the spot.
+  scanner:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: npm, cache-dependency-path: scanner/package-lock.json }
+      - run: npm ci
+        working-directory: scanner
+      - run: npm test
+        working-directory: scanner
+      - run: docker build -t scanner scanner
+      # ClamAV asks everybody not to fetch its signatures more often than needed.
+      - id: day
+        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v5
+        with: { path: signatures, key: 'clamav-${{ steps.day.outputs.day }}' }
+      - name: Start it with the memory and processor it has on Cloudflare (standard-2)
+        run: |
+          mkdir -p signatures && sudo chown -R 1000:1000 signatures
+          docker run -d --name scanner --memory=6g --memory-swap=6g --cpus=1 -p 127.0.0.1:8080:8080 -e INTERNAL_TOKEN=only-for-this-test -e MAX_FILE_BYTES=$((1900 * 1048576)) -v "$PWD/signatures:/work/signatures" scanner
+      - run: node test/real.js http://127.0.0.1:8080 only-for-this-test 1900
+        working-directory: scanner
+      - if: always()
+        run: |
+          docker exec scanner sh -c 'cat /sys/fs/cgroup/memory.peak' | awk '{ printf "Most memory used: %d MB\n", $1 / 1048576 }' || true
+          docker logs scanner 2>&1 | tail -40
+          sudo chown -R "$USER" signatures
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -38,6 +68,8 @@ jobs:
       - uses: actions/setup-node@v6
         with: { node-version: 24, cache: npm }
       - run: npm ci
+      - run: npm ci # the pretend scanner in these tests runs the real service around ClamAV
+        working-directory: scanner
       - run: npx playwright install chrome
       - run: npm run deploy:check
       # Docker's new network links would each get an IPv6 address. Chrome takes that for a change of network

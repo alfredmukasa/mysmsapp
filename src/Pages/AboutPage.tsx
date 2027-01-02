@@ -56,7 +56,8 @@ const AboutPage = () => {
 
           <p className="about-legal">
             By using Stationarry you agree to our <Link to="/terms">Terms &amp; Conditions</Link> and{' '}
-            <Link to="/refunds">Refund Policy</Link>.
+            <Link to="/refunds">Refund Policy</Link>. The <Link to="/policies/privacy">Privacy Policy</Link> says what we keep.
+            To report a shared file, use <Link to="/report">this form</Link>.
           </p>
         </div>
       </div>

@@ -191,6 +191,26 @@ describe('the monthly plan', () => {
     expect((await plan(app)).paid).toBe(false);
   });
 
+  it('goes by what Stripe says now, so repeated, late and swapped messages change nothing', async () => {
+    const app = await freeApp(keys);
+    await app.post('/api/billing/checkout', { plan: 'premium' }, free);
+    const sub = stripe.pay(last());
+    const early = structuredClone(sub); // the message from when it was paid
+    await app.env.DB.prepare('INSERT INTO share_senders (user_id, email, proven_at) SELECT id, email, 1 FROM "user" WHERE email = ?').bind(FREE).run();
+    const share = async () => (await app.post('/api/transfers', { files: [{ name: 'a.pdf', size: 5 }], people: ['friend@example.test'], agree: true }, free)).status;
+    for (let n = 0; n < 3; n += 1) expect((await tell(app, 'customer.subscription.created', early)).status).toBe(200);
+    expect((await app.env.DB.prepare('SELECT COUNT(*) AS n FROM subscriptions').first<{ n: number }>())!.n).toBe(1);
+    expect(await share()).toBe(201);
+    // Cancelled at once, for example after a refund. "Deleted" arrives first, and then the older messages come again.
+    Object.assign(stripe.state.subscriptions[0], { status: 'canceled' });
+    expect((await tell(app, 'customer.subscription.deleted', stripe.state.subscriptions[0])).status).toBe(200);
+    expect((await plan(app)).paid).toBe(false);
+    for (const type of ['customer.subscription.updated', 'customer.subscription.created']) expect((await tell(app, type, early)).status).toBe(200);
+    expect((await tell(app, 'invoice.paid', { id: 'in_1', object: 'invoice', customer: early.customer })).status).toBe(200);
+    expect((await plan(app)).paid).toBe(false); // an old "active" does not bring it back
+    expect(await share()).toBe(402);
+  });
+
   it('ignores customers and plans of other things sold from the same Stripe account', async () => {
     const app = await freeApp(keys);
     await buy(app);
@@ -282,7 +302,10 @@ describe('the monthly plan', () => {
     expect(stripe.state.prices).toMatchObject([{ unit_amount: 2500, currency: 'usd', interval: 'month', product: { name: 'Stationarry Premium plan' } }]);
     await tell(app, 'customer.subscription.created', stripe.pay(last()));
     expect(await plan(app)).toMatchObject({ paid: true, tier: 'premium', storage: { limit: 15 * GB }, plan: { cents: 2500 } });
-    expect((await app.post('/api/transfers', { name: 'a.zip', size: 100 * GB, packed: true }, free)).status).toBe(201);
+    const share = () => app.post('/api/transfers', { files: [{ name: 'a.zip', size: GB }], people: ['friend@example.test'], agree: true }, free);
+    expect((await body(share())).code).toBe('confirm_address'); // the plan is enough, once the mailbox was shown to be theirs
+    await app.env.DB.prepare('INSERT INTO share_senders (user_id, email, proven_at) SELECT id, email, 1 FROM "user" WHERE email = ?').bind(FREE).run();
+    expect((await share()).status).toBe(201);
     expect((await app.post('/api/uploads', { purpose: 'convert', name: 'big.docx', size: GB }, free)).status).toBe(201); // everything in Max
     for (const smaller of ['monthly', 'max', 'premium']) expect((await body(app.post('/api/billing/checkout', { plan: smaller }, free))).code, smaller).toBe('has_plan');
     const owner = { user: 'owner@example.test' };

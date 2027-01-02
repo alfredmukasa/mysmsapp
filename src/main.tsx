@@ -12,8 +12,8 @@ import '@fortawesome/fontawesome-free/css/all.min.css';
 
 
 watchForUpdates();
-// Files that waited for someone to sign in do not stay behind when nobody came back.
-try { if (localStorage.getItem('mysms.share.kept')) void import('./share/kept').then((k) => k.sweep()); } catch { /* storage is off */ }
+// Files used to wait here for somebody to sign in. Whatever an earlier version left behind is removed.
+try { if (localStorage.getItem('mysms.share.kept')) { localStorage.removeItem('mysms.share.kept'); indexedDB.deleteDatabase('mysms-share'); } } catch { /* storage is off */ }
 createRoot(document.getElementById('root')!).render(
   <App />
 );

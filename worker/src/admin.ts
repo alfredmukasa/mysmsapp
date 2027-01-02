@@ -9,7 +9,8 @@ import { endPlan, paymentsReady } from './billing.ts';
 import { ApiError, int, json, readJson, str } from './http.ts';
 import { PLAN, TIERS, personOf, sharingOffered, tierNamed } from './plan.ts';
 import { isSettingKey, maintenanceOn, putSetting, serviceOn, settingKind, settingsView } from './settings.ts';
-import { listReports, settleReport } from './transfers.ts';
+import { actOnCase, listCases, showCase } from './sharing/cases.ts';
+import { healthView } from './sharing/health.ts';
 import { cfSecretsStatus, cfSetSecret, isCfSecretKey } from './cloudflare.ts';
 
 export const requireAdmin = (user: User) => {
@@ -200,20 +201,7 @@ async function revokePlan(env: Env, actor: User, request: Request): Promise<Resp
   return json({ ok: true });
 }
 
-/** The id is the link itself, so the log only says whose file it was. */
-async function settle(env: Env, actor: User, request: Request): Promise<Response> {
-  const body = await readJson(request);
-  const id = str(body.id);
-  const owner = await env.DB.prepare('SELECT user_id FROM transfers WHERE id = ?').bind(id).first<{ user_id: string }>();
-  await settleReport(env, id, str(body.action));
-  await record(env, actor, body.action === 'stop' ? 'stop_link' : 'ignore_reports', owner?.user_id ?? null, null);
-  return json({ ok: true });
-}
-
-async function setSuspended(env: Env, actor: User, request: Request): Promise<Response> {
-  const body = await readJson(request);
-  const id = str(body.userId);
-  const on = Boolean(body.suspended);
+async function setSuspended(env: Env, actor: User, id: string, on: boolean): Promise<void> {
   const target = await env.DB.prepare('SELECT email FROM "user" WHERE id = ?').bind(id).first<{ email: string }>();
   if (!target) throw new ApiError(404, 'No such person.', 'not_found');
   if (id === actor.id) throw new ApiError(400, 'You cannot suspend your own account.', 'self');
@@ -221,7 +209,6 @@ async function setSuspended(env: Env, actor: User, request: Request): Promise<Re
   await env.DB.prepare('UPDATE "user" SET suspended = ?2 WHERE id = ?1').bind(id, on ? 1 : 0).run();
   if (on) await env.DB.prepare('DELETE FROM session WHERE userId = ?').bind(id).run(); // sign them out everywhere at once
   await record(env, actor, on ? 'suspend' : 'unsuspend', id, null);
-  return json({ ok: true });
 }
 
 async function deleteUser(env: Env, actor: User, request: Request): Promise<Response> {
@@ -239,7 +226,7 @@ async function deleteUser(env: Env, actor: User, request: Request): Promise<Resp
 
 // ---- Routing --------------------------------------------------------------
 
-type Ctx = { request: Request; env: Env; user: User };
+type Ctx = { request: Request; env: Env; ctx: ExecutionContext; user: User; p: string[] };
 type Route = [string, RegExp, (c: Ctx) => Promise<Response>];
 
 /** Admin routes, spread into the main table so they inherit requireUser and same-site checks. */
@@ -251,13 +238,15 @@ export const adminRoutes: Route[] = [
   ['GET', /^\/api\/admin\/services$/, ({ env }) => services(env)],
   ['GET', /^\/api\/admin\/secrets$/, ({ env }) => secrets(env)],
   ['GET', /^\/api\/admin\/settings$/, ({ env }) => settings(env)],
-  ['GET', /^\/api\/admin\/reports$/, ({ env, request }) => listReports(request, env)],
-  ['POST', /^\/api\/admin\/reports$/, ({ env, user, request }) => settle(env, user, request)],
+  ['GET', /^\/api\/admin\/cases$/, ({ env, request }) => listCases(env, new URL(request.url).searchParams.get('all') === '1')],
+  ['GET', /^\/api\/admin\/cases\/([0-9a-f-]{36})$/, ({ env, p }) => showCase(env, p[0])],
+  ['POST', /^\/api\/admin\/cases\/([0-9a-f-]{36})$/, ({ env, ctx, user, request, p }) => actOnCase(request, env, ctx, user, p[0], (id) => setSuspended(env, user, id, true))],
+  ['GET', /^\/api\/admin\/sharing$/, ({ env }) => healthView(env)],
   ['GET', /^\/api\/admin\/logs$/, ({ env }) => logs(env)],
   ['POST', /^\/api\/admin\/settings$/, ({ env, user, request }) => putSettingAction(env, user, request)],
   ['POST', /^\/api\/admin\/secrets$/, ({ env, user, request }) => setSecretAction(env, user, request)],
   ['POST', /^\/api\/admin\/plan\/grant$/, ({ env, user, request }) => grantPlan(env, user, request)],
   ['POST', /^\/api\/admin\/plan\/revoke$/, ({ env, user, request }) => revokePlan(env, user, request)],
-  ['POST', /^\/api\/admin\/suspend$/, ({ env, user, request }) => setSuspended(env, user, request)],
+  ['POST', /^\/api\/admin\/suspend$/, async ({ env, user, request }) => { const body = await readJson(request); await setSuspended(env, user, str(body.userId), Boolean(body.suspended)); return json({ ok: true }); }],
   ['POST', /^\/api\/admin\/delete$/, ({ env, user, request }) => deleteUser(env, user, request)],
 ];

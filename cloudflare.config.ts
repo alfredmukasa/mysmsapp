@@ -47,6 +47,24 @@ export default defineConfig(({ mode }) => {
   // A feature that is off gets an empty value, so nothing asks for a secret it does not need.
   const secret = (key: string, needed: boolean) => (needed && !local ? bindings.secret() : bindings.text(local ? setting(key) : ''));
 
+  // Sharing files, and the Premium plan sold for it. Only exactly "on" switches it on; on this machine it is. Without
+  // the malware scanner, email and somebody to answer reports nothing could be shared safely, so that is refused here.
+  const sharing = setting('SECURE_SHARING', local ? 'on' : 'off');
+  const scannerSetting = setting('SCANNER') || 'off';
+  if (!['on', 'off'].includes(scannerSetting)) throw new Error(`SCANNER must be "on" or "off", not "${scannerSetting}".`);
+  const withScanner = scannerSetting === 'on' && !local;
+  if (sharing === 'on' && !local) {
+    const missing = [!withScanner && 'SCANNER=on', !mailFrom && 'MAIL_FROM', !setting('ADMIN_EMAILS') && 'ADMIN_EMAILS', !setting('SHARE_BACKUP_CONTACT') && 'SHARE_BACKUP_CONTACT'].filter(Boolean);
+    if (missing.length) throw new Error(`SECURE_SHARING=on also needs ${missing.join(', ')}. See docs/CLOUDFLARE.md.`);
+  }
+  // A container of its own, so that a file made to break the scanner is nowhere near the files being converted.
+  const scanner = defineContainer({
+    name: name('scanner'),
+    schedulingPolicy: 'durable-object',
+    images: { scanner: { dockerfile: './scanner/Dockerfile' } },
+    observability: { logs: { enabled: true } },
+  });
+
   const media = defineContainer({
     name: name('media'),
     schedulingPolicy: 'durable-object',
@@ -62,8 +80,8 @@ export default defineConfig(({ mode }) => {
       compatibilityFlags: ['nodejs_compat'],
       // `/s/*` is the public shared-message link: the Worker serves it with its own
       // Open Graph HTML so WhatsApp/Facebook/etc. can build a rich preview.
-      // `/d/*` is a shared file's link: the same app, but the Worker adds its preview tags.
-      assets: { notFoundHandling: 'single-page-application', runWorkerFirst: ['/api/*', '/s/*', '/d/*'] },
+      // `/d` is the page behind an invitation to shared files: the same app, with stricter headers from the Worker.
+      assets: { notFoundHandling: 'single-page-application', runWorkerFirst: ['/api/*', '/s/*', '/d', '/d/*'] },
       workersDev: true,
       previewUrls: false,
       // Query strings can carry links people paste, so they are kept out of logs.
@@ -103,8 +121,25 @@ export default defineConfig(({ mode }) => {
         STRIPE_PUBLISHABLE_KEY: bindings.text(setting('STRIPE_PUBLISHABLE_KEY')),
         // Where the phone app may sell plans itself: "ios", "android" or "ios,android". Empty: on the website only.
         APP_PAYMENTS: bindings.text(setting('APP_PAYMENTS')),
-        // Sending files with a link, and the Premium plan sold for it. Only exactly "on" switches it on; on this machine it is.
-        FILE_SHARING: bindings.text(setting('FILE_SHARING', local ? 'on' : 'off')),
+        SECURE_SHARING: bindings.text(sharing),
+        // The largest file people may share. No more than the scanner was shown to check completely (.github/workflows/ci.yml), and always under ClamAV's own 2 GB.
+        SHARE_MAX_FILE_MB: bindings.text(setting('SHARE_MAX_FILE_MB', '1900')),
+        SHARE_MAX_TRANSFER_MB: bindings.text(setting('SHARE_MAX_TRANSFER_MB', '20480')),
+        // What the check may cost: a sender's month, and everybody's day. When it is used up, new uploads are refused.
+        SHARE_MONTH_GB: bindings.text(setting('SHARE_MONTH_GB', '300')),
+        SHARE_SITE_DAY_GB: bindings.text(setting('SHARE_SITE_DAY_GB', '500')),
+        // Emails for file sharing in a day, apart from the ones people need to sign in.
+        SHARE_MAIL_DAILY: bindings.text(setting('SHARE_MAIL_DAILY', '2000')),
+        SHARE_STAFF_MAIL_DAILY: bindings.text(setting('SHARE_STAFF_MAIL_DAILY', '100')),
+        // Malware signatures older than this stop the check, and with it all new sharing.
+        SHARE_STALE_HOURS: bindings.text(setting('SHARE_STALE_HOURS', '72')),
+        // A second person who hears about urgent reports, and about ones nobody looked at.
+        SHARE_BACKUP_CONTACT: bindings.text(setting('SHARE_BACKUP_CONTACT')),
+        SCANNER_SLOTS: bindings.text(setting('SCANNER_SLOTS', '1')),
+        SCANNER_SIZE: bindings.text(setting('SCANNER_SIZE', 'standard-2')),
+        // Local only: the scanner as a plain process (scanner/README.md). Without it, files on this machine stay unchecked and are not shared.
+        LOCAL_SCANNER: bindings.text(local ? setting('LOCAL_SCANNER') : ''),
+        LOCAL_SCANNER_TOKEN: bindings.text(local ? setting('LOCAL_SCANNER_TOKEN') : ''),
         ADMIN_EMAILS: bindings.text(setting('ADMIN_EMAILS')),
         // Which sign-in/payment features were enabled at deploy. The admin Secrets panel reads this to
         // warn that a panel-set key is cleared on the next deploy unless its feature is on.
@@ -147,16 +182,22 @@ export default defineConfig(({ mode }) => {
         // scripts/deploy.mjs looks the real id up by name and passes it in.
         DB: bindings.d1({ name: name('db'), ...(databaseId ? { id: databaseId } : {}) }),
         FILES: bindings.r2({ name: name('files') }),
+        // Shared files: waiting for their check, and checked. Two buckets, so that nothing unchecked can ever be sent out by mistake.
+        QUARANTINE: bindings.r2({ name: name('quarantine') }),
+        APPROVED: bindings.r2({ name: name('approved') }),
         // The built site itself, so the Worker can add a shared file's preview to the page it sends.
         ASSETS: bindings.assets(),
-        JOBS: bindings.queue<{ jobId: string }>({ name: name('jobs') }),
+        JOBS: bindings.queue<{ jobId?: string; task?: string }>({ name: name('jobs') }),
       },
       triggers: [
         triggers.queue({ name: name('jobs'), maxBatchSize: 1, maxBatchTimeout: 0, maxRetries: 10, retryDelay: 15 }),
         triggers.scheduled({ schedule: '*/5 * * * *' }),
       ],
-      exports: { MediaContainer: exports.durableObject({ storage: 'sqlite', ...(withContainer ? { container: media } : {}) }) },
+      exports: {
+        MediaContainer: exports.durableObject({ storage: 'sqlite', ...(withContainer ? { container: media } : {}) }),
+        Scanner: exports.durableObject({ storage: 'sqlite', ...(withScanner ? { container: scanner } : {}) }),
+      },
     },
-    containers: withContainer ? [media] : [],
+    containers: [...(withContainer ? [media] : []), ...(withScanner ? [scanner] : [])],
   };
 });

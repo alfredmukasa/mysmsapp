@@ -5,6 +5,7 @@ import { Link, Navigate, useNavigate, useSearchParams, useLocation } from 'react
 import { API_BASE_URL } from '../apiConfig';
 import { api, leavingNow, priceOf, refreshConfig, useConfig } from '../api/client';
 import { onWindow, openWindow } from '../api/from';
+import { going, type Mine, type Transfer } from '../share/mine';
 import { FOLDER, folderOf, loadKept, useKept, type FolderId, type KeptFile } from '../api/kept';
 import { say } from '../workspace/account';
 import { ActivityPanel } from '../workspace/ActivityPanel';
@@ -123,14 +124,14 @@ export default function AccountPage() {
 
   const [inDrive, setInDrive] = useState<{ files: DriveFile[]; problem?: string } | null>(null);
   const load = useCallback(() => api<Account>('/account').then(setAccount).catch((e) => setError(say(e))), []);
-  // What is in the folders: files that are kept here, and files sent with a link where that is switched on.
+  // What is in the folders: files that are kept here, and files that are shared, where that is switched on.
   const kept = useKept();
-  const [sent, setSent] = useState<Array<{ size: number; expires: number }>>([]);
+  const [sent, setSent] = useState<Transfer[]>([]);
   // `config` is asked for again when somebody comes back to this tab, so what is shown here is fresh then too.
   useEffect(() => {
     if (!config?.user) return;
     void load(); void loadKept();
-    if (config.sharing) void api<{ files: typeof sent }>('/transfers').then((r) => setSent(r.files), () => undefined);
+    if (config.sharing) void api<Mine>('/transfers').then((r) => setSent(r.transfers.filter(going)), () => undefined);
   }, [config, load]);
   const driveOf = account?.saving?.drive.email;
   useEffect(() => {
@@ -243,7 +244,7 @@ export default function AccountPage() {
     const next = (ends: number[]) => `${files(ends.length)} · ${until(Math.min(...ends))} left`;
     return [
       ...(here.length ? [{ key: id, name: FOLDER[id], note: next(here.map((f) => f.deletesAt)), bytes: add(here), kept: here }] : []),
-      ...(links.length ? [{ key: 'links', name: FOLDER[id], note: next(links.map((f) => f.expires)), bytes: add(links) }] : []),
+      ...(links.length ? [{ key: 'links', name: FOLDER[id], note: next(links.map((f) => f.expires)), bytes: links.reduce((n, f) => n + f.bytes, 0) }] : []),
       ...(there.length ? [{ key: `drive ${id}`, name: FOLDER[id], note: `${files(there.length)} · Google Drive`, bytes: add(there), drive: there }] : []),
     ];
   };
@@ -435,6 +436,19 @@ export default function AccountPage() {
               </div>
             )}
             <Devices />
+          </Section>
+
+          <Section id="privacy" title="Privacy &amp; security">
+            {config.sharing && (
+              <div className="ac-line">
+                <div><b>File sharing</b><small>What protects the files you share, and your choices</small></div>
+                <Link className="ws-ghost" to="/account/file-sharing">Open</Link>
+              </div>
+            )}
+            <div className="ac-line">
+              <div><b>Your data</b><small>What we keep, and for how long</small></div>
+              <Link className="ws-ghost" to="/policies/privacy">Read</Link>
+            </div>
           </Section>
 
           <Section id="danger" title="Danger zone" note="These cannot be undone.">

@@ -26,6 +26,9 @@ const AuthPage = page(() => import('./Pages/AuthPage'));
 const AccountPage = page(() => import('./Pages/AccountPage'));
 const PricingPage = page(() => import('./Pages/PricingPage'));
 const DocsPage = page(() => import('./Pages/DocsPage'));
+const FileSharingPage = page(() => import('./Pages/FileSharingPage'));
+const ReportPage = page(() => import('./Pages/ReportPage'));
+const PolicyPage = page(() => import('./Pages/PolicyPage'));
 const TermsPage = page(() => import('./Pages/TermsPage'));
 const RefundPage = page(() => import('./Pages/RefundPage'));
 const SettingsPage = page(() => import('./Pages/SettingsPage'));
@@ -56,7 +59,7 @@ const AUTH_PATHS = new Set(['/signin', '/signup', '/forgot-password', '/reset-pa
 const Shell = () => {
   const { pathname } = useLocation();
   const isAuth = AUTH_PATHS.has(pathname);
-  const isLink = pathname.startsWith('/d/'); // somebody was sent a file: they came for that, not for the tools
+  const isLink = /^\/d(\/|$)/.test(pathname); // somebody was sent files: they came for that, not for the tools
   useEffect(watchSignIn, []);
   return (
     <div className={isAuth || isLink ? 'app-shell is-auth' : 'app-shell'}>
@@ -66,7 +69,11 @@ const Shell = () => {
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/share" element={<SharePage />} />
-          <Route path="/d/:id" element={<OpenPage />} />
+          <Route path="/d" element={<OpenPage />} />
+          {/* From when a link was enough. Those open nothing any more, and the page says so. */}
+          <Route path="/d/:old" element={<OpenPage />} />
+          <Route path="/report" element={<ReportPage />} />
+          <Route path="/policies/:id" element={<PolicyPage />} />
           <Route path="/compress" element={<CompressPage />} />
           <Route path="/scan" element={<ScanPage />} />
           <Route path="/qr-code" element={<QrPage />} />
@@ -100,6 +107,7 @@ const Shell = () => {
           <Route path="/forgot-password" element={<AuthPage key="forgot" view="forgot" />} />
           <Route path="/reset-password" element={<AuthPage key="reset" view="reset" />} />
           <Route path="/account" element={<AccountPage />} />
+          <Route path="/account/file-sharing" element={<FileSharingPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/settings/:section" element={<SettingsPage />} />
           <Route path="*" element={<NotFound />} />

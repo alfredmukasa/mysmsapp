@@ -13,14 +13,12 @@
 .sh-about b { display: block; overflow: hidden; color: var(--ink); font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
 .sh-about small { display: block; color: var(--muted); font-size: 13.5px; font-variant-numeric: tabular-nums; }
 .sh-about small i { color: var(--accent-ink); font-style: normal; }
-.sh-paper { fill: #f4f4f5; }
-.sh-zip, .sh-kind { position: relative; flex: none; }
+.sh-kind { position: relative; flex: none; }
 .sh-kind { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px; background: var(--hover); }
 .sh-tick { position: absolute; top: -6px; right: -7px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #1f9d5b; color: #fff; box-shadow: 0 0 0 3px var(--tick-edge, #101113); animation: sh-pop .35s cubic-bezier(.3,1.6,.6,1); }
 @keyframes sh-pop { from { transform: scale(0); } }
 .sh-ic { display: grid; flex: none; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--muted); transition: background .2s, color .2s; }
 .sh-ic:hover { background: var(--hover); color: var(--ink); }
-.sh-ic.is-ok { color: var(--accent-ink); }
 .sh-going { margin-top: 18px; }
 .sh-bar { height: 6px; overflow: hidden; border-radius: 6px; background: rgba(var(--tint),.1); }
 .sh-bar i { display: block; height: 100%; border-radius: 6px; background: linear-gradient(90deg, rgba(var(--accent),.85), var(--accent-ink)); transition: width .3s; }
@@ -37,18 +35,8 @@
 .sh-pick svg { position: absolute; right: 10px; pointer-events: none; color: var(--muted); }
 .sh-pick select { height: 40px; padding: 0 32px 0 13px; border: 0; border-radius: 10px; background: var(--hover); color: var(--ink); font-size: 14px; font-weight: 500; appearance: none; cursor: pointer; }
 .sh-pick option { background: var(--pop); }
-.sh-look { display: block; margin-top: 18px; overflow: hidden; border-radius: 16px; background: var(--menu); color: inherit; text-decoration: none; }
-.sh-look:hover { color: inherit; }
-.sh-look img { display: block; width: 100%; height: auto; aspect-ratio: 1200 / 630; object-fit: cover; }
-.sh-look div { padding: 11px 15px 13px; }
-.sh-look b { display: block; overflow: hidden; color: var(--ink); font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
-.sh-look small { color: var(--muted); font-size: 13px; }
-.sh-out { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 4px 4px 4px 15px; border-radius: 13px; background: var(--hover); }
-.sh-out span { flex: 1; min-width: 0; overflow: hidden; color: var(--ink); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
-.sh-out .is-code { font: 600 17px ui-monospace, monospace; letter-spacing: .16em; }
 
 .sh-hi { padding: 34px 24px 24px; text-align: center; }
-.sh-hi .sh-zip { display: inline-block; margin-bottom: 18px; }
 .sh-hi h1 { margin: 0; color: var(--ink); font-size: 21px; font-weight: 600; letter-spacing: -.02em; overflow-wrap: anywhere; }
 .sh-hi > p:not(.sh-err) { margin: 5px 0 0; color: var(--muted); font-size: 14px; }
 .sh-codebox { width: 100%; height: 56px; margin-top: 20px; border: 1px solid var(--line-strong); border-radius: 13px; background: var(--well); color: var(--ink); font: 600 22px ui-monospace, monospace; letter-spacing: .2em; text-align: center; text-transform: uppercase; }
@@ -119,13 +107,6 @@ button.sh-report:hover { background: var(--hover); color: var(--ink); }
 .sh-open { display: flex; flex: 1; align-items: center; gap: 14px; min-width: 0; min-height: 56px; padding: 0; border: 0; background: none; color: inherit; text-align: left; }
 .sh-open:disabled { opacity: .6; }
 .sh-sure { min-height: 40px; padding: 0 14px; border: 0; border-radius: 10px; background: rgba(229,72,77,.18); color: var(--danger); font-size: 14px; font-weight: 550; }
-.sh-link { padding: 2px 10px 2px 0; }
-.sh-link .sh-look { display: flex; align-items: center; margin: 0; border: 1px solid var(--line); border-radius: 13px; background: var(--card); }
-.sh-link .sh-look img { flex: none; width: 116px; }
-.sh-link .sh-look div { min-width: 0; padding: 0 13px; }
-.sh-link .sh-out { margin-top: 8px; border: 1px solid var(--line); background: var(--card); }
-.sh-link .sh-main { margin-top: 10px; }
-.sh-link .sh-opts { margin-top: 0; }
 .sh-do { padding: 8px 10px 8px 0; }
 .sh-do .sh-main:first-child { margin-top: 0; }
 

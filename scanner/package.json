@@ -1,0 +1,10 @@
+{
+  "name": "scanner",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Checks one shared file at a time with ClamAV. Runs in a container of its own.",
+  "scripts": { "start": "node server.js", "test": "node --test test/*.test.js", "test:real": "node test/real.js" },
+  "dependencies": { "file-type": "22.4.0", "yauzl": "3.4.0" },
+  "engines": { "node": ">=22" }
+}

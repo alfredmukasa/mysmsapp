@@ -183,6 +183,40 @@
 @media (max-width: 1560px) { .price-grid.has-four { grid-template-columns: repeat(2, minmax(0, 1fr)); width: min(900px, 100%); } }
 @media (max-width: 720px) { .price-grid.has-four { grid-template-columns: minmax(0, 1fr); width: min(520px, 100%); } }
 @media (max-width: 359px) { .ac-tiles { gap: 6px; } .ac-tiles li { padding: 10px 7px; } .ac-tiles b { font-size: 12.5px; } }
-.adm-report h3 { overflow-wrap: anywhere; }
-.adm-report ul { margin: 12px 0; padding-left: 18px; color: var(--ink); font-size: 14px; }
-.adm-report-do { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Reports about shared files, in the admin panel. */
+.ca-all { display: flex; align-items: center; gap: 8px; margin: -6px 0 12px; color: var(--muted); font-size: 14px; }
+.ca-list { margin: 0; padding: 0; list-style: none; }
+.ca-list li { border-top: 1px solid var(--line); }
+.ca-list button { display: grid; grid-template-columns: minmax(0, 1fr) auto 190px; align-items: center; gap: 14px; width: 100%; min-height: 62px; padding: 8px 6px; border: 0; background: none; color: var(--ink); text-align: left; }
+.ca-list button:hover { background: var(--hover); }
+.ca-list b { font-weight: 550; }
+.ca-list small, .ca-state small { display: block; color: var(--muted); font-size: 13px; }
+.ca-state { font-size: 14px; }
+.ca-state small.is-bad, .ca-wrong { color: var(--bad); }
+.ca-wrong { display: block; margin-left: 16px; }
+.adm-dot.is-bad { background: var(--bad); }
+.ca-back { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; margin-bottom: 8px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 14px; }
+.ca-back:hover { color: var(--ink); }
+.ca-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px 20px; margin: 0 0 16px; font-size: 14px; }
+.ca-facts dt { color: var(--muted); font-size: 13px; font-weight: 400; }
+.ca-facts dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.adm-panel > .acc-card + .ca-do, .ws-notice + .ca-do { margin-top: 16px; }
+.ca-text { margin: 0 0 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ca-sender { margin: 14px 0 0; font-size: 14px; overflow-wrap: anywhere; }
+.ca-do { display: flex; flex-wrap: wrap; gap: 8px; }
+.ca-do .ws-ghost { min-height: 40px; color: var(--ink); }
+.ca-do .is-danger { color: var(--danger); }
+.ca-why { display: grid; gap: 8px; }
+.ca-why p { margin: 0; color: var(--muted); font-size: 14px; }
+.ca-why :is(textarea, input) { padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--well); color: var(--ink); }
+.ca-why :is(.ws-btn, .ca-again) { justify-self: start; }
+.ca-again { min-height: 32px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 13.5px; text-decoration: underline; text-underline-offset: 3px; }
+.ca-again:hover { color: var(--ink); }
+.ca-why .ca-code { max-width: 220px; min-height: 46px; font-size: 16px; }
+.ca-log { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; font-size: 14px; }
+.ca-log li { display: flex; justify-content: space-between; gap: 14px; }
+.ca-log q { display: block; color: var(--muted); }
+.ca-log time { flex: none; color: var(--muted); font-size: 13px; }
+.ca-health .ca-facts { margin: 16px 0 0; }
+@container (max-width: 560px) { .ca-list button { grid-template-columns: minmax(0, 1fr) auto; } .ca-state { grid-column: 1 / -1; } }

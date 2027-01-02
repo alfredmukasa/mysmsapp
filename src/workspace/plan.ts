@@ -17,10 +17,10 @@ export const TIER_NAME: Record<Tier, string> = { free: 'Free', monthly: 'Monthly
 /** From the smallest plan to the largest. */
 export const RANK: Record<Tier, number> = { free: 0, monthly: 1, max: 2, premium: 3 };
 
-/** Only where files can be sent with a link. */
-const shareLine = (config: AppConfig | null | undefined, tier: Tier) => {
-  const bytes = config?.sharing ? config.plan?.tiers?.[tier]?.shareBytes : 0;
-  return bytes ? [`Share files up to ${size(bytes)}`] : [];
+/** Sharing files is for Premium, and only there where it is switched on. */
+const sharePoints = (config: AppConfig | null | undefined) => {
+  const rules = config?.sharing; const bytes = config?.plan?.tiers?.premium?.shareBytes;
+  return rules && bytes ? ['Share files privately, with the people you invite', `Files up to ${size(rules.fileBytes)} each, ${size(bytes)} shared at a time`, 'Every file checked for malware'] : [];
 };
 const storageLine = (config: AppConfig | null | undefined, tier: Tier) => {
   const t = config?.plan?.tiers?.[tier];
@@ -28,7 +28,6 @@ const storageLine = (config: AppConfig | null | undefined, tier: Tier) => {
 };
 
 export const planPoints = (config: AppConfig | null | undefined) => [
-  ...shareLine(config, 'monthly'),
   ...storageLine(config, 'monthly'),
   'Video links, downloads and transcripts',
   'Word, Excel, PowerPoint and photo formats',
@@ -36,21 +35,19 @@ export const planPoints = (config: AppConfig | null | undefined) => [
   'Cancel any time',
 ];
 export const maxPoints = (config: AppConfig | null | undefined) => [
-  ...shareLine(config, 'max'),
   ...storageLine(config, 'max'),
   'Everything in the monthly plan',
   `Any single file up to ${size(config?.plan?.tiers?.max?.fileBytes ?? GB)}`,
   'Cancel any time',
 ];
 export const premiumPoints = (config: AppConfig | null | undefined) => [
-  ...shareLine(config, 'premium'),
+  ...sharePoints(config),
   'Everything in Max',
   'Cancel any time',
 ];
 export const freePoints = (config: AppConfig | null | undefined) => [
   ...storageLine(config, 'free'),
   `One file up to ${size(config?.plan?.freeBytes ?? 25 * MB)}, or one recording up to ${minutes(config?.plan?.freeSeconds ?? 300)}`,
-  ...shareLine(config, 'free'),
   'Works with every tool',
   'No card needed',
 ];

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { expect, signIn, test } from './helpers';
+import { expect, sender, signIn, test } from './helpers';
 
 const added = (page: Page) => page.locator('.sh-chosen li');
 const from = async (page: Page, place: string) => { await page.getByRole('button', { name: 'Add from' }).click(); await page.getByRole('menuitem', { name: place }).click(); };
@@ -15,7 +15,7 @@ test.describe('adding files from elsewhere', () => {
   test.use({ allow: [[/Failed to load resource: the server responded with a status of 4(00|15|22)/], { scope: 'test' }] });
 
   test('a link brings the file itself, and a private address is refused', async ({ page }) => {
-    await signIn(page); await page.goto('/share');
+    await sender(page); await page.goto('/share');
     await from(page, 'By URL');
     const ask = page.getByRole('dialog', { name: 'Add by URL' });
     await expect(ask.getByLabel('Link to a file')).toBeFocused(); // not the Close button
@@ -39,7 +39,7 @@ test.describe('adding files from elsewhere', () => {
       return route.fulfill({ json: !connected ? { connected } : q.get('in') ? { connected, folders: [], files: [{ id: 'id:3', name: 'inside.pdf', size: 5 }] } : q.get('more') ? { connected, folders: [], files: [{ id: 'id:4', name: 'last.pdf', size: 5 }] } : { connected, folders: [{ id: 'id:1', name: 'Work' }], files: [{ id: 'id:2', name: 'plan.docx', size: 5 }], more: 'x' } });
     });
     await page.context().route('**/api/from/dropbox/file?*', (route) => route.fulfill(file('not used')));
-    await signIn(page); await page.goto('/share'); await from(page, 'Dropbox');
+    await sender(page); await page.goto('/share'); await from(page, 'Dropbox');
     const box = page.getByRole('dialog', { name: 'Dropbox' });
     connected = true;
     await box.getByRole('button', { name: 'Connect Dropbox' }).click();
@@ -59,7 +59,7 @@ test.describe('adding files from elsewhere', () => {
     await withPlaces(page); await otherSite(page, 'google');
     await page.context().route('**/api/from/google/picked/*', (route) => route.fulfill({ json: { files: [{ id: '0', name: 'Plan.docx' }] } }));
     await page.context().route('**/api/from/google/picked/*/0', (route) => route.fulfill(file('Plan.docx')));
-    await signIn(page); await page.goto('/share'); await from(page, 'Google Drive');
+    await sender(page); await page.goto('/share'); await from(page, 'Google Drive');
     await expect(added(page)).toHaveText(/Plan\.docx/); await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 

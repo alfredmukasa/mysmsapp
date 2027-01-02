@@ -5,6 +5,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { API_BASE_URL } from '../apiConfig';
 import { api, refreshConfig, useConfig } from '../api/client';
 import { FOLDER, folderOf, loadKept, useKept, type FolderId, type KeptFile } from '../api/kept';
+import { going, type Mine, type Transfer } from '../share/mine';
 import { timeLeft } from '../share/parts';
 import { say, withNext } from './account';
 import { FileIcon } from './fileVisuals';
@@ -37,7 +38,6 @@ const FolderArt = ({ color, Icon, full }: { color: string; Icon: LucideIcon; ful
   </span>
 );
 
-type Sent = { id: string; expires: number; link?: string };
 const files = (n: number) => `${n} file${n === 1 ? '' : 's'}`;
 
 /** `first` is the folder of this page. `only` shows no others, and `without` leaves one out that the page already shows. */
@@ -46,7 +46,7 @@ export function YourFiles({ first, only, without }: { first?: FolderId; only?: F
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const kept = useKept();
-  const [sent, setSent] = useState<Sent[]>([]);
+  const [sent, setSent] = useState<Transfer[]>([]);
   const [open, setOpen] = useState<FolderId | null>(null);
   const box = useRef<HTMLElement>(null);
   const [high, setHigh] = useState(0); // an open folder is as high as all of them were, so nothing below it moves
@@ -58,7 +58,7 @@ export function YourFiles({ first, only, without }: { first?: FolderId; only?: F
   useEffect(() => {
     if (!sharing || !signedIn) { setSent([]); return undefined; }
     let gone = false;
-    api<{ files: Sent[] }>('/transfers').then((r) => { if (!gone) setSent(r.files); }, () => undefined);
+    api<Mine>('/transfers').then((r) => { if (!gone) setSent(r.transfers.filter(going)); }, () => undefined);
     return () => { gone = true; };
   }, [sharing, signedIn]);
   // The time that is left goes on, and what has run out goes away.

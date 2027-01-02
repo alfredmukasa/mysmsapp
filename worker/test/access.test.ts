@@ -9,7 +9,10 @@ const PROTECTED: Array<[string, string]> = [
   ['GET', '/api/convert/capabilities'], ['POST', '/api/convert-to-image'], ['GET', '/api/health/container'],
   ['GET', '/api/admin/overview'], ['GET', '/api/admin/users'], ['GET', '/api/admin/usage'], ['GET', '/api/admin/payments'],
   ['GET', '/api/admin/services'], ['GET', '/api/admin/secrets'], ['GET', '/api/admin/settings'], ['GET', '/api/admin/logs'],
-  ['GET', '/api/transfers'], ['POST', '/api/transfers'], ['GET', '/api/admin/reports'], ['POST', '/api/admin/reports'],
+  ['GET', '/api/transfers'], ['POST', '/api/transfers'], ['GET', '/api/sharing'], ['POST', '/api/sharing'], ['POST', '/api/sharing/address'], ['POST', '/api/sharing/address/confirm'],
+  ...(['stop', 'check', 'complete', 'appeal', 'people', 'people/00000000-0000-4000-8000-000000000000/again'].map((x) => ['POST', `/api/transfers/00000000-0000-4000-8000-000000000000/${x}`] as [string, string])),
+  ['GET', '/api/transfers/00000000-0000-4000-8000-000000000000'], ['DELETE', '/api/transfers/00000000-0000-4000-8000-000000000000'], ['GET', '/api/transfers/00000000-0000-4000-8000-000000000000/activity'], ['DELETE', '/api/transfers/00000000-0000-4000-8000-000000000000/people/00000000-0000-4000-8000-000000000000'], ['PUT', '/api/transfers/00000000-0000-4000-8000-000000000000/files/00000000-0000-4000-8000-000000000000/parts/1'], ['DELETE', '/api/transfers/AAAAAAAAAAAAAAAAAAAAAA'],
+  ['GET', '/api/admin/cases'], ['GET', '/api/admin/cases/00000000-0000-4000-8000-000000000000'], ['POST', '/api/admin/cases/00000000-0000-4000-8000-000000000000'], ['GET', '/api/admin/sharing'],
   ['POST', '/api/admin/settings'], ['POST', '/api/admin/secrets'], ['POST', '/api/admin/plan/grant'], ['POST', '/api/admin/plan/revoke'], ['POST', '/api/admin/suspend'], ['POST', '/api/admin/delete'],
 ];
 

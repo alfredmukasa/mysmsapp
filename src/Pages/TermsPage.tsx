@@ -12,11 +12,11 @@ const TermsPage = () => {
         <div className="workspace-shell about-page">
           <p className="eyebrow">Legal</p>
           <h1>Terms &amp; Conditions</h1>
-          <p className="legal-updated">Last updated: December 2026</p>
+          <p className="legal-updated">Last updated: January 2027</p>
           <p>
             These terms are the agreement between you and Stationarry (&ldquo;we&rdquo;, &ldquo;us&rdquo;)
             when you use our website and tools. By using the service you accept them. Please read them
-            alongside our <Link to="/refunds">Refund Policy</Link>.
+            alongside our <Link to="/refunds">Refund Policy</Link> and <Link to="/policies/privacy">Privacy Policy</Link>.
           </p>
 
           <h2>1. The service</h2>
@@ -37,7 +37,9 @@ const TermsPage = () => {
           <p>
             Use the service lawfully. Do not upload content you have no right to use, attempt to break,
             overload or probe the service, or use it to create or spread anything illegal, harmful or
-            infringing. We may remove content or limit use to protect the service and its users.
+            infringing. We may remove content or limit use to protect the service and its users. The{' '}
+            <Link to="/policies/acceptable-use">Acceptable Use Policy</Link> and the <Link to="/policies/copyright">Copyright Policy</Link> are
+            part of these terms.
           </p>
 
           <h2>4. Your files and content</h2>
@@ -53,10 +55,10 @@ const TermsPage = () => {
           </p>
           {config?.sharing && (
             <p>
-              When you share a file with a link, anyone who has the link, and the code if you asked for one, can download
-              it until the link ends. We then delete it. Share only what you have the right to share: nothing that breaks
-              copyright, the law or somebody&rsquo;s privacy, and nothing that harms a device. Every link has a Report button.
-              We may look at a reported file, stop its link, and close the account that shared it.
+              Premium members can share files with people they invite by email. Each file is read by a malware scanner first, and
+              files that cannot be checked are not shared. Shared files are deleted after seven days at the latest. You confirm
+              each time that you may share the files. Anybody can report them, and we may hold or remove them and close the account.{' '}
+              <Link to="/policies/file-sharing">How file sharing works</Link> has the details.
             </p>
           )}
 

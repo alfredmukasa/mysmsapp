@@ -1,0 +1,154 @@
+/* Sharing by invitation: My transfers, the page people open, reports, and the settings. */
+
+/* What was shared. A row opens to show how it went. */
+.sh-side.is-mine > ul { overflow: visible; }
+.sh-side.is-mine { max-height: none; }
+.sh-side li.is-open { padding-right: 10px; }
+.sh-turn { margin-right: 6px; color: var(--muted); transition: transform .2s; }
+.sh-open[aria-expanded="true"] .sh-turn { transform: rotate(180deg); }
+.sh-about small i.sh-state { color: var(--muted); }
+.sh-about small i.sh-state.is-good { color: var(--accent-ink); }
+.sh-about small i.sh-state.is-bad { color: var(--bad); }
+.sh-about small i.sh-state.is-busy::after { content: '…'; }
+.sh-side .sh-more-of ul { margin: 0; padding: 0; overflow: visible; }
+.sh-side .sh-more-of li { padding: 0; border-radius: 0; }
+.sh-more-of { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 4px 0 6px; }
+.sh-more-of .sh-err { margin: 0; }
+.sh-say { display: flex; gap: 8px; margin: 0; color: var(--muted); font-size: 14px; line-height: 1.45; }
+.sh-say svg { margin-top: 2px; }
+.sh-say.is-bad { color: var(--bad); }
+.sh-facts, .ca-facts { display: grid; gap: 6px; margin: 0; font-size: 13.5px; }
+.sh-facts div { display: flex; justify-content: space-between; gap: 14px; }
+.sh-facts dt, .ca-facts dt { flex: none; color: var(--muted); font-weight: 400; }
+.sh-facts dd, .ca-facts dd { min-width: 0; margin: 0; color: var(--ink); font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
+.sh-lines li { display: flex; align-items: center; gap: 10px; min-height: 48px; border-top: 1px solid var(--line); }
+.sh-lines li > span { flex: 1; min-width: 0; }
+.sh-lines b { display: block; overflow: hidden; color: var(--ink); font-size: 14px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.sh-lines small { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 13px; line-height: 1.35; }
+.sh-lines small.is-good { color: var(--accent-ink); }
+.sh-lines small.is-bad { color: var(--bad); }
+.sh-lines .sh-ic { width: 36px; height: 36px; }
+.sh-add { display: flex; gap: 4px; }
+.sh-add input { flex: 1; min-width: 0; height: 40px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--well); color: var(--ink); font-size: 14px; }
+.sh-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.sh-acts .ws-ghost { min-height: 38px; border-color: var(--line-strong); color: var(--ink); background: var(--card); }
+.ws-ghost.is-danger { color: var(--danger) !important; }
+.sh-text { display: inline-flex; align-items: center; gap: 6px; width: max-content; max-width: 100%; min-height: 32px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 13.5px; text-align: left; }
+.sh-text:hover { color: var(--ink); }
+.sh-more-of .sh-why { display: grid; gap: 8px; margin: 0; }
+.sh-more-of .sh-why label { margin: 0; font-size: 14px; }
+.sh-more-of .sh-why small { color: var(--muted); font-weight: 400; }
+.sh-more-of .sh-why .ws-ghost { justify-self: start; color: var(--ink); }
+.sh-log ol { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; margin: 6px 0 0; padding: 0; list-style: none; }
+.sh-side .sh-log li { display: grid; gap: 1px; padding-left: 12px; border-left: 2px solid var(--line-strong); font-size: 13.5px; }
+.sh-log span { color: var(--ink); overflow-wrap: anywhere; }
+.sh-log b { font-weight: 550; }
+.sh-log time, .sh-log p { margin: 0; color: var(--muted); font-size: 12.5px; }
+
+/* Who it is for. */
+.sh-to { margin-top: 16px; }
+.sh-to > label { display: block; margin: 0 2px 8px; color: var(--ink); font-size: 16px; font-weight: 650; }
+.sh-to .sh-box { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px; }
+.sh-to .sh-box:focus-within { outline: 2px solid var(--go); outline-offset: 1px; }
+.sh-to ul { display: contents; }
+.sh-to li { display: flex; align-items: center; max-width: 100%; border-radius: 9px; background: rgba(var(--accent),.12); color: var(--ink); font-size: 14px; list-style: none; }
+.sh-to li span { min-width: 0; padding-left: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh-to li button { display: grid; flex: none; place-items: center; width: 32px; height: 36px; border: 0; background: none; color: var(--muted); }
+.sh-to li button:hover { color: var(--ink); }
+.sh-to input { flex: 1; min-width: 170px; height: 40px; padding: 0 8px; border: 0; background: none; color: var(--ink); font-size: 16px; }
+.sh.sh .sh-to input:focus-visible { outline: 0; }
+.sh-to .sh-err { margin: 8px 2px 0; }
+.sh-opts .sh-rest { display: block; padding: 0; border-top: 1px solid var(--line); }
+.sh-rest > * { display: flex; align-items: center; min-height: 54px; margin: 0; padding: 7px 8px 7px 16px; }
+.sh-rest > * + * { border-top: 1px solid var(--line); }
+.sh-rest > label { cursor: pointer; }
+.sh-opts .sh-rest label { white-space: normal; }
+.sh-rest .sh-pick { margin-left: auto; }
+.sh-rest > p { min-height: 0; padding: 12px 16px; color: var(--muted); font-size: 13.5px; font-weight: 400; }
+.sh-agree, .rp-check { display: flex; gap: 11px; margin: 18px 2px 0; color: var(--ink); font-size: 14.5px; line-height: 1.45; cursor: pointer; }
+.sh-agree input, .rp-check input { flex: none; width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--go); }
+.sh-agree a, .sh-safe a, .sh-note a, .rp a, .rp-lead a, .fs-more a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.sh-safe { display: flex; gap: 8px; margin: 14px 2px 0; color: var(--muted); font-size: 13.5px; line-height: 1.45; }
+.sh-safe svg { margin-top: 2px; color: var(--accent-ink); }
+.sh-note.is-left { text-align: left; }
+.sh-offer { padding: 28px 26px; }
+.sh-offer h1, .rp-card h1, .op h1 { margin: 0; color: var(--ink); font-size: 23px; font-weight: 650; letter-spacing: -.025em; }
+.sh-offer ul { display: grid; gap: 14px; margin: 20px 0 6px; padding: 0; list-style: none; }
+.sh-offer li { display: flex; gap: 12px; color: var(--ink); line-height: 1.4; }
+.sh-offer li svg { margin-top: 2px; color: var(--accent-ink); }
+
+/* Codes, in the page somebody opens and where a sender shows that an address is theirs. */
+.sh-code { margin-top: 16px; }
+.sh-code > p:first-child { margin: 0; color: var(--muted); font-size: 14px; }
+.sh-code .sh-codebox { margin-top: 14px; letter-spacing: .14em; }
+.sh-hi > .sh-main { margin-top: 20px; }
+
+.op-mark { display: inline-grid; place-items: center; width: 60px; height: 60px; margin-bottom: 16px; border-radius: 18px; background: rgba(var(--accent),.12); color: var(--accent-ink); }
+.op { padding: 24px 22px 20px; }
+.op > p { margin: 4px 0 0; color: var(--muted); font-size: 14.5px; overflow-wrap: anywhere; }
+.op > p b { color: var(--ink); font-weight: 550; }
+.op ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; margin: 20px 0; padding: 0; list-style: none; }
+.op li + li { padding-top: 18px; border-top: 1px solid var(--line); }
+.op li .sh-main { margin-top: 14px; }
+.op-ok { color: var(--accent-ink); }
+.op-left { margin: 8px 0 0; color: var(--muted); font-size: 13.5px; text-align: center; }
+.op-left.is-bad { color: var(--bad); }
+.op > .op-foot { margin-top: 8px; font-size: 13px; line-height: 1.5; }
+.sh-report.is-low { margin-top: 0; }
+p.sh-report .sh-text { text-decoration: underline; text-underline-offset: 3px; }
+.sh.is-gift .op-stop { margin-top: 12px; text-align: center; }
+.op-stop p { margin: 0 0 12px; color: var(--ink); font-size: 14.5px; }
+.op-stop div { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 12px; }
+.op-stop .ws-ghost { min-height: 40px; color: var(--ink); border-color: var(--line-strong); }
+
+/* Reports. */
+.sh.is-gift .rp-card { margin-top: 14px; padding: 24px 22px; }
+.rp-lead { margin: 6px 0 0; color: var(--muted); font-size: 14.5px; }
+.rp { display: grid; grid-template-columns: minmax(0, 1fr); }
+.rp > label:not(.rp-check) { margin: 18px 0 7px; color: var(--ink); font-size: 14.5px; font-weight: 550; }
+.rp-card > .rp:first-child > label:first-child { margin-top: 0; }
+.rp small { color: var(--muted); font-weight: 400; }
+.rp > :is(input, select, textarea), .ca-why textarea { width: 100%; min-height: 46px; padding: 11px 13px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--well); color: var(--ink); font-size: 16px; }
+.rp option { background: var(--pop); }
+.rp textarea { resize: vertical; }
+.rp-note { margin: 14px 0 0; padding: 12px 14px; border-radius: 12px; background: var(--hover); color: var(--ink); font-size: 14px; line-height: 1.5; }
+.rp-trap { position: absolute; left: -9999px; }
+.rp-done { text-align: center; }
+.rp-done h2 { margin: 0; color: var(--ink); font-size: 19px; font-weight: 650; }
+.rp-done p { margin: 6px 0 12px; color: var(--muted); font-size: 14.5px; }
+.rp-done b { color: var(--ink); font: 600 17px ui-monospace, monospace; letter-spacing: .04em; user-select: all; }
+
+/* A question before something that cannot be undone. */
+.sh-ask { width: min(420px, calc(100vw - 32px)); max-width: none; padding: 0; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); color: var(--ink); }
+.sh-ask::backdrop { background: rgba(var(--shade),calc(.6*var(--veil))); }
+.sh-ask > div { padding: 24px; }
+.sh-ask h2 { margin: 0 0 10px; font-size: 19px; font-weight: 650; letter-spacing: -.02em; }
+.sh-ask-say p { margin: 0; color: var(--muted); font-size: 14.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.sh-ask-do { display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; }
+.sh-ask-do .ws-btn { min-height: 44px; padding: 10px 18px; }
+
+/* Settings, File sharing. */
+.ws.ac.fs { display: block; place-items: normal; width: min(760px, 100%); min-height: 0; }
+.fs h1 { margin: 4px 0 24px; color: var(--ink); font-size: clamp(1.6rem, 3.2vw, 2rem); font-weight: 650; letter-spacing: -.03em; }
+.fs-path a { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; color: var(--muted); font-size: 14px; text-decoration: none; }
+.fs-path a:hover { color: var(--ink); }
+.fs section { margin-top: 28px; }
+.fs h2 { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 17px; font-weight: 650; }
+.fs .fs-lead { margin: 4px 0 14px; color: var(--muted); font-size: 14.5px; }
+.fs-rows { border: 1px solid var(--line); border-radius: 16px; background: var(--card); }
+.fs-rows li { display: flex; align-items: center; gap: 14px; min-height: 64px; padding: 12px 16px; }
+.fs-rows li + li { border-top: 1px solid var(--line); }
+.fs-rows svg { color: var(--accent-ink); }
+.fs-rows div { flex: 1; min-width: 0; }
+.fs-state { flex: none; color: var(--accent-ink); font-size: 13.5px; font-weight: 550; text-align: right; }
+.fs-state.is-bad { color: var(--bad); }
+.fs .sh-opts { margin: 0; }
+.fs .sh-opts label { white-space: normal; }
+.fs .sh-opts > * + * { border-top: 1px solid var(--line); }
+.fs .fs-pick { margin-left: auto; }
+.fs-pick select { padding-right: 13px; appearance: auto; }
+.fs .fs-saved { min-height: 20px; margin-top: 8px; color: var(--accent-ink); font-size: 13.5px; }
+.fs .fs-more { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 16px; color: var(--muted); font-size: 14px; }
+@media (max-width: 560px) { .fs-rows li { flex-wrap: wrap; gap: 4px 14px; } .fs-rows div { flex-basis: calc(100% - 40px); } .fs-state { margin-left: 34px; text-align: left; } }
+
+@media (pointer: coarse) { .sh-lines .sh-ic { width: 44px; height: 44px; } .sh-text { min-height: 44px; } .sh-to li button { width: 40px; height: 42px; } }

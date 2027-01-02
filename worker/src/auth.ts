@@ -165,10 +165,11 @@ export async function sessionId(request: Request, env: Env): Promise<string> {
 
 /** A recently-created session, for stepping up before a destructive or secret-setting action. */
 const FRESH_MS = 15 * 60 * 1000;
-export async function requireFresh(request: Request, env: Env): Promise<void> {
+export async function requireFresh(request: Request, env: Env): Promise<string> {
   const found = await authFor(request, env).api.getSession({ headers: request.headers, query: { disableRefresh: true } });
   const created = found?.session?.createdAt ? new Date(found.session.createdAt).getTime() : 0;
   if (!created || Date.now() - created > FRESH_MS) throw new ApiError(401, 'For your security, sign in again before doing this.', 'reauth');
+  return found!.session.id;
 }
 
 function sameSite(request: Request): boolean {
