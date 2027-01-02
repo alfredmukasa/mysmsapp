@@ -15,6 +15,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { openAddresses } from './private-buckets.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 process.chdir(root);
@@ -84,20 +85,38 @@ const ensure = (kind, found, create) => {
 };
 const database = () => read(['d1', 'list', '--name', name('db')]).find((d) => d.name === name('db'));
 ensure('database', database(), ['d1', 'create', '--name', name('db')]);
-const buckets = read(['r2', 'buckets', 'list', '--name-contains', name('files')]);
-ensure('file storage', (buckets.buckets ?? buckets).some((b) => b.name === name('files')), ['r2', 'buckets', 'create', '--name', name('files')]);
+// Shared files wait in "quarantine" until they were checked; only checked copies are in "approved". None of the three
+// is ever made public: no public address, no address of their own, and only the Worker can read them.
+for (const [part, what] of [['files', 'file storage'], ['quarantine', 'storage for files that wait for their check'], ['approved', 'storage for checked files']]) {
+  const found = read(['r2', 'buckets', 'list', '--name-contains', name(part)]);
+  ensure(what, (found.buckets ?? found).some((b) => b.name === name(part)), ['r2', 'buckets', 'create', '--name', name(part)]);
+}
+if (!plan && process.env.SECURE_SHARING === 'on') {
+  const open = openAddresses(['files', 'quarantine', 'approved'].map(name), read);
+  if (open.length) fail(`File sharing needs storage that nobody can reach:\n  ${open.join('\n  ')}\nTurn public access off in Cloudflare (R2 → the bucket → Settings), then publish again.`);
+  console.log('  storage: private');
+}
 const queues = read(['queues', 'list']);
 ensure('queue', queues.some((q) => q.queue_name === name('jobs')), ['queues', 'create', '--queue-name', name('jobs')]);
 if (plan) { console.log('\nPlan only. Nothing was changed.'); process.exit(0); }
 
 // The Worker deletes files itself; these rules catch anything it misses, and where two fit, the first to act wins.
 // Files people keep are under uploads/ and stay for up to 30 days (TIERS in worker/src/plan.ts). Files sent with a
-// link are under sent/: up to 40 days, and an upload can be taken up again for 7 (worker/src/transfers.ts).
+// link of the first version of sharing are under sent/, for up to 40 days (worker/src/sharing/legacy.ts).
 const age = (days) => ({ condition: { type: 'Age', maxAge: days * 86400 } });
 run(['r2', 'buckets', 'lifecycle', 'replace', name('files'), '--force', '--rules', JSON.stringify([
   ...['results/', 'shares/'].map((prefix) => ({ id: `expire-${prefix.slice(0, -1)}`, enabled: true, conditions: { prefix }, deleteObjectsTransition: age(3) })),
   { id: 'expire-uploads', enabled: true, conditions: { prefix: 'uploads/' }, deleteObjectsTransition: age(32), abortMultipartUploadsTransition: age(2) },
   { id: 'expire-everything', enabled: true, conditions: { prefix: '' }, deleteObjectsTransition: age(45), abortMultipartUploadsTransition: age(8) },
+])]);
+// Shared files end after 7 days at most. Should the Worker ever fail to delete one, storage does it a day later. The
+// small notes under closed/ say which transfers are over, and have to outlast every copy the database can be put back to.
+run(['r2', 'buckets', 'lifecycle', 'replace', name('quarantine'), '--force', '--rules', JSON.stringify([
+  { id: 'expire-everything', enabled: true, conditions: { prefix: '' }, deleteObjectsTransition: age(9), abortMultipartUploadsTransition: age(2) },
+])]);
+run(['r2', 'buckets', 'lifecycle', 'replace', name('approved'), '--force', '--rules', JSON.stringify([
+  ...[...'0123456789abcdef'].map((prefix) => ({ id: `expire-${prefix}`, enabled: true, conditions: { prefix }, deleteObjectsTransition: age(9) })),
+  { id: 'expire-closed', enabled: true, conditions: { prefix: 'closed/' }, deleteObjectsTransition: age(45) },
 ])]);
 
 const db = database();

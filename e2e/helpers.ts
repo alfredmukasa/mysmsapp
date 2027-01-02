@@ -51,7 +51,7 @@ export async function emailForm(page: Page) {
 }
 
 /** Make an account and sign in with it, on the monthly plan unless told otherwise. */
-export async function signIn(page: Page, { plan = true, email = newEmail() } = {}) {
+export async function signIn(page: Page, { plan = true, email = newEmail() }: { plan?: boolean | 'premium'; email?: string } = {}) {
   if (page.url() === 'about:blank') await page.goto('/about');
   const { origin } = new URL(page.url());
   const headers = { origin, ...connection() };
@@ -65,10 +65,25 @@ export async function signIn(page: Page, { plan = true, email = newEmail() } = {
   expect((await page.request.get(`/api/auth/verify-email?token=${token}`, { headers })).ok()).toBe(true);
   await post('auth/sign-in/email', { email, password: PASSWORD });
   if (plan) {
-    const { url } = await post('billing/checkout');
+    const { url } = await post('billing/checkout', plan === 'premium' ? { plan } : {});
     await page.request.post(url, { maxRedirects: 0 });
     expect(await post('billing/refresh')).toMatchObject({ active: true });
   }
+  return email;
+}
+
+/** Somebody on Premium whose address was shown to be theirs, so that they may share files. */
+export async function sender(page: Page): Promise<string> {
+  const email = await signIn(page, { plan: 'premium' });
+  const post = async (path: string, data: object = {}) => { const r = await page.request.post(`/api/${path}`, { data, headers: { origin: new URL(page.url()).origin, ...connection() } }); expect(r.ok(), `${path}: ${r.status()} ${await r.text()}`).toBe(true); };
+  await post('sharing/address');
+  let code = '';
+  await expect.poll(async () => {
+    const mails = (await (await page.request.get(`${outside(page)}/mail?to=${encodeURIComponent(email)}`)).json()) as Array<{ subject: string; text: string }>;
+    code = /code is (\d{4} \d{4})/.exec(mails.filter((m) => /Confirm your address/.test(m.subject)).at(-1)?.text ?? '')?.[1] ?? '';
+    return code;
+  }).not.toBe('');
+  await post('sharing/address/confirm', { code });
   return email;
 }
 
@@ -85,6 +100,7 @@ export const openTool = async (page: Page, name: string) => (await openMenu(page
 
 /** The page takes the visitor for someone who is signed in. The server does not, so the lists beside the work are empty here. */
 export const asMember = async (page: Page) => {
-  for (const list of ['account/kept', 'transfers']) await page.route(`**/api/${list}`, (route) => route.fulfill({ json: { files: [] } }));
+  await page.route('**/api/account/kept', (route) => route.fulfill({ json: { files: [] } }));
+  await page.route('**/api/transfers', (route) => route.fulfill({ json: { now: Date.now(), used: 0, limit: 0, transfers: [] } }));
   await page.route('**/api/config', async (route) => { const res = await route.fetch(); await route.fulfill({ json: { ...(await res.json()), user: { email: 'someone@example.com', name: 'Someone', admin: false, paid: true, tier: 'max', saveTo: 'device' } } }); });
 };

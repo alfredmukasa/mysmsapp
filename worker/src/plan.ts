@@ -13,20 +13,21 @@ export type Tier = 'free' | 'monthly' | 'max' | 'premium';
 export const RANK: Record<Tier, number> = { free: 0, monthly: 1, max: 2, premium: 3 };
 /**
  * What each plan costs and holds. `fileBytes` is the largest single file that can be kept. `shareBytes` is for
- * files sent with a link: the largest one, and everything shared at the same time.
+ * files shared with people by email, all of them together at the same time. Only Premium has it.
  */
 export const TIERS: Record<Tier, { cents: number; storageBytes: number; keepHours: number; fileBytes: number; shareBytes: number }> = {
-  free: { cents: 0, storageBytes: 50 * MB, keepHours: 24, fileBytes: 25 * MB, shareBytes: 50 * MB },
-  monthly: { cents: 600, storageBytes: 3 * GB, keepHours: 7 * 24, fileBytes: GB, shareBytes: 10 * GB },
-  max: { cents: 1500, storageBytes: 15 * GB, keepHours: 30 * 24, fileBytes: GB, shareBytes: 50 * GB },
+  free: { cents: 0, storageBytes: 50 * MB, keepHours: 24, fileBytes: 25 * MB, shareBytes: 0 },
+  monthly: { cents: 600, storageBytes: 3 * GB, keepHours: 7 * 24, fileBytes: GB, shareBytes: 0 },
+  max: { cents: 1500, storageBytes: 15 * GB, keepHours: 30 * 24, fileBytes: GB, shareBytes: 0 },
   premium: { cents: 2500, storageBytes: 15 * GB, keepHours: 30 * 24, fileBytes: GB, shareBytes: 100 * GB },
 };
 export const tierNamed = (name: unknown): Tier => (name === 'premium' || name === 'max' ? name : 'monthly');
 /**
- * File sharing, and the Premium plan that is sold for it. Off unless FILE_SHARING is exactly "on" when the site is
+ * File sharing, and the Premium plan that is sold for it. Off unless SECURE_SHARING is exactly "on" when the site is
  * published, so a missing setting can never sell a plan for something that is not there. Not in the admin panel.
+ * (The first version, where a link was enough, had another switch. It is gone, so nothing can turn that on again.)
  */
-export const sharingOffered = (env: Env) => str(env.FILE_SHARING) === 'on';
+export const sharingOffered = (env: Env) => str(env.SECURE_SHARING) === 'on';
 /** The plans this copy of the site has. */
 export const tiersOffered = (env: Env): Tier[] => (sharingOffered(env) ? ['free', 'monthly', 'max', 'premium'] : ['free', 'monthly', 'max']);
 export const PLAN = { cents: TIERS.monthly.cents, currency: 'usd' } as const;

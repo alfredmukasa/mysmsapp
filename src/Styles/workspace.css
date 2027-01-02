@@ -2400,7 +2400,7 @@ option { background: var(--pop); color: var(--ink); }
 .app-content { display: flex; flex-direction: column; min-height: calc(100vh - var(--bar)); min-height: calc(100dvh - var(--bar)); scroll-margin-top: var(--bar); }
 .app-content > main { flex: 1 0 auto; width: 100%; min-height: 0; }
 .ws-foot { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 20px; padding: 14px max(var(--edge), calc((100% - 1180px) / 2 + var(--edge))); border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
-.ws-foot nav { display: flex; gap: 20px; }
+.ws-foot nav { display: flex; flex-wrap: wrap; gap: 0 20px; }
 .ws-foot a { color: var(--muted); text-decoration: none; }
 .ws-foot a:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 4px; }
 

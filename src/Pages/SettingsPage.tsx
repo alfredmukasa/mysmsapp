@@ -2,14 +2,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Navigate, NavLink, useParams } from 'react-router-dom';
 import {
-  AlertTriangle, BarChart3, CreditCard, Flag, Gauge, KeyRound, LayoutDashboard, Loader2, ShieldCheck, Trash2, Users, X,
+  AlertTriangle, BarChart3, CreditCard, Flag, Gauge, KeyRound, LayoutDashboard, ShieldCheck, Trash2, Users, X,
 } from 'lucide-react';
 import {
-  adminContainer, adminDelete, adminGrant, adminOverview, adminPayments, adminPutSetting, adminReports, adminRevoke, adminSecrets, adminServices, adminSetSecret, adminSettleReport, adminSettings, adminSuspend, adminUsage, adminUsers, useConfig,
-  type AdminOverview, type AdminPayments, type AdminReport, type AdminSecretKey, type AdminSecrets, type AdminServices, type AdminSetting, type AdminUsage, type AdminUser,
+  adminContainer, adminDelete, adminGrant, adminOverview, adminPayments, adminPutSetting, adminRevoke, adminSecrets, adminServices, adminSetSecret, adminSettings, adminSuspend, adminUsage, adminUsers, useConfig,
+  type AdminOverview, type AdminPayments, type AdminSecretKey, type AdminSecrets, type AdminServices, type AdminSetting, type AdminUsage, type AdminUser,
 } from '../api/client';
-import { say } from '../workspace/account';
-import { size } from '../workspace/plan';
+import { Reports } from './adminCases';
+import { Loading, Problem, useLoad } from './adminParts';
 
 const money = (cents: number) => `$${cents % 100 ? (cents / 100).toFixed(2) : cents / 100}`;
 const day = (ms: number) => (ms ? new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
@@ -26,43 +26,13 @@ const SECTIONS = [
   { id: 'config', label: 'Settings', icon: ShieldCheck },
 ] as const;
 
-/** A friendly message, with a nudge to sign in again when the server asks for a fresh session. */
-const trouble = (e: unknown): { message: string; reauth: boolean } => {
-  const code = (e as { code?: string })?.code;
-  return { message: say(e), reauth: code === 'reauth' };
-};
-
-function Loading() { return <div className="adm-load" role="status"><Loader2 className="adm-spin" size={18} aria-hidden /> Loading…</div>; }
-function Problem({ e }: { e: unknown }) {
-  const { message, reauth } = trouble(e);
-  return (
-    <p className="ws-notice" role="alert">{message}{reauth && <> <a href="/signin?next=%2Fsettings">Sign in again</a>.</>}</p>
-  );
-}
-
-/** Loads a section's data and re-loads on demand. */
-function useLoad<T>(fetcher: () => Promise<T>) {
-  const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState<unknown>(null);
-  const [nonce, setNonce] = useState(0);
-  const reload = useCallback(() => setNonce((n) => n + 1), []);
-  useEffect(() => {
-    let live = true;
-    setData(null); setError(null);
-    fetcher().then((d) => { if (live) setData(d); }).catch((e) => { if (live) setError(e); });
-    return () => { live = false; };
-  }, [nonce, fetcher]);
-  return { data, error, reload };
-}
-
 export default function SettingsPage() {
   const config = useConfig();
   const { section = 'overview' } = useParams();
   if (config === undefined) return <main className="ws adm is-wide"><Loading /></main>;
   if (!config?.user) return <Navigate to="/signin?next=%2Fsettings" replace />;
   if (!config.user.admin) return <Navigate to="/" replace />;
-  const shown = SECTIONS.filter((s) => s.id !== 'reports' || config.plan?.tiers?.premium); // only where files can be shared
-  const current = shown.find((s) => s.id === section) ?? shown[0];
+  const current = SECTIONS.find((s) => s.id === section) ?? SECTIONS[0];
   return (
     <main className="ws adm is-wide">
       <header className="acc-head adm-head">
@@ -70,7 +40,7 @@ export default function SettingsPage() {
       </header>
       <div className="adm-shell">
         <nav className="adm-nav" aria-label="Admin sections">
-          {shown.map(({ id, label, icon: Icon }) => (
+          {SECTIONS.map(({ id, label, icon: Icon }) => (
             <NavLink key={id} to={`/settings/${id}`} end={id === 'overview'} className={id === current.id ? 'is-on' : undefined}>
               <Icon size={17} strokeWidth={1.7} /> <span>{label}</span>
             </NavLink>
@@ -286,38 +256,6 @@ function Usage() {
   );
 }
 
-/* ---- Reports ---- */
-function Reports() {
-  const { data, error, reload } = useLoad<{ rows: AdminReport[] }>(adminReports);
-  const [busy, setBusy] = useState('');
-  const [err, setErr] = useState<unknown>(null);
-  const settle = async (r: AdminReport, action: 'stop' | 'ignore') => {
-    if (action === 'stop' && !window.confirm(`Stop the link to “${r.name}”? Nobody can open it again, and this cannot be undone.`)) return;
-    setBusy(r.id); setErr(null);
-    try { await adminSettleReport(r.id, action); reload(); } catch (e) { setErr(e); } finally { setBusy(''); }
-  };
-  if (error) return <Problem e={error} />;
-  if (!data) return <Loading />;
-  return (
-    <>
-      <h2>Reports</h2>
-      {err ? <Problem e={err} /> : null}
-      {data.rows.length === 0 && <p className="acc-small">No shared file was reported.</p>}
-      {data.rows.map((r) => (
-        <section className="acc-card adm-report" key={r.id}>
-          <h3>{r.name}</h3>
-          <p className="adm-dim">{size(r.size)} · {r.email} · {r.stopped ? 'stopped' : `link ends ${day(r.expires)}`}</p>
-          <ul>{r.reasons.map((text, i) => <li key={i}>{text}</li>)}</ul>
-          <div className="adm-report-do">
-            {!r.stopped && <button type="button" className="ws-btn" disabled={busy === r.id} onClick={() => { void settle(r, 'stop'); }}>Stop the link</button>}
-            <button type="button" className="ws-ghost" disabled={busy === r.id} onClick={() => { void settle(r, 'ignore'); }}>{r.stopped ? 'Remove from this list' : 'Nothing wrong'}</button>
-          </div>
-        </section>
-      ))}
-    </>
-  );
-}
-
 /* ---- Services ---- */
 function Toggle({ on, busy, onChange, label }: { on: boolean; busy: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
@@ -342,7 +280,7 @@ function Services() {
     { key: 'SERVICE_CONVERT', label: 'Convert files', hint: 'Images, documents and PDFs', on: data.services.convert },
     { key: 'SERVICE_VIDEO', label: 'Video & transcription', hint: 'Needs the media container', on: data.services.video },
     { key: 'SERVICE_MESSAGES', label: 'Messages & sharing', hint: 'Personalized share links', on: data.services.messages },
-    ...(data.services.sharing === undefined ? [] : [{ key: 'SERVICE_SHARING', label: 'Share files', hint: 'While this is off, links do not open either', on: data.services.sharing }]),
+    ...(data.services.sharing === undefined ? [] : [{ key: 'SERVICE_SHARING', label: 'Share files', hint: 'The emergency stop. While this is off nothing can be sent or opened. Deleting and reporting go on.', on: data.services.sharing }]),
   ];
   return (
     <>
@@ -437,6 +375,7 @@ const SETTING_LABELS: Record<string, string> = {
   JOBS_USER_DAILY: 'Transcriptions a day (per person)', MEDIA_USER_DAILY: 'Video actions a day (per person)',
   CONVERT_USER_DAILY: 'Conversions a day (per person)', MAX_TRANSCRIBE_MB: 'Largest recording (MB)',
   MAX_CONVERT_MB: 'Largest file to convert (MB)', SHARE_SITE_DAILY: 'Shared messages a day (whole site)',
+  SHARE_MONTH_GB: 'Shared files a month (GB, per person)', SHARE_SITE_DAY_GB: 'Shared files a day (GB, whole site)', SHARE_MAIL_DAILY: 'File sharing emails a day (whole site)',
   MAIL_SITE_DAILY: 'Emails a day (whole site)', SUPPORT_EMAIL: 'Support email (shown on About)',
 };
 function SettingRow({ s, onSave, busy }: { s: AdminSetting; onSave: (v: string) => void; busy: boolean }) {

@@ -4,6 +4,7 @@
  * messages that arrive late, twice or out of order cannot leave the wrong plan behind.
  * The phone app shows Stripe's own payment panel, so a card number never reaches this app there either.
  */
+import { note } from './sharing/events.ts';
 import Stripe from 'stripe';
 import type { User } from './auth.ts';
 import { ApiError, DAY_MS, countUse, json, log, readText } from './http.ts';
@@ -305,12 +306,13 @@ export async function webhook(request: Request, env: Env): Promise<Response> {
   let event: Stripe.Event;
   try {
     event = await stripe.webhooks.constructEventAsync(text, request.headers.get('stripe-signature') ?? '', env.STRIPE_WEBHOOK_SECRET, undefined, Stripe.createSubtleCryptoProvider());
-  } catch { log('billing.bad_signature'); throw new ApiError(400, 'Bad signature.', 'bad_signature'); }
+  } catch { log('billing.bad_signature'); await note(env, 'webhook_failed', 'system', '', '', 'signature'); throw new ApiError(400, 'Bad signature.', 'bad_signature'); }
   const about = (event.data.object as { customer?: string | { id: string } | null }).customer;
   const customerId = typeof about === 'string' ? about : about?.id;
   // Other things can be sold from the same Stripe account; those customers are not ours.
   if (customerId && await env.DB.prepare('SELECT 1 FROM subscriptions WHERE customer_id = ?').bind(customerId).first()) {
-    await withStripe(() => sync(env, stripe, customerId)); // a failure is a 502, and Stripe sends the message again
+    // What counts is what Stripe says now, not what this message says, so old, repeated and swapped messages do no harm.
+    try { await withStripe(() => sync(env, stripe, customerId)); } catch (e) { await note(env, 'webhook_failed', 'system', '', '', 'sync'); throw e; } // a 502, and Stripe sends the message again
     log('billing.updated', { event: event.type });
   }
   return json({ received: true });

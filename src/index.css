@@ -470,3 +470,6 @@ body {
     height: auto;
   }
 }
+.about-page.is-policy ul { max-width: 700px; margin: 0.4rem 0 1rem; padding-left: 1.2rem; }
+.about-page.is-policy li { margin: 0.45rem 0; color: var(--muted); line-height: 1.65; }
+.about-page.is-policy li b { color: var(--ink); font-weight: 550; }

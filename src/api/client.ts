@@ -6,6 +6,12 @@ import { API_BASE_URL } from '../apiConfig';
 export type PlanTier = { cents: number; storageBytes: number; keepHours: number; fileBytes: number; convertBytes: number; /** Files sent with a link. */ shareBytes?: number };
 export type TierId = 'free' | 'monthly' | 'max' | 'premium';
 
+/** The rules of file sharing, as the server applies them. Nothing here can be changed from a browser. */
+export type SharingRules = {
+  on: boolean; days: number[]; limits: number[]; usualLimit: number; fileBytes: number; transferBytes: number; files: number; people: number;
+  kinds: Partial<Record<'document' | 'image' | 'audio' | 'video' | 'archive', string[]>>; openMinutes: number;
+};
+
 export type AppConfig = {
   hosted: boolean;
   signIn?: boolean;
@@ -14,8 +20,8 @@ export type AppConfig = {
   plan?: { cents: number; onSale: boolean; freeBytes: number; freeSeconds: number; /** Premium is only there where file sharing is on. */ tiers?: Record<'free' | 'monthly' | 'max', PlanTier> & { premium?: PlanTier } };
   uploads: { sessions: boolean; directMaxBytes?: number; maxTranscribeBytes: number; maxConvertBytes: number };
   supportEmail?: string;
-  /** Sending files with a link. Absent where it is switched off. */
-  sharing?: boolean;
+  /** Sending files to people by invitation. Absent where it is not offered. */
+  sharing?: SharingRules;
   /** Where files can be added from, besides the device and a link. Only what this copy is set up for. */
   places?: string[];
 };
@@ -296,8 +302,6 @@ export type AdminUser = { id: string; email: string; name: string; joined: strin
 export type AdminUsage = { day: string; kinds: { kind: string; n: number }[]; topUsers: { email: string; n: number }[]; running: { id: string; email: string; status: string; progress: string; created_at: number }[] };
 export type AdminPayments = { counts: { active: number; paying: number; comp: number; mrrCents: number }; stripeLive: boolean; rows: { email: string; status: string; paidUntil: number; comp: boolean; viaStripe: boolean; cancelAtEnd: boolean; updated: number }[] };
 export type AdminServices = { maintenance: boolean; services: { convert: boolean; video: boolean; messages: boolean; /** Absent where sharing files is not offered at all. */ sharing?: boolean } };
-/** A shared file that somebody reported. */
-export type AdminReport = { id: string; name: string; size: number; stopped: boolean; expires: number; email: string; userId: string; reports: number; last: number; reasons: string[]; link: string };
 export type AdminSecretKey = 'GOOGLE_CLIENT_ID' | 'GOOGLE_CLIENT_SECRET' | 'APPLE_CLIENT_ID' | 'APPLE_CLIENT_SECRET' | 'FACEBOOK_CLIENT_ID' | 'FACEBOOK_CLIENT_SECRET' | 'STRIPE_SECRET_KEY' | 'STRIPE_WEBHOOK_SECRET';
 export type AdminSecrets = { connected: boolean; error?: boolean; secrets: { key: AdminSecretKey; set: boolean }[]; providers: { google: boolean; apple: boolean; facebook: boolean }; paymentsReady: boolean; features: string };
 export type AdminSetting = { key: string; kind: 'number' | 'flag' | 'text'; value: string; overridden: boolean };
@@ -309,8 +313,6 @@ export const adminPayments = () => api<AdminPayments>('/admin/payments', {}, 'Co
 export const adminServices = () => api<AdminServices>('/admin/services', {}, 'Could not load the services.');
 export const adminSecrets = () => api<AdminSecrets>('/admin/secrets', {}, 'Could not load the secrets.');
 export const adminSettings = () => api<{ settings: AdminSetting[] }>('/admin/settings', {}, 'Could not load the settings.');
-export const adminReports = () => api<{ rows: AdminReport[] }>('/admin/reports', {}, 'Could not load the reports.');
-export const adminSettleReport = (id: string, action: 'stop' | 'ignore') => api('/admin/reports', { method: 'POST', json: { id, action } }, 'That did not work.');
 export const adminContainer = () => api<{ ok?: boolean; status?: string }>('/health/container', {}, 'The media service did not answer.');
 
 export const adminGrant = (userId: string, days: number) => api('/admin/plan/grant', { method: 'POST', json: { userId, days } }, 'Could not grant the plan.');

@@ -13,12 +13,20 @@ import { cancelUpload, completeUpload, convertLimit, createUpload, deleteUpload,
 import { PLAN, TIERS, freeLimits, giveBack, spend, sharingOffered, standing, tierOf, tiersOffered } from './plan.ts';
 import { createShare, shareCard, sharePage } from './share.ts';
 import { sweep } from './sweep.ts';
-import { TRANSFER_ID, completeTransfer, createTransfer, deleteTransfer, getTransfer, linkTransfer, listTransfers, openFile, openInfo, openTransfer, ownFile, putTransferPart, reportTransfer, transferPage } from './transfers.ts';
+import { SESSION_ID, invitationPage, openInvitation, opened } from './sharing/access.ts';
+import { appeal, report } from './sharing/cases.ts';
+import { invite, inviteGaveUp, notice, sendCode, sharingNow } from './sharing/invites.ts';
+import { OLD_ID, deleteOld } from './sharing/legacy.ts';
+import { purge } from './sharing/remove.ts';
+import { scanGaveUp, startScan } from './sharing/scan.ts';
+import { activity, addPerson, askSenderCode, checkAgain, completeTransfer, createTransfer, deleteNow, inviteAgain, listTransfers, proveSender, putPart as putTransferPart, removePerson, revoke, savePrefs, sharingRules, sharingView, showTransfer } from './sharing/sender.ts';
+import { runTask, type Workers } from './sharing/tasks.ts';
 import { adminRoutes, requireAdmin } from './admin.ts';
 import { maintenanceOn, serviceOn, withSettings } from './settings.ts';
 
 export { MediaContainer } from './container.ts';
 export { EgressGuard } from './egress.ts';
+export { Scanner, SignatureGate } from './sharing/scanner.ts';
 
 /** Files up to this size may be posted directly; the edge refuses bodies over 100 MB. */
 const DIRECT_MAX = 90 * 1024 * 1024;
@@ -67,7 +75,7 @@ async function config(request: Request, env: Env): Promise<Response> {
     user: user && now ? { email: user.email, name: user.name, admin: user.admin, ...now, tier: await tierOf(env, user), saveTo: (await savingView(env, user.id)).to } : null,
     plan: { cents: PLAN.cents, onSale: paymentsReady(env), inApp: appPayments(env), freeBytes: free.bytes, freeSeconds: free.seconds, tiers: Object.fromEntries(tiersOffered(env).map((t) => [t, { ...TIERS[t], convertBytes: convertBytes[t] }])) },
     uploads: { sessions: true, directMaxBytes: DIRECT_MAX, maxTranscribeBytes: max.transcribe, maxConvertBytes: user ? await convertLimit(env, user) : max.convert },
-    ...(sharingOffered(env) && serviceOn(env, 'SHARING') ? { sharing: true } : {}),
+    ...(sharingOffered(env) ? { sharing: { on: sharingNow(env), ...sharingRules(env) } } : {}),
     // Where files can be added from, besides the device and a link.
     places: places(env),
     // Shown on the About/Contact page. Falls back to the sending address once email is set up.
@@ -153,14 +161,26 @@ const routes: Array<[string, RegExp, Handler]> = [
   ['PUT', new RegExp(`^/api/uploads/${ID}/parts/(\\d{1,4})$`), ({ request, env, user, p }) => putPart(request, env, user, p[0], Number(p[1]))],
   ['POST', new RegExp(`^/api/uploads/${ID}/complete$`), ({ env, user, p }) => completeUpload(env, user, p[0])],
   ['DELETE', new RegExp(`^/api/uploads/${ID}$`), ({ env, user, p }) => cancelUpload(env, user, p[0])],
+  // Sharing files. Each of these decides for itself what still works while sharing is switched off or the plan has
+  // ended: nothing new can be sent, but looking, stopping, deleting and appealing always work.
+  ['GET', /^\/api\/sharing$/, ({ env, user }) => sharingView(env, user)],
+  ['POST', /^\/api\/sharing$/, ({ request, env, user }) => savePrefs(request, env, user)],
+  ['POST', /^\/api\/sharing\/address$/, ({ env, ctx, user }) => askSenderCode(env, ctx, user)],
+  ['POST', /^\/api\/sharing\/address\/confirm$/, ({ request, env, user }) => proveSender(request, env, user)],
   ['POST', /^\/api\/transfers$/, ({ request, env, user }) => createTransfer(request, env, user)],
-  ['GET', /^\/api\/transfers$/, ({ request, env, user }) => listTransfers(request, env, user)],
-  ['GET', new RegExp(`^/api/transfers/${TRANSFER_ID}$`), ({ request, env, user, p }) => getTransfer(request, env, user, p[0])],
-  ['PUT', new RegExp(`^/api/transfers/${TRANSFER_ID}/parts/(\\d{1,4})$`), ({ request, env, user, p }) => putTransferPart(request, env, user, p[0], Number(p[1]))],
-  ['POST', new RegExp(`^/api/transfers/${TRANSFER_ID}/complete$`), ({ request, env, user, p }) => completeTransfer(request, env, user, p[0])],
-  ['POST', new RegExp(`^/api/transfers/${TRANSFER_ID}/link$`), ({ request, env, user, p }) => linkTransfer(request, env, user, p[0])],
-  ['GET', new RegExp(`^/api/transfers/${TRANSFER_ID}/file$`), ({ request, env, user, p }) => ownFile(request, env, user, p[0])],
-  ['DELETE', new RegExp(`^/api/transfers/${TRANSFER_ID}$`), ({ env, user, p }) => deleteTransfer(env, user, p[0])],
+  ['GET', /^\/api\/transfers$/, ({ env, user }) => listTransfers(env, user)],
+  ['GET', new RegExp(`^/api/transfers/${ID}$`), ({ env, user, p }) => showTransfer(env, user, p[0])],
+  ['DELETE', new RegExp(`^/api/transfers/${ID}$`), ({ request, env, ctx, user, p }) => deleteNow(request, env, ctx, user, p[0])],
+  ['PUT', new RegExp(`^/api/transfers/${ID}/files/${ID}/parts/(\\d{1,4})$`), ({ request, env, user, p }) => putTransferPart(request, env, user, p[0], p[1], Number(p[2]))],
+  ['POST', new RegExp(`^/api/transfers/${ID}/complete$`), ({ env, ctx, user, p }) => completeTransfer(env, ctx, user, p[0])],
+  ['GET', new RegExp(`^/api/transfers/${ID}/activity$`), ({ env, user, p }) => activity(env, user, p[0])],
+  ['POST', new RegExp(`^/api/transfers/${ID}/stop$`), ({ env, user, p }) => revoke(env, user, p[0])],
+  ['POST', new RegExp(`^/api/transfers/${ID}/check$`), ({ env, ctx, user, p }) => checkAgain(env, ctx, user, p[0])],
+  ['POST', new RegExp(`^/api/transfers/${ID}/appeal$`), ({ request, env, ctx, user, p }) => appeal(request, env, ctx, user, p[0])],
+  ['POST', new RegExp(`^/api/transfers/${ID}/people$`), ({ request, env, ctx, user, p }) => addPerson(request, env, ctx, user, p[0])],
+  ['DELETE', new RegExp(`^/api/transfers/${ID}/people/${ID}$`), ({ env, user, p }) => removePerson(env, user, p[0], p[1])],
+  ['POST', new RegExp(`^/api/transfers/${ID}/people/${ID}/again$`), ({ env, ctx, user, p }) => inviteAgain(env, ctx, user, p[0], p[1])],
+  ['DELETE', new RegExp(`^/api/transfers/${OLD_ID}$`), ({ env, user, p }) => deleteOld(env, user, p[0])],
   ['GET', /^\/api\/jobs$/, ({ env, user }) => latestJob(env, user)],
   ['GET', new RegExp(`^/api/jobs/${ID}$`), async ({ env, user, p }) => json(jobView(await ownedJob(env, user, p[0])))],
   ['GET', new RegExp(`^/api/jobs/${ID}/events$`), async ({ request, env, user, p }) => jobEvents(env, (await ownedJob(env, user, p[0])).id, request.signal)],
@@ -206,10 +226,12 @@ const routes: Array<[string, RegExp, Handler]> = [
   ...adminRoutes.map(([method, pattern, handler]): [string, RegExp, Handler] => [method, pattern, (c) => { requireAdmin(c.user); return handler(c); }]),
 ];
 
-const LINK = new RegExp(`^/d/${TRANSFER_ID}$`);
-const OPEN = new RegExp(`^/api/open/${TRANSFER_ID}(?:/(file|report))?$`);
-/** Switched off or paused, files cannot be sent and no link opens. */
-const sharingNow = (env: Env) => sharingOffered(env) && serviceOn(env, 'SHARING') && !maintenanceOn(env);
+/** What somebody does who was invited: /api/open/<session>, with no account. */
+const OPENED = new RegExp(`^/api/open/${SESSION_ID}(?:/(code|verify|refuse|report)|/(files)/${ID})?$`);
+/** Work for file sharing that is done in the background (sharing/tasks.ts). */
+const WORKERS: Workers = {
+  scan: { run: startScan, dead: scanGaveUp }, invite: { run: invite, dead: inviteGaveUp }, code: { run: sendCode }, notice: { run: notice }, purge: { run: purge },
+};
 
 async function route(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
@@ -244,23 +266,17 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   // A link that lost characters when it was pasted: people get the "no longer available" page, not JSON.
   if (request.method === 'GET' && pathname.startsWith('/s/')) return sharePage(request, env, '');
 
-  // A shared file's link, for anybody who has it.
-  if (pathname.startsWith('/d/')) {
+  // The page behind an invitation. What is secret in the link comes after the #, so it never gets here. Links of the
+  // first version had the secret in the path; those open nothing any more.
+  if (pathname === '/d' || pathname.startsWith('/d/')) {
     if (request.method !== 'GET' && request.method !== 'HEAD') return json({ ok: false, message: 'Method not allowed.', code: 'method' }, 405, { Allow: 'GET, HEAD' });
-    return transferPage(request, env, sharingNow(env) ? LINK.exec(pathname)?.[1] ?? '' : '');
+    return invitationPage(request, env, pathname.length <= 3);
   }
-  const opened = OPEN.exec(pathname);
-  if (opened) {
-    if (!sharingNow(env)) throw new ApiError(503, 'This tool is switched off right now. Please check back soon.', 'service_off');
-    const [, id, what = ''] = opened;
-    switch (`${request.method} ${what}`) {
-      case 'GET ': return openInfo(env, id);
-      case 'POST ': return openTransfer(request, env, id);
-      case 'GET file': case 'HEAD file': return openFile(request, env, id);
-      case 'POST report': return reportTransfer(request, env, id);
-      default: return json({ ok: false, message: 'Method not allowed.', code: 'method' }, 405);
-    }
-  }
+  if (at === 'POST /api/open') return openInvitation(request, env);
+  const asked = OPENED.exec(pathname);
+  if (asked) return opened(request, env, ctx, asked[1], asked[2] ?? asked[3] ?? '', asked[4] ?? '');
+  // Anybody can report, without an account, whatever is switched off.
+  if (at === 'POST /api/reports') return report(request, env, ctx);
 
   const matches = routes.map(([method, pattern, handler]) => ({ method, handler, m: pattern.exec(pathname) })).filter((r) => r.m);
   if (!matches.length) throw new ApiError(404, 'Not found.', 'not_found');
@@ -268,9 +284,9 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (!hit) return json({ ok: false, message: 'Method not allowed.', code: 'method' }, 405, { Allow: matches.map((r) => r.method).join(', ') });
   // Maintenance pauses the tools but never the admin panel (that is how it gets turned back off) or
   // the container health check the Services panel reads.
-  if (maintenanceOn(env) && !pathname.startsWith('/api/admin/') && pathname !== '/api/health/container') throw new ApiError(503, 'The site is briefly down for maintenance. Please try again shortly.', 'maintenance');
+  if (maintenanceOn(env) && !pathname.startsWith('/api/admin/') && !/^\/api\/(transfers|sharing)\b/.test(pathname) && pathname !== '/api/health/container') throw new ApiError(503, 'The site is briefly down for maintenance. Please try again shortly.', 'maintenance');
   // A switched-off service refuses its own routes.
-  if ((pathname.startsWith('/api/convert') && !serviceOn(env, 'CONVERT')) || (pathname.startsWith('/api/media') && !serviceOn(env, 'VIDEO')) || (pathname.startsWith('/api/transfers') && !sharingNow(env))) throw new ApiError(503, 'This tool is switched off right now. Please check back soon.', 'service_off');
+  if ((pathname.startsWith('/api/convert') && !serviceOn(env, 'CONVERT')) || (pathname.startsWith('/api/media') && !serviceOn(env, 'VIDEO'))) throw new ApiError(503, 'This tool is switched off right now. Please check back soon.', 'service_off');
   const user = await requireUser(request, env);
   return hit.handler({ request, env, ctx, user, p: hit.m!.slice(1) });
 }
@@ -327,7 +343,10 @@ export default {
   async queue(batch, env, ctx) {
     const e = await withSettings(env);
     for (const message of batch.messages) {
-      const outcome = await dispatch((message.body as { jobId: string }).jobId, e, ctx);
+      const { task, jobId } = message.body as { task?: string; jobId?: string };
+      // A task keeps its own tries and times in the database, so its message is done with either way.
+      if (task) { await runTask(e, ctx, task, WORKERS); message.ack(); continue; }
+      const outcome = await dispatch(jobId ?? '', e, ctx);
       if (outcome === 'retry') message.retry({ delaySeconds: 15 }); else message.ack();
     }
   },

@@ -457,6 +457,8 @@ test('scans show up on the account page, and work with a tool that has gone keep
   await page.locator('main input[type=file]').first().setInputFiles(asPhoto('letter.jpg', await photo(page, 300, 400)));
   await page.getByRole('button', { name: 'Scan 1 page' }).click();
   await expect(page.locator('.ph-made .ws-result')).toBeVisible();
+  // The list is written just after the result is shown.
+  await page.waitForFunction(() => Object.keys(localStorage).some((k) => k.startsWith('mysms.activity.') && localStorage.getItem(k)?.includes('letter-scan')));
   // A list from before, with a tool in it that is no longer there.
   await page.evaluate(() => {
     const key = Object.keys(localStorage).find((k) => k.startsWith('mysms.activity.'))!; const list = JSON.parse(localStorage.getItem(key)!);

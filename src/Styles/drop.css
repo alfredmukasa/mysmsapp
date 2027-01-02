@@ -105,4 +105,5 @@
   .is-small .db-art { width: 54px; }
   .is-small .db-say > :is(p, small) { display: none; }
 }
+@container (max-width: 350px) { .is-small .db-art { display: none; } }
 @media (prefers-reduced-motion: reduce) { .ws-drop, .ws-drop * { animation: none !important; transition: none !important; } }

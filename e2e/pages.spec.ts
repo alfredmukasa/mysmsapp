@@ -4,7 +4,7 @@ import { asPhoto, facePhoto } from './made';
 
 const PAGES: Array<[string, RegExp]> = [
   ['/', /./], ['/messages', /^Messages$/], ['/messages/generate', /^Messages$/], ['/video-downloader', /^Video Studio$/], ['/about', /./],
-  ['/scan', /^Scan a document$/], ['/qr-code', /^QR code$/], ['/share', /^(Share files|Sharing files is off right now)$/], ['/compress', /^Compress files$/], ['/tools/web', /^QR code$/], ['/tools', /./], ['/passport-photo', /^Convert Any File$/],
+  ['/scan', /^Scan a document$/], ['/qr-code', /^QR code$/], ['/share', /^(Share files safely|Sharing files is off right now)$/], ['/compress', /^Compress files$/], ['/tools/web', /^QR code$/], ['/tools', /./], ['/passport-photo', /^Convert Any File$/],
 ];
 
 test('the address with www in front leads to the one without it, and keeps the page', async ({ browser, baseURL }) => {
@@ -146,7 +146,8 @@ test('the sidebar can show only its icons, and remembers that', async ({ page })
 });
 
 test('the menu has only what the site offers, with and without sharing', async ({ page }) => {
-  for (const sharing of [undefined, true]) {
+  const { sharing: rules } = await (await page.request.get('/api/config')).json(); expect(rules.on).toBe(true);
+  for (const sharing of [undefined, rules]) {
     await page.route('**/api/config', async (route) => { const now = await (await route.fetch()).json(); await route.fulfill({ json: { ...now, sharing } }); });
     await page.goto('/');
     await expect((await openMenu(page)).getByRole('link').nth(1)).toHaveText(sharing ? 'Share files' : 'Compress');

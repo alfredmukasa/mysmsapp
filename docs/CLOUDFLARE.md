@@ -74,7 +74,9 @@ privately; a Queue feeds long jobs to a container that runs the existing Node ba
    | `GOOGLE_SIGN_IN`, `APPLE_SIGN_IN`, `FACEBOOK_SIGN_IN`, `PAYMENTS` | `on` once their keys are in the secrets file |
    | `STRIPE_PUBLISHABLE_KEY` | Stripe's public key (`pk_live_…`, for staging `pk_test_…`). Only for paying inside the phone app |
    | `GOOGLE_PICKER`, `DROPBOX_FILES`, `ONEDRIVE_FILES` | `on` once people can add files from there, see below |
-   | `FILE_SHARING` | `on` lets people share files with a link, and puts the Premium plan on sale. Unset: neither is there. Ask Stripe first: file sharing needs their approval |
+   | `SECURE_SHARING` | `on` lets Premium members share files with people they invite, and puts that plan on sale. Unset: neither is there. See "Sharing files" below before switching it on |
+   | `SCANNER` | `on` publishes the malware scanner, a second container. Sharing cannot be switched on without it |
+   | `SHARE_BACKUP_CONTACT` | The email address of a second person who hears about urgent and overdue reports. Needed for sharing. In GitHub it is a secret |
    | `APP_PAYMENTS` | Where the phone app may sell plans itself: `ios`, `android` or `ios,android`. Unset: the app opens the website. Apple and Google limit this for digital plans, so read their payment rules first |
    | `SUPPORT_EMAIL` | The address people write to, shown on the About page. It must be able to receive mail: `MAIL_FROM`, used when this is unset, only sends. Live: `hello@stationarry.com`, forwarded by Cloudflare Email Routing |
    | `ADMIN_EMAILS` | Comma separated. These accounts need no plan and can see container diagnostics |
@@ -147,6 +149,53 @@ takes effect at the next deploy. `npm run deploy` no longer publishes the old Gi
 `https://stationarry.com`. The redirect is temporary (307), so
 browsers do not remember it. To bring the Vercel site back, remove `redirects`.
 
+## Sharing files
+
+Premium members ($25 a month) send files to people they invite by email. Nothing is public, every file is checked for
+malware before anybody is invited, and everything ends after 7 days at most. Nobody can switch these rules off: they
+are in `worker/src/sharing/`, and the settings below only make them stricter or limit the cost.
+
+**What it needs.** The deploy creates these by itself: two more R2 buckets (`mysmsapp-quarantine-…` for files that wait,
+`mysmsapp-approved-…` for checked copies), migration `0009_secure_sharing.sql`, and the container in `scanner/`. None of
+the buckets may ever get a public address; the deploy asks Cloudflare and stops when one has. The deploy stops if `SECURE_SHARING=on` is set without `SCANNER=on`,
+`MAIL_FROM`, `ADMIN_EMAILS` and `SHARE_BACKUP_CONTACT`.
+
+**Before switching it on for the live site:**
+
+1. Stripe has agreed in writing. Without that, leave `SECURE_SHARING` unset.
+2. The *scanner* job in GitHub's checks passed on the commit that is published. It runs the real ClamAV, with the harmless
+   EICAR test file, a file of the largest size allowed, and EICAR hidden at the far end of one that large.
+3. On staging: one clean file, one EICAR file, one revoked and one deleted transfer, in real mailboxes. Staging is published
+   from `main` only, so the change is merged first, which publishes the live site with sharing off. Staging needs the
+   variables `SECURE_SHARING=on`, `SCANNER=on`, `MAIL_FROM`, `PUBLIC_ORIGIN` and `PAYMENTS=on`, and the secrets `ADMIN_EMAILS`,
+   `SHARE_BACKUP_CONTACT` and `APP_SECRETS` with its own `AUTH_SECRET` and Stripe's **test** keys. Only a test purchase makes a
+   Premium member there: *Admin → People* gives the $6 plan.
+4. Two people can answer reports: one in `ADMIN_EMAILS`, one as `SHARE_BACKUP_CONTACT`. Protect those mailboxes with a
+   second step: whoever reads them can sign in there.
+5. Somebody qualified has read the four policies under `/policies/`.
+6. `node scripts/old-links.mjs production` shows what is left of the first version. Those links open nothing any more.
+
+Then set the variables `SCANNER=on` and `SECURE_SHARING=on` and the secret `SHARE_BACKUP_CONTACT` in GitHub, and publish.
+
+**Who does what.** *Admin → Reports* lists the cases, the most urgent first. Urgent ones (suspected child exploitation)
+email both people at once and should be looked at within an hour, high ones (malware, phishing, privacy) within a day,
+copyright within three days and the rest within five. Late ones email both again. A moderator sees facts about a file, never its name or contents, and can
+put a transfer on hold, end the hold after a new check, delete it, or suspend the sender. Each step needs a reason and is written down.
+Ending a hold, deleting and suspending also need a sign-in of the last 15 minutes and a code from the moderator's own inbox. Putting on hold does not, so it is quick.
+Suspected child exploitation: put it on hold, do not open, copy or forward anything, and follow the law of your country
+(in the United States, a report to NCMEC's CyberTipline). Decide with a lawyer, before launch, who does this.
+
+**Watching it.** The same page shows whether the scanner answers, its signatures are fresh, and checks, deletions, emails and
+Stripe's messages arrive on time. When something turns bad the administrators get one email. No alert ever opens a file.
+
+**Stopping it.** *Admin → Services → Share files* is the emergency stop: nothing new can be sent, invited or opened from
+that moment. Deleting and reporting go on. It needs no deploy.
+
+**Rolling back.** Use the emergency stop first. Do not go back to a version from before this one while shared files exist: it
+knows nothing about them, so they would only be deleted by the storage rules after 9 days. After restoring the database from a
+backup, nothing that was ended comes back: notes under `closed/` in the approved bucket say which transfers are over, and are
+checked before anything opens.
+
 ## Rolling back
 
 *Commands checked with a dry run only.*
@@ -171,7 +220,12 @@ browsers do not remember it. To bring the Vercel site back, remove `redirects`.
 | Daily usage counts | 7 days |
 | Accounts | Until the person deletes theirs; sign-ups nobody confirmed, 7 days |
 | That an email address has used its free try (a hash, not the address) | Kept, so deleting an account does not give a new one |
-| Files kept in Cloud storage | 24 hours, 7 days (Monthly) or 30 days (Max) |
+| Files kept in Cloud storage | 24 hours, 7 days (Monthly) or 30 days (Max, Premium) |
+| Shared files | 7 days after the upload at most. Within minutes of their end or of "Delete now", a day after "Stop sharing" |
+| Addresses of people who were invited, names of shared files | As long as the files. The name of a file that was refused, 7 days |
+| What happened to shared files (no names, no addresses) | 90 days |
+| Reports of abuse and what was decided | 365 days after the case was closed |
+| That somebody wants no more invitations (a hash) | Kept |
 | The key to a connected Dropbox or OneDrive (encrypted) | Until it is disconnected or the account is deleted |
 | What was chosen in Google Drive (encrypted key, names) | 1 hour |
 | Anything left in the bucket | 3 days, or 32 for uploads (bucket rules set by the deploy script) |
@@ -185,6 +239,11 @@ Change a limit by exporting the variable before deploying.
 | `FREE_MAX_MB`, `FREE_MAX_SECONDS` | The free try: 25 MB, 300 seconds |
 | `FREE_SITE_DAILY`, `FREE_LINKS_DAILY` | 200 free tries a day in all; 5 link look-ups a day without a plan |
 | `MAIL_SITE_DAILY`, `SHARE_SITE_DAILY` | 1000 emails and 2000 shared messages a day in all |
+| `SHARE_MAX_FILE_MB`, `SHARE_MAX_TRANSFER_MB` | 1900 and 20480. The first can only be lowered: ClamAV does not check files of 2 GB or more |
+| `SHARE_MONTH_GB`, `SHARE_SITE_DAY_GB` | 300 GB a month for each Premium member, 500 GB a day for all of them |
+| `SHARE_MAIL_DAILY`, `SHARE_STAFF_MAIL_DAILY` | 2000 and 100 emails a day about shared files, apart from `MAIL_SITE_DAILY` |
+| `SHARE_STALE_HOURS` | 72. With older malware signatures nothing is checked or shared |
+| `SCANNER_SLOTS`, `SCANNER_SIZE` | 1 file at a time, `standard-2`. More slots check more files at once, and cost more |
 | `JOBS_USER_DAILY` | 20 transcriptions per person |
 | `MEDIA_USER_DAILY`, `CONVERT_USER_DAILY` | 200 and 100 per person |
 | `MAX_TRANSCRIBE_MB`, `MAX_CONVERT_MB` | 1024 and 100 |
@@ -196,6 +255,10 @@ Containers stop after 5 idle minutes. A job that loses its container is retried,
   At the listed rates a `standard-2` is roughly $0.06 an hour awake plus $0.07 per hour of full CPU,
   after the plan's included amount. The slot limit caps this.
 - **Speech model:** built into the image, so there are no downloads at run time.
+- **The malware scanner** sleeps after 10 idle minutes, so waking it for one transfer costs about $0.012. On top of that a
+  file costs roughly $0.005 per GB to check and $0.0045 per GB to keep for 7 days (R2 at $0.0185 per GB and month, which
+  existing accounts pay from 15 March 2027). Downloads from R2 are free. The time a check takes is an estimate until the
+  *scanner* job has measured it.
 - **R2 storage** stays small because files are deleted after use.
 
 To stop spending at once, lower

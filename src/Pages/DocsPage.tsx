@@ -78,15 +78,14 @@ const DocsPage = () => {
           <>
             <h2>Sharing files</h2>
             <p>
-              Drop files or a whole folder on <Link to="/share">Share files</Link>, choose how long the link lasts, up to a month, and press
-              Create link. The files are made smaller on your device, put into one ZIP and sent. The link then shows under Shared files. Link settings has the code:
-              with it on, only someone who has the code can open the link. They need no account. When the link ends, the file is deleted.
+              Premium members can add files on <Link to="/share">Share files</Link>, type the email addresses of the people who should get them, and press
+              Send. Each file is checked for malware first. Then everybody gets their own link by email. To open it, they ask for a code, which goes to
+              the same address. They need no account. A file can be up to {size(config.sharing.fileBytes)}, and up to {size(tiers.premium.shareBytes ?? 0)} can be shared at one time.
             </p>
             <p>
-              You can share up to {size(tiers.free.shareBytes ?? 0)} for free, {size(tiers.monthly.shareBytes ?? 0)} on Monthly, {size(tiers.max.shareBytes ?? 0)} on
-              Max and {size(tiers.premium.shareBytes ?? 0)} on Premium. That is the size before it is made smaller, and the most you can have shared at one time.
-              If the internet drops, the upload waits and carries on. If the page was closed, add the same files again: only what
-              is missing is sent, and a video that was made smaller.
+              My transfers shows how the check went, who downloaded, and when the files end: after {Math.max(...config.sharing.days)} days at the latest. There you can also remove
+              a person, stop sharing or delete everything. If the internet drops, the upload waits and carries on. If the page was closed, add the same
+              files for the same people again: only what is missing is sent. <Link to="/policies/file-sharing">How file sharing works</Link> has the details.
             </p>
           </>
         )}

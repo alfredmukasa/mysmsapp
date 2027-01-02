@@ -56,8 +56,10 @@ jobs:
           DROPBOX_FILES: ${{ vars.DROPBOX_FILES }}
           ONEDRIVE_FILES: ${{ vars.ONEDRIVE_FILES }}
           PAYMENTS: ${{ vars.PAYMENTS }}
-          # Files sent with a link, and the Premium plan. Stays off until this is exactly "on".
-          FILE_SHARING: ${{ vars.FILE_SHARING }}
+          # Sharing files, and the Premium plan. Stays off until this is exactly "on", and then also needs SCANNER=on.
+          SECURE_SHARING: ${{ vars.SECURE_SHARING }}
+          SCANNER: ${{ vars.SCANNER }}
+          SHARE_BACKUP_CONTACT: ${{ secrets.SHARE_BACKUP_CONTACT }}
           # The whole `.secrets.<environment>` file, AUTH_SECRET included, as one secret.
           APP_SECRETS: ${{ secrets.APP_SECRETS }}
           ADMIN_EMAILS: ${{ secrets.ADMIN_EMAILS }}

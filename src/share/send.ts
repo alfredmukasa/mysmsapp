@@ -1,73 +1,53 @@
 /**
- * Sends files that will be shared with a link. They become one ZIP, made while it is being sent, so nothing
- * has to fit on the device first. It carries on when another page of the app is opened.
- *
- * After a break the ZIP is made again from the start, but the server remembers what was in each piece, so
- * only the pieces that are missing or different are sent.
+ * Sends files that will be shared. They go up as they are, each in parts, into private storage where they wait for
+ * their check; the server decides everything that follows. It carries on when another page of the app is opened, and
+ * after a break the server tells which parts it has, so only what is missing is sent.
  */
 import { useSyncExternalStore } from 'react';
-import { ApiProblem, api, isAbort, onSignedOut, retry, store } from '../api/client';
-import * as kept from './kept';
-import { asIs, shrink } from './shrink';
+import { ApiProblem, api, isAbort, onSignedOut, retry, store, type SharingRules } from '../api/client';
+import { size } from '../workspace/plan';
+import { putTransfer, type Transfer } from './mine';
+import { shrink } from './shrink';
 
-export type Shared = { id: string; name: string; size: number; was: number; status: string; expires: number; link?: string; code?: string };
+type Picked = File & { path?: string };
+/** Only what was changed. The rest is what the person prefers in Settings. */
+export type Rules = { people: string[]; days?: number; limit?: number; notify?: boolean; early?: boolean; smaller?: boolean; agree?: boolean };
 export type Sending =
   | { step: 'start' }
-  | { step: 'sending'; files: File[]; name: string; total: number; part: number; /** Seconds to go, once that can be told. */ left?: number; waiting?: boolean }
+  | { step: 'sending'; files: File[]; name: string; total: number; part: number; /** Before anything is sent. */ getting?: 'smaller' | 'zip'; /** Seconds to go, once that can be told. */ left?: number; waiting?: boolean }
   | { step: 'failed'; message: string; code: string };
-type Dropped = File & { path?: string };
-type Upload = { id: string; partSize: number; /** What the server has of each piece. */ have: Map<number, string> };
 
 const now = store<Sending>({ step: 'start' });
 export const useSending = () => useSyncExternalStore(now.subscribe, now.get);
-/** The finished file that shows its link. It has nothing to do with an upload that may be running beside it. */
-const opened = store<{ file: Shared; /** It has just arrived. */ isNew?: boolean } | null>(null);
-export const useOpened = () => useSyncExternalStore(opened.subscribe, opened.get);
-export const show = (file: Shared | null) => opened.set(file && { file });
-onSignedOut(() => { if (opened.get()) opened.set(null); });
-let stop: AbortController | null = null;
-
-export type Rules = { days: number; code: boolean };
+const picked = store<{ files: Picked[]; rules: Rules }>({ files: [], rules: { people: [] } });
 /** What was chosen and not sent yet. It stays while another page of the app is open. */
-const picked = store<{ files: Dropped[]; rules: Rules }>({ files: [], rules: { days: 7, code: true } });
 export const usePicked = () => useSyncExternalStore(picked.subscribe, picked.get);
+/** The transfer whose details are open. */
+const opened = store<{ id: string; /** It has just arrived. */ isNew?: boolean } | null>(null);
+export const useOpened = () => useSyncExternalStore(opened.subscribe, opened.get);
+export const show = (id: string | null) => opened.set(id ? { id } : null);
+
+let stop: AbortController | null = null;
 const JUNK = /^(\.DS_Store|Thumbs\.db|desktop\.ini)$/i;
+const pathOf = (f: Picked) => f.path || f.webkitRelativePath || f.name;
+const markOf = (f: Picked) => `${pathOf(f)}\n${f.size}\n${f.lastModified}`;
 /** What went wrong may not be true any more after a change. */
-const change = (next: { files: Dropped[]; rules: Rules }) => { if (now.get().step === 'failed') now.set({ step: 'start' }); picked.set(next); };
-const markOf = (f: Dropped) => `${pathOf(f)}\n${f.size}\n${f.lastModified}`;
+const change = (next: { files: Picked[]; rules: Rules }) => { if (now.get().step === 'failed') now.set({ step: 'start' }); picked.set(next); };
 /** Adds to what was chosen. The same file twice counts once. During an upload these wait for their turn. */
 export function pick(more: File[]) {
   const { files, rules } = picked.get(); const have = new Set(files.map(markOf));
-  const fresh = (more as Dropped[]).filter((f) => !JUNK.test(f.name) && !have.has(markOf(f)) && have.add(markOf(f)));
+  const fresh = (more as Picked[]).filter((f) => !JUNK.test(f.name) && !have.has(markOf(f)) && have.add(markOf(f)));
   if (fresh.length) change({ files: [...files, ...fresh], rules });
 }
 export const unpick = (file: File) => change({ ...picked.get(), files: picked.get().files.filter((f) => f !== file) });
 export const setRules = (rules: Partial<Rules>) => change({ ...picked.get(), rules: { ...picked.get().rules, ...rules } });
-/** Signing in can leave the page. What was chosen waits in this browser until then. */
-export const keepPicked = () => { void kept.keep(picked.get().files, picked.get().rules); };
-export async function bringBack(): Promise<void> {
-  if (picked.get().files.length) { await kept.forget(); return; }
-  const back = await kept.take();
-  if (back && !picked.get().files.length) picked.set(back);
-}
-
-const AT_ONCE = 3;
-const PART_MS = 10 * 60_000;
-const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((v) => v.toString(16).padStart(2, '0')).join('');
-const digest = async (data: BufferSource) => hex(await crypto.subtle.digest('SHA-256', data)).slice(0, 32);
-const remember = {
-  get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } },
-  set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* carrying on later is a bonus */ } },
-  drop: (k: string) => { try { localStorage.removeItem(k); } catch { /* storage is off */ } },
-};
-const pathOf = (f: Dropped) => f.path || f.webkitRelativePath || f.name;
 
 /** Dropped files, and everything inside dropped folders. */
 export async function dropped(data: DataTransfer): Promise<File[]> {
-  const all: Dropped[] = [];
+  const all: Picked[] = [];
   const walk = async (entry: FileSystemEntry, path: string): Promise<void> => {
     if (entry.isFile) {
-      const f: Dropped = await new Promise<File>((ok, no) => { (entry as FileSystemFileEntry).file(ok, no); });
+      const f: Picked = await new Promise<File>((ok, no) => { (entry as FileSystemFileEntry).file(ok, no); });
       f.path = path + f.name;
       all.push(f);
       return;
@@ -85,10 +65,32 @@ export async function dropped(data: DataTransfer): Promise<File[]> {
   return all;
 }
 
-const nameFor = (files: Dropped[]) => {
-  if (files.length === 1) return /\.zip$/i.test(files[0].name) ? files[0].name : `${files[0].name.replace(/(.)\.[^.]+$/, '$1')}.zip`;
-  const top = pathOf(files[0]).includes('/') && pathOf(files[0]).split('/')[0];
-  return `${top && files.every((f) => pathOf(f).startsWith(`${top}/`)) ? top : `${files.length} files`}.zip`;
+const extOf = (name: string) => /\.([a-z0-9]{1,8})$/i.exec(name)?.[1].toLowerCase() ?? '';
+/** More files than the server takes at once become one ZIP. */
+export const becomesZip = (files: File[], rules: SharingRules) => files.length > rules.files;
+/** Why these cannot be sent, said before anything is uploaded. The server and the scanner look again. */
+export function problemWith(files: File[], rules: SharingRules): string {
+  const allowed = new Set(Object.values(rules.kinds).flat());
+  const odd = files.find((f) => !allowed.has(extOf(f.name)));
+  if (odd) return `“${odd.name}” can’t be shared. Documents, photos, sound, video and ZIP files can.`;
+  const empty = files.find((f) => !f.size);
+  if (empty) return `“${empty.name}” is empty.`;
+  const zip = becomesZip(files, rules);
+  if (zip && files.some((f) => extOf(f.name) === 'zip')) return `More than ${rules.files} files become one ZIP, and a ZIP can’t be inside another. Share the ZIP by itself.`;
+  const total = files.reduce((n, f) => n + f.size, 0);
+  const large = zip ? total > rules.fileBytes : files.find((f) => f.size > rules.fileBytes);
+  if (large) return `${large === true ? 'Together these become one ZIP, which' : `“${large.name}” is too large. A file`} can be up to ${size(rules.fileBytes)}. That is the most we can check for malware.`;
+  return total > rules.transferBytes ? `Together the files can be up to ${size(rules.transferBytes)}.` : '';
+}
+
+const AT_ONCE = 3;
+const PART_MS = 10 * 60_000;
+const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((v) => v.toString(16).padStart(2, '0')).join('');
+const digest = async (data: BufferSource) => hex(await crypto.subtle.digest('SHA-256', data)).slice(0, 32);
+const remember = {
+  get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } },
+  set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* carrying on later is a bonus */ } },
+  drop: (k: string) => { try { localStorage.removeItem(k); } catch { /* storage is off */ } },
 };
 
 /** Without internet it waits for as long as that takes; a clear "no" from the server ends it. */
@@ -102,7 +104,7 @@ async function patient<T>(work: (signal: AbortSignal) => Promise<T>, signal: Abo
     } catch (e) {
       signal.throwIfAborted();
       const answered = e instanceof ApiProblem;
-      if (answered && (e.status < 500 || n >= 7)) throw e;
+      if (answered && (e.status < 500 || e.code === 'service_off' || n >= 7)) throw e;
       if (!answered) waiting(true);
       await new Promise<void>((resolve) => {
         const done = () => { clearTimeout(timer); window.removeEventListener('online', done); signal.removeEventListener('abort', done); resolve(); };
@@ -113,156 +115,126 @@ async function patient<T>(work: (signal: AbortSignal) => Promise<T>, signal: Abo
   }
 }
 
-/** Something went wrong while one file was made smaller, after part of it was already in the ZIP. */
-class Unshrinkable extends Error { constructor(readonly file: File) { super('unshrinkable'); } }
+/** Made smaller on this device, only when somebody asked for that. */
+async function smaller(files: Picked[], tell: (part: number) => void, signal: AbortSignal): Promise<Picked[]> {
+  const total = files.reduce((n, f) => n + f.size, 0);
+  const out: Picked[] = []; let before = 0;
+  for (const f of files) {
+    const s = await shrink(f, (part) => tell((before + f.size * Math.min(1, part)) / total), signal);
+    const [blob] = await Promise.all([s.data instanceof Blob ? s.data : new Response(s.data).blob(), s.done]).catch(() => { signal.throwIfAborted(); return [f]; });
+    const made: Picked = blob === f ? f : Object.assign(new File([blob], s.name, { lastModified: f.lastModified }), { path: pathOf(f).replace(/[^/]*$/, '') + s.name });
+    out.push(made); before += f.size; tell(before / total);
+  }
+  return out;
+}
+async function zipped(files: Picked[], tell: (part: number) => void, signal: AbortSignal): Promise<Picked> {
+  const { BlobReader, BlobWriter, ZipWriter } = await import('@zip.js/zip.js');
+  const zip = new ZipWriter(new BlobWriter('application/zip'));
+  const total = files.reduce((n, f) => n + f.size, 0); const used = new Set<string>(); let before = 0;
+  for (const f of files) {
+    let to = pathOf(f);
+    for (let n = 2; used.has(to.toLowerCase()); n += 1) to = to.replace(/( \(\d+\))?(\.[^./]+)?$/, ` (${n})$2`);
+    used.add(to.toLowerCase());
+    await zip.add(to, new BlobReader(f), { lastModDate: new Date(f.lastModified), signal, onprogress: async (n: number) => { tell((before + n) / total); } });
+    before += f.size;
+  }
+  const top = pathOf(files[0]).includes('/') && pathOf(files[0]).split('/')[0];
+  const name = `${top && files.every((f) => pathOf(f).startsWith(`${top}/`)) ? top : `${files.length} files`}.zip`;
+  return new File([await zip.close()], name, { lastModified: Math.max(...files.map((f) => f.lastModified)) });
+}
 
-async function work(files: Dropped[], name: string, total: number, signal: AbortSignal): Promise<Shared> {
-  const packed = !(files.length === 1 && /\.zip$/i.test(files[0].name));
-  const key = `mysms.share.${await digest(new TextEncoder().encode(JSON.stringify([packed, files.map((f) => [pathOf(f), f.size, f.lastModified])])))}`;
-  let waiting = false;
-  let most = 0;
-  let from = { at: performance.now(), part: 0 }; // what was sent before does not count for the time it takes
-  const say = () => {
-    const spent = (performance.now() - from.at) / 1000;
-    const did = most - from.part;
-    now.set({ step: 'sending', files, name, total, part: most, waiting, ...(spent > 2 && did > 0.01 ? { left: (spent / did) * (1 - most) } : {}) });
-  };
-  const tell = (part: number) => { if (signal.aborted || part <= most) return; most = Math.min(part, 0.99); say(); };
-  const wait = (on: boolean) => { if (waiting === on || signal.aborted) return; waiting = on; if (!on) from = { at: performance.now(), part: most }; say(); };
+/** Cancelled. Had it arrived already, it is stopped instead, so that nobody is invited. */
+const giveUp = (id: string) => api(`/transfers/${id}`, { method: 'DELETE' }).catch(() => api(`/transfers/${id}/stop`, { method: 'POST' })).catch(() => undefined);
 
-  let up: Upload | null = null;
-  const earlier = remember.get(key);
-  if (earlier) {
+type Upload = { id: string; partSize: number; parts: Array<[number, string]> };
+async function work(chosen: Picked[], rules: Rules, limits: SharingRules, signal: AbortSignal): Promise<Transfer> {
+  const name = nameFor(chosen);
+  let state: Omit<Extract<Sending, { step: 'sending' }>, 'step'> = { files: chosen, name, total: chosen.reduce((n, f) => n + f.size, 0), part: 0 };
+  const say = (more: Partial<typeof state>) => { if (signal.aborted) return; state = { ...state, ...more }; now.set({ step: 'sending', ...state }); };
+  let files = chosen;
+  if (rules.smaller) { say({ getting: 'smaller' }); files = await smaller(files, (part) => say({ part }), signal); }
+  if (becomesZip(files, limits)) { say({ getting: 'zip', part: 0 }); files = [await zipped(files, (part) => say({ part }), signal)]; }
+  const total = files.reduce((n, f) => n + f.size, 0);
+  say({ total, part: 0, getting: undefined });
+
+  const wishes = { people: rules.people, days: rules.days, limit: rules.limit, notify: rules.notify, early: rules.early, agree: rules.agree };
+  // For somebody else, or with other rules, it is another transfer, and it starts anew.
+  const key = `mysms.share.${await digest(new TextEncoder().encode(JSON.stringify([files.map((f) => [f.name, f.size, f.lastModified]), wishes])))}`;
+  let id = remember.get(key) ?? '';
+  let uploads: Upload[] = [];
+  if (id) {
     try {
-      const got = await api<Shared & { partSize?: number; parts?: Array<[number, string]> }>(`/transfers/${earlier}`, { signal });
-      if (got.status !== 'open') { remember.drop(key); return got; } // it had arrived; only the answer was lost
-      up = { id: earlier, partSize: got.partSize!, have: new Map(got.parts) };
-    } catch (e) { if (!(e instanceof ApiProblem) || e.status !== 404) throw e; remember.drop(key); }
+      const got = await api<Transfer & { uploads?: Upload[] }>(`/transfers/${id}`, { signal });
+      if (got.uploads && !got.ended) uploads = got.uploads;
+      else { remember.drop(key); if (!got.ended) return got; id = ''; } // it had arrived; only the answer was lost
+    } catch (e) { if (!(e instanceof ApiProblem) || e.status !== 404) throw e; remember.drop(key); id = ''; }
   }
-  if (!up) {
-    const made = await retry(() => api<{ id: string; partSize: number }>('/transfers', { quiet: true, method: 'POST', json: { name, size: total, packed }, signal }, 'The upload could not start.'), signal);
-    up = { ...made, have: new Map() };
-    remember.set(key, up.id);
+  if (!id) {
+    const made = await retry(() => api<{ id: string; files: Upload[] }>('/transfers', { method: 'POST', json: { files: files.map((f) => ({ name: f.name, size: f.size })), ...wishes }, signal }, 'The upload could not start.'), signal, 3);
+    id = made.id; uploads = made.files;
+    remember.set(key, id);
   }
-  const { id, partSize, have } = up;
 
-  const put = async (n: number, blob: Blob) => {
-    const mark = await digest(await blob.arrayBuffer());
-    if (have.get(n) === mark) { from = { at: performance.now(), part: most }; return; }
-    await patient((s) => api(`/transfers/${id}/parts/${n}`, { method: 'PUT', body: blob, headers: { 'X-Part-Digest': mark }, signal: s }, 'Part of the file did not upload.'), signal, wait);
-    have.set(n, mark);
+  // What was sent before does not count for the time it takes.
+  let done = 0; let skipped = 0; const began = performance.now();
+  const sent = (bytes: number, isNew: boolean) => {
+    done += bytes; if (!isNew) skipped += bytes;
+    const spent = (performance.now() - began) / 1000; const did = done - skipped;
+    say({ part: Math.min(0.99, done / total), ...(spent > 2 && did ? { left: (spent / did) * (total - done) } : {}) });
   };
-  const finish = (json: object) => patient((s) => api<Shared>(`/transfers/${id}/complete`, { method: 'POST', json, signal: s }, 'The upload could not finish.'), signal, wait);
-
+  const jobs = files.flatMap((file, i) => Array.from({ length: Math.ceil(file.size / uploads[i].partSize) }, (_, n) => ({ file, up: uploads[i], n: n + 1 })));
+  let next = 0;
+  const waiting = (on: boolean) => say({ waiting: on });
+  const halt = new AbortController(); // one that fails for good stops the others
+  const both = 'any' in AbortSignal ? AbortSignal.any([signal, halt.signal]) : signal;
   try {
-    let out: Shared;
-    if (packed) {
-      const keep = new Set<File>();
-      for (;;) {
-        try { out = await finish(await pack(files, { total, partSize, put, tell, signal, keep })); break; } catch (e) {
-          if (!(e instanceof Unshrinkable)) throw e;
-          keep.add(e.file); // again, with that one as it is; what was sent before it still counts
-        }
+    await Promise.all(Array.from({ length: AT_ONCE }, async () => {
+      while (next < jobs.length && !halt.signal.aborted) {
+        const { file, up, n } = jobs[next]; next += 1;
+        const blob = file.slice((n - 1) * up.partSize, n * up.partSize);
+        const mark = await digest(await blob.arrayBuffer());
+        const have = up.parts.some(([k, d]) => k === n && d === mark);
+        if (!have) await patient((s) => api(`/transfers/${id}/files/${up.id}/parts/${n}`, { method: 'PUT', body: blob, headers: { 'X-Part-Digest': mark }, signal: s }, 'Part of the file did not upload.'), both, waiting);
+        sent(blob.size, !have);
       }
-    } else {
-      const [file] = files;
-      const count = Math.ceil(file.size / partSize);
-      let next = 1; let done = 0;
-      await Promise.all(Array.from({ length: AT_ONCE }, async () => {
-        while (next <= count) { const n = next; next += 1; await put(n, file.slice((n - 1) * partSize, n * partSize)); done += 1; tell(done / count); }
-      }));
-      out = await finish({});
-    }
+    })).catch((e) => { halt.abort(); throw e; });
+    const out = await patient((s) => api<Transfer>(`/transfers/${id}/complete`, { method: 'POST', signal: s }, 'The upload could not finish.'), signal, waiting);
     remember.drop(key);
     return out;
   } catch (e) {
-    if (signal.aborted) { remember.drop(key); void api(`/transfers/${id}`, { method: 'DELETE' }).catch(() => undefined); }
-    if (e instanceof ApiProblem && (e.code === 'mismatch' || e.status === 404)) remember.drop(key); // it starts over
+    if (signal.aborted) { remember.drop(key); void giveUp(id); }
+    if (e instanceof ApiProblem && ['mismatch', 'ended', 'not_found'].includes(e.code)) remember.drop(key); // it starts over
     throw e;
   }
 }
+const nameFor = (files: File[]) => (files.length === 1 ? files[0].name : `${files.length} files`);
 
-type Job = { total: number; partSize: number; put: (n: number, blob: Blob) => Promise<void>; tell: (part: number) => void; signal: AbortSignal; /** Files that must go as they are. */ keep: Set<File> };
-/** Makes the ZIP and sends it in pieces of one size at the same time. Gives how many pieces and bytes it became. */
-async function pack(files: Dropped[], { total, partSize, put, tell, signal, keep }: Job): Promise<{ parts: number; size: number }> {
-  const { BlobReader, ZipWriter } = await import('@zip.js/zip.js');
-  const busy = new Set<Promise<void>>();
-  let [bits, held, parts, size] = [[] as Blob[], 0, 0, 0];
-  let over = false;
-  let broke: unknown = null;
-  const post = async (blob: Blob) => {
-    if (over) throw new Error('over');
-    parts += 1; size += blob.size;
-    const job: Promise<void> = put(parts, blob).catch((e) => { broke ??= e; }).finally(() => busy.delete(job));
-    busy.add(job);
-    if (busy.size >= AT_ONCE) await Promise.race(busy);
-    if (broke) throw broke;
-  };
-  const out = new WritableStream<Uint8Array>({
-    async write(c) {
-      bits.push(new Blob([c as BlobPart])); held += c.byteLength;
-      while (held >= partSize) {
-        const all = new Blob(bits);
-        bits = [all.slice(partSize)]; held -= partSize;
-        await post(all.slice(0, partSize));
-      }
-    },
-    async close() { if (held) await post(new Blob(bits)); await Promise.all(busy); if (broke) throw broke; },
-  });
-  try {
-    const zip = new ZipWriter(out);
-    const used = new Set<string>();
-    let before = 0;
-    for (const f of files) {
-      const at = (part: number) => tell((before + f.size * Math.min(1, part)) / total);
-      const small = keep.has(f) ? asIs(f) : await shrink(f, at, signal);
-      let to = pathOf(f).replace(/[^/]*$/, '') + small.name;
-      for (let n = 2; used.has(to.toLowerCase()); n += 1) to = to.replace(/( \(\d+\))?(\.[^./]+)?$/, ` (${n})$2`);
-      used.add(to.toLowerCase());
-      const added = zip.add(to, small.data instanceof Blob ? new BlobReader(small.data) : small.data, {
-        level: small.level, lastModDate: new Date(f.lastModified), signal,
-        onprogress: async (n: number) => { if (small.how === 'kept') at(n / f.size); },
-      });
-      await Promise.all([added, small.done?.catch(() => { signal.throwIfAborted(); throw broke ?? new Unshrinkable(f); })]);
-      before += f.size;
-      at(0);
-    }
-    await zip.close();
-    return { parts, size };
-  } catch (e) {
-    over = true;
-    await Promise.allSettled(busy); // a late piece of this try must not land on top of one from the next
-    throw broke ?? e;
-  }
-}
-
-/** Ask before the page is closed: what is being made here is lost with it. */
+/** Ask before the page is closed while something is being sent. */
 const hold = (e: BeforeUnloadEvent) => { e.preventDefault(); };
 type Lock = { release: () => Promise<void> };
 
-/** Sends what was chosen and makes its link. */
-export async function send(): Promise<void> {
+/** Sends what was chosen. Who it is for is invited by the server, once every file was checked. */
+export async function send(limits: SharingRules): Promise<void> {
   const { files, rules } = picked.get();
   if (!files.length || now.get().step === 'sending') return;
-  const name = nameFor(files);
-  const total = files.reduce((n, f) => n + f.size, 0);
   const mine = new AbortController();
   stop = mine;
-  now.set({ step: 'sending', files, name, total, part: 0 });
+  now.set({ step: 'sending', files, name: nameFor(files), total: files.reduce((n, f) => n + f.size, 0), part: 0 });
   window.addEventListener('beforeunload', hold);
   const awake = await (navigator as { wakeLock?: { request: (kind: 'screen') => Promise<Lock> } }).wakeLock?.request('screen').catch(() => null);
   try {
-    const file = await work(files, name, total, mine.signal);
-    // Should only the link fail, the file is there and the page offers to make the link again.
-    const done = await patient((s) => api<Shared>(`/transfers/${file.id}/link`, { method: 'POST', json: rules, signal: s }), mine.signal, () => undefined).catch(() => file);
-    if (mine.signal.aborted) { void api(`/transfers/${file.id}`, { method: 'DELETE' }).catch(() => undefined); return; }
-    picked.set({ ...picked.get(), files: picked.get().files.filter((f) => !files.includes(f)) }); // some may have been added meanwhile
+    const done = await work(files, rules, limits, mine.signal);
+    if (mine.signal.aborted) { void giveUp(done.id); return; }
+    // Some files may have been added meanwhile. Who the next ones are for is asked again.
+    picked.set({ files: picked.get().files.filter((f) => !files.includes(f)), rules: { people: [] } });
     now.set({ step: 'start' });
-    opened.set({ file: done, isNew: true });
+    putTransfer(done);
+    opened.set({ id: done.id, isNew: true });
   } catch (e) {
     if (mine.signal.aborted || isAbort(e)) return;
     const said = e instanceof ApiProblem;
-    now.set({ step: 'failed', message: said ? e.message : 'The upload stopped. Check your internet.', code: said ? e.code : '' });
+    const about = said && typeof e.data.name === 'string' ? `“${e.data.name}”: ` : '';
+    now.set({ step: 'failed', message: said ? about + e.message : 'The upload stopped. Check your internet.', code: said ? e.code : '' });
   } finally {
     if (stop === mine) window.removeEventListener('beforeunload', hold);
     void awake?.release().catch(() => undefined);
@@ -274,3 +246,5 @@ export function cancel() {
   window.removeEventListener('beforeunload', hold);
   now.set({ step: 'start' });
 }
+// The next person on this device must not see whose files these were, or who they were for.
+onSignedOut(() => { if (opened.get()) opened.set(null); if (now.get().step !== 'start') cancel(); if (picked.get().files.length || picked.get().rules.people.length) picked.set({ files: [], rules: { people: [] } }); });

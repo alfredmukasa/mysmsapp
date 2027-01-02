@@ -3,7 +3,10 @@ import { DAY_MS, log } from './http.ts';
 import { recheckPlans } from './billing.ts';
 import { requeue, type Job } from './jobs.ts';
 import { giveBack } from './plan.ts';
-import { sweepTransfers } from './transfers.ts';
+import { sweepHealth } from './sharing/health.ts';
+import { sweepOld } from './sharing/legacy.ts';
+import { sweepShares } from './sharing/remove.ts';
+import { sweepTasks } from './sharing/tasks.ts';
 import { deleteUpload, type Upload } from './uploads.ts';
 
 const QUEUE_LOST_MS = 2 * 60_000;
@@ -45,7 +48,11 @@ export async function sweep(env: Env, now = Date.now()): Promise<void> {
     if (keys.length) await env.FILES.delete(keys);
     for (const s of results) await env.DB.prepare('DELETE FROM shares WHERE id = ?').bind(s.id).run();
   });
-  await step('transfers', () => sweepTransfers(env, now));
+  // Shared files. Deadlines come first, so that nothing later in the list can keep them from being deleted.
+  await step('sharing', () => sweepShares(env, now));
+  await step('tasks', () => sweepTasks(env, now));
+  await step('old transfers', () => sweepOld(env, now));
+  await step('health', () => sweepHealth(env, now));
   await step('picks', async () => { await env.DB.prepare('DELETE FROM picks WHERE expires_at < ?').bind(now).run(); });
   await step('plans', () => recheckPlans(env, now));
   await step('accounts', async () => {
