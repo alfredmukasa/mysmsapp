@@ -3,6 +3,11 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { api, onSignedOut, store, useConfig } from './client';
 
 export type KeptFile = { id: string; name: string; size: number; deletesAt: number; /** The tool that made it. */ by: string };
+/** What the folder of each tool is called, everywhere. */
+export const FOLDER = { convert: 'Converted', compress: 'Compressed', scan: 'Scans', video: 'Videos', transcript: 'Transcripts', share: 'Shared', other: 'Other' } as const;
+export type FolderId = keyof typeof FOLDER;
+/** A file from before tools had folders is in "Other". */
+export const folderOf = (f: KeptFile): FolderId => (f.by in FOLDER ? f.by as FolderId : 'other');
 const kept = store<KeptFile[] | null>(null);
 onSignedOut(() => kept.set(null));
 

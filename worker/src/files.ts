@@ -39,10 +39,8 @@ export async function storageView(env: Env, user: User) {
   const { storageBytes, keepHours } = TIERS[await tierOf(env, user)];
   const all = (await kept(env, user.id)).map((f) => ({ ...f, kind: kindOf(f.file_name) ?? 'document' }));
   const sum = (list: Kept[]) => ({ bytes: list.reduce((n, f) => n + f.size, 0), files: list.length });
-  // An upload takes its room when it begins, so `used` holds unfinished ones too: it is what createKept checks.
-  const taken = await env.DB.prepare(`SELECT COALESCE(SUM(size), 0) AS n FROM uploads WHERE user_id = ?1 AND purpose = 'keep' AND status != 'deleted' AND expires_at > ?2`).bind(user.id, Date.now()).first<{ n: number }>();
   return {
-    used: taken!.n, limit: storageBytes, keepHours,
+    used: sum(all).bytes, limit: storageBytes, keepHours,
     kinds: EXT.map(([id]) => ({ id, ...sum(all.filter((f) => f.kind === id)) })),
     folders: FOLDERS.map(({ id, name, kinds }) => {
       const mine = all.filter((f) => kinds.includes(f.kind));

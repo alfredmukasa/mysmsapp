@@ -8,7 +8,7 @@ import { secure } from './headers.ts';
 import { cancelJob, claim, createJob, dispatchNext, jobEvents, jobResult, jobView, latestJob, loadJob, ownedJob, requeue, finish } from './jobs.ts';
 import { deleteFiles, downloadFile, keptFiles, listFiles } from './files.ts';
 import { cloudFile, disconnectCloud, fromLink, listCloud, listPicked, openPlace, pickedFile, placeDone, places } from './from.ts';
-import { disconnectDrive, driveUpload, finishDrive, savingView, setSaving, startDrive } from './saving.ts';
+import { disconnectDrive, driveFiles, driveUpload, finishDrive, savingView, setSaving, startDrive } from './saving.ts';
 import { cancelUpload, completeUpload, convertLimit, createUpload, deleteUpload, getUpload, limits, ownedUpload, putPart, type Upload } from './uploads.ts';
 import { PLAN, TIERS, freeLimits, giveBack, spend, sharingOffered, standing, tierOf, tiersOffered } from './plan.ts';
 import { createShare, shareCard, sharePage } from './share.ts';
@@ -176,6 +176,7 @@ const routes: Array<[string, RegExp, Handler]> = [
   ['GET', /^\/api\/account\/devices$/, ({ request, env, user }) => listDevices(request, env, user)],
   ['POST', /^\/api\/account\/devices\/sign-out$/, ({ request, env, user }) => signOutDevices(request, env, user)],
   ['GET', /^\/api\/account\/kept$/, ({ env, user }) => keptFiles(env, user)],
+  ['GET', /^\/api\/account\/drive$/, ({ env, user }) => driveFiles(env, user)],
   ['GET', /^\/api\/account\/files$/, ({ request, env, user }) => listFiles(request, env, user)],
   ['GET', new RegExp(`^/api/account/files/${ID}$`), ({ env, user, p }) => downloadFile(env, user, p[0])],
   ['POST', /^\/api\/account\/files\/delete$/, ({ env, user }) => deleteFiles(env, user)],

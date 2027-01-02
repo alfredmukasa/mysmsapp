@@ -181,12 +181,6 @@ export async function linkTransfer(request: Request, env: Env, user: User, id: s
   return json(await view(request, env, await mine(env, user, id)));
 }
 
-/** The room for files sent with a link, unfinished uploads included. It is apart from the storage for kept files. */
-export async function sharedView(env: Env, user: User) {
-  const row = await env.DB.prepare(`SELECT COALESCE(SUM(size), 0) AS used, COALESCE(SUM(status != 'open'), 0) AS files FROM transfers WHERE user_id = ?1 AND expires_at > ?2`).bind(user.id, Date.now()).first<{ used: number; files: number }>();
-  return { ...row!, limit: TIERS[await tierOf(env, user)].shareBytes };
-}
-
 export async function listTransfers(request: Request, env: Env, user: User): Promise<Response> {
   const { results } = await env.DB.prepare(`SELECT * FROM transfers WHERE user_id = ?1 AND status != 'open' AND expires_at > ?2 ORDER BY created_at DESC LIMIT 500`).bind(user.id, Date.now()).all<Transfer>();
   return json({ used: await usedBy(env, user.id), limit: TIERS[await tierOf(env, user)].shareBytes, files: await Promise.all(results.map((t) => view(request, env, t))) });

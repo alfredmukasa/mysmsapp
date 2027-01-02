@@ -289,7 +289,8 @@ test.describe('storage', () => {
     await expect(page.getByText('Saved to Cloud')).toBeVisible();
 
     await page.goto('/account');
-    await button(page, /^Images/).click();
+    await expect(page.locator('.ac-used strong')).toHaveText('1 KB');
+    await button(page, /^Converted/).click();
     const saved = page.waitForEvent('download');
     await page.getByRole('link', { name: 'Download second.jpg' }).click();
     const file = await saved;
@@ -300,38 +301,53 @@ test.describe('storage', () => {
     await expect(page.getByText('No files stored right now')).toBeVisible();
   });
 
-  for (const [plan, name, room, kept] of [[null, 'Free', '50 MB', '24 hours'], ['monthly', 'Monthly', '3 GB', '7 days'], ['max', 'Max', '15 GB', '30 days']] as const) {
-    test(`is that of the ${name} plan, and moves with the files in it`, async ({ page }) => {
+  test('the folders on the account page are those of the tools, and change with what is in them', async ({ page }) => {
+    await signIn(page, { plan: false });
+    await page.goto('/account');
+    const rows = page.locator('#storage .ac-folder > button');
+    await expect(page.getByText('No files stored right now.')).toBeVisible();
+    await expect(page.getByText('New files stay on your device.')).toBeVisible();
+    await expect(page.locator('.ac-used')).toContainText('of 50 MB used');
+    // One file of each tool, stored the way the tools do it.
+    const headers = { origin: new URL(page.url()).origin };
+    const put = async (name: string, by: string, bytes: number) => {
+      const { id } = await (await page.request.post('/api/uploads', { data: { purpose: 'keep', name, size: bytes, by }, headers })).json();
+      expect((await page.request.put(`/api/uploads/${id}/parts/1`, { data: Buffer.alloc(bytes, 1), headers })).ok()).toBe(true);
+      expect((await page.request.post(`/api/uploads/${id}/complete`, { data: {}, headers })).ok()).toBe(true);
+    };
+    await put('letter.pdf', 'convert', 300_000); await put('small.jpg', 'compress', 200_000); await put('page.pdf', 'scan', 100_000); await put('film.mp4', 'video', 400_000); await put('talk.txt', 'transcript', 2000);
+    await page.reload();
+    await expect(rows).toHaveText([/^Converted1 file · 24 hours left293 KB$/, /^Compressed1 file/, /^Scans1 file/, /^Videos1 file/, /^Transcripts1 file/]);
+    await expect(page.locator('.ac-used strong')).toHaveText('979 KB'); // all of it together
+    await rows.filter({ hasText: 'Videos' }).click();
+    await button(page, 'Delete film.mp4').click();
+    await expect(rows).toHaveText([/^Converted/, /^Compressed/, /^Scans/, /^Transcripts/]);
+    await expect(page.locator('.ac-used strong')).toHaveText('588 KB');
+  });
+
+  test('files that went to Google Drive are in the folders too', async ({ page }) => {
+    await signIn(page, { plan: false });
+    await page.route('**/api/account', async (r) => { const a = await (await r.fetch()).json(); await r.fulfill({ json: { ...a, saving: { to: 'drive', drive: { email: 'someone@example.com' } } } }); });
+    await page.route('**/api/account/drive', (r) => r.fulfill({ json: { files: [{ id: 'a1', name: 'letter.pdf', size: 2048, by: 'convert' }, { id: 'b2', name: 'older.pdf', size: 4096, by: null }], more: false } }));
+    await page.goto('/account');
+    const rows = page.locator('#storage .ac-folder > button');
+    await expect(rows).toHaveText(['Converted1 file · Google Drive2 KB', 'Google Drive1 file4 KB']);
+    await expect(page.locator('.ac-used strong')).toHaveText('0 MB'); // they take no room here
+    await rows.first().click();
+    await expect(page.getByRole('link', { name: 'Open letter.pdf in Google Drive' })).toHaveAttribute('href', 'https://drive.google.com/file/d/a1/view');
+  });
+
+  test.describe('when Google does not answer', () => {
+    test.use({ allow: [/502/] });
+    test('the rest of the account page is still there', async ({ page }) => {
       await signIn(page, { plan: false });
-      if (plan) {
-        const post = async (path: string, data: object = {}) => (await page.request.post(`/api/billing/${path}`, { data, headers: { origin: new URL(page.url()).origin } })).json();
-        await page.request.post((await post('checkout', { plan })).url, { maxRedirects: 0 });
-        expect(await post('refresh')).toMatchObject({ active: true });
-      }
+      await page.route('**/api/account', async (r) => { const a = await (await r.fetch()).json(); await r.fulfill({ json: { ...a, saving: { to: 'drive', drive: { email: 'someone@example.com' } } } }); });
+      await page.route('**/api/account/drive', (r) => r.fulfill({ status: 502, json: { ok: false, message: 'Google Drive did not answer. Try again in a moment.', code: 'drive_failed' } }));
       await page.goto('/account');
-      const storage = page.locator('#storage');
-      const cloud = storage.locator('.ac-meter').first();
-      await expect(cloud).toContainText(`Kept ${kept}`);
-      await expect(cloud.locator('.ac-used')).toHaveText(`0 MB of ${room} used ${room} free`);
-      await expect(storage.locator('.ac-plans .is-mine')).toContainText(`${name}Your plan${room}`);
-      await expect(storage.locator('.ac-plans > li').filter({ hasText: 'Your plan' })).toHaveCount(1);
-      // Nothing is kept until somebody chooses that.
-      await expect(storage.getByText('New files stay on your device, not here.')).toBeVisible();
-      await button(page, 'Keep them here').click();
-      await expect(storage.getByText('New files are kept here.')).toBeVisible();
-      await expect(page.getByRole('radio', { name: 'Cloud' })).toBeChecked();
-      await convertPicture(page, 'mine.png');
-      await expect(page.getByText('Saved to Cloud')).toBeVisible();
-      await page.goto('/account');
-      await expect(cloud.locator('.ac-used strong')).toHaveText('1 KB');
-      await expect(cloud.locator('.ac-kinds li')).toHaveText(['Images1 KB1 file']);
-      await expect(cloud.getByRole('img', { name: `Cloud: 1 KB of ${room} used` })).toBeVisible();
-      await button(page, /^Images/).click();
-      await button(page, 'Delete mine.jpg').click();
-      await expect(cloud.locator('.ac-used strong')).toHaveText('0 MB');
-      await expect(button(page, 'Delete files')).toBeDisabled();
+      await expect(page.getByText('Google Drive did not answer. Try again in a moment.')).toBeVisible();
+      await expect(page.locator('.ac-used')).toContainText('of 50 MB used');
     });
-  }
+  });
 
   test('a name can be changed, and Google Drive says when it is not set up', async ({ page }) => {
     test.info().annotations.push({ type: 'note', description: 'The 503 is the expected answer.' });
