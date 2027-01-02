@@ -300,6 +300,39 @@ test.describe('storage', () => {
     await expect(page.getByText('No files stored right now')).toBeVisible();
   });
 
+  for (const [plan, name, room, kept] of [[null, 'Free', '50 MB', '24 hours'], ['monthly', 'Monthly', '3 GB', '7 days'], ['max', 'Max', '15 GB', '30 days']] as const) {
+    test(`is that of the ${name} plan, and moves with the files in it`, async ({ page }) => {
+      await signIn(page, { plan: false });
+      if (plan) {
+        const post = async (path: string, data: object = {}) => (await page.request.post(`/api/billing/${path}`, { data, headers: { origin: new URL(page.url()).origin } })).json();
+        await page.request.post((await post('checkout', { plan })).url, { maxRedirects: 0 });
+        expect(await post('refresh')).toMatchObject({ active: true });
+      }
+      await page.goto('/account');
+      const storage = page.locator('#storage');
+      const cloud = storage.locator('.ac-meter').first();
+      await expect(cloud).toContainText(`Kept ${kept}`);
+      await expect(cloud.locator('.ac-used')).toHaveText(`0 MB of ${room} used ${room} free`);
+      await expect(storage.locator('.ac-plans .is-mine')).toContainText(`${name}Your plan${room}`);
+      await expect(storage.locator('.ac-plans > li').filter({ hasText: 'Your plan' })).toHaveCount(1);
+      // Nothing is kept until somebody chooses that.
+      await expect(storage.getByText('New files stay on your device, not here.')).toBeVisible();
+      await button(page, 'Keep them here').click();
+      await expect(storage.getByText('New files are kept here.')).toBeVisible();
+      await expect(page.getByRole('radio', { name: 'Cloud' })).toBeChecked();
+      await convertPicture(page, 'mine.png');
+      await expect(page.getByText('Saved to Cloud')).toBeVisible();
+      await page.goto('/account');
+      await expect(cloud.locator('.ac-used strong')).toHaveText('1 KB');
+      await expect(cloud.locator('.ac-kinds li')).toHaveText(['Images1 KB1 file']);
+      await expect(cloud.getByRole('img', { name: `Cloud: 1 KB of ${room} used` })).toBeVisible();
+      await button(page, /^Images/).click();
+      await button(page, 'Delete mine.jpg').click();
+      await expect(cloud.locator('.ac-used strong')).toHaveText('0 MB');
+      await expect(button(page, 'Delete files')).toBeDisabled();
+    });
+  }
+
   test('a name can be changed, and Google Drive says when it is not set up', async ({ page }) => {
     test.info().annotations.push({ type: 'note', description: 'The 503 is the expected answer.' });
     await signIn(page, { plan: false });

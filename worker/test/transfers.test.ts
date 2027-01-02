@@ -256,6 +256,26 @@ describe('reports', () => {
   });
 });
 
+describe('the room for shared files on the account page', () => {
+  it('is that of the plan, holds what is shared now, and is apart from other files', async () => {
+    const app = await freeApp();
+    const room = async (init: object = free) => body(app.call('/api/account', init));
+    expect((await room()).shared).toEqual({ used: 0, files: 0, limit: 50 * MB });
+    expect((await room(ben)).shared.limit).toBe(10 * GB);
+    const { id } = await body(begin(app, 3 * MB));
+    const now = await room();
+    expect(now.shared).toEqual({ used: 3 * MB, files: 0, limit: 50 * MB }); // still on its way, but the room is taken
+    expect(now.storage.used).toBe(0);
+    await app.call(`/api/transfers/${id}`, { method: 'DELETE', ...free });
+    expect((await room()).shared.used).toBe(0);
+  });
+
+  it('is not mentioned where sharing is switched off', async () => {
+    const app = await freeApp({ FILE_SHARING: '' });
+    expect((await body(app.call('/api/account', free))).shared).toBeUndefined();
+  });
+});
+
 describe('the switch', () => {
   it('is off unless it is exactly "on", and Premium with it', async () => {
     for (const value of ['', 'off', 'true', 'ON ']) {

@@ -20,7 +20,7 @@ export const driveReady = (env: Env) => Boolean(env.GOOGLE_CLIENT_ID && env.GOOG
 
 export async function savingView(env: Env, userId: string) {
   const row = await rowOf(env, userId);
-  return { to: row?.save_to ?? 'device', drive: { email: row?.drive_email ?? null } };
+  return { to: row?.save_to ?? 'device', drive: { email: row?.drive_email ?? null, ...(row?.drive_folder ? { folder: row.drive_folder } : {}) } };
 }
 
 export async function setSaving(request: Request, env: Env, user: User): Promise<Response> {

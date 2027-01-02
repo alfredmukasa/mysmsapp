@@ -20,9 +20,11 @@ type Used = { used: number; limit: number };
 type Account = {
   email: string; name: string; password: boolean; paid: boolean; freeLeft: boolean; free: { bytes: number; seconds: number }; plan: Plan;
   tier?: Tier; image?: string | null; since?: number;
-  storage?: { used: number; limit: number; keepHours: number; kinds: Array<{ id: KindId; bytes: number; files: number }>; folders: Array<{ id: string; name: string; bytes: number; files: number; nextDelete: number | null }> };
+  storage?: { /** Also holds uploads that are not finished. */ used: number; limit: number; keepHours: number; kinds: Array<{ id: KindId; bytes: number; files: number }>; folders: Array<{ id: string; name: string; bytes: number; files: number; nextDelete: number | null }> };
   today?: { convert: Used; transcribe: Used; links: Used };
-  saving?: { to: SaveTo; drive: { email: string | null } };
+  /** Files sent with a link have room of their own. Only where sharing is switched on. */
+  shared?: { used: number; files: number; limit: number };
+  saving?: { to: SaveTo; drive: { email: string | null; /** Once something was saved there. */ folder?: string } };
   clouds?: Array<{ id: 'dropbox' | 'onedrive'; name: string; connected: boolean }>;
 };
 
@@ -39,14 +41,22 @@ const KIND: Record<KindId, { label: string; color: string }> = {
   text: { label: 'Text and transcripts', color: 'var(--press-hover)' },
 };
 
-/** The whole allowance as a sheet of blocks: each block is an equal share, coloured by what fills it. */
-const BLOCKS = 120;
-function StorageMap({ storage }: { storage: NonNullable<Account['storage']> }) {
-  const cells: string[] = [];
-  for (const k of storage.kinds) if (k.bytes) cells.push(...Array<string>(Math.max(1, Math.round((k.bytes / storage.limit) * BLOCKS))).fill(KIND[k.id].color));
+type Part = { label: string; color: string; bytes: number; files?: number };
+/** One kind of storage: how much of it is used, and by what. */
+function Meter({ name, note, used, limit, parts }: { name: string; note: string; used: number; limit: number; parts: Part[] }) {
+  const some = parts.filter((p) => p.bytes > 0);
   return (
-    <div className="ac-map" role="img" aria-label={`${size(storage.used)} of ${size(storage.limit)} used`}>
-      {Array.from({ length: BLOCKS }, (_, i) => <i key={i} style={cells[i] ? { background: cells[i] } : undefined} />)}
+    <div className="ac-meter">
+      <h3 className="ac-sub">{name}<small>{note}</small></h3>
+      <p className="ac-used"><strong>{size(used)}</strong> of {size(limit)} used <span>{size(Math.max(0, limit - used))} free</span></p>
+      <div className="ac-bar" role="img" aria-label={`${name}: ${size(used)} of ${size(limit)} used`}>
+        {some.map((p) => <i key={p.label} style={{ width: `${Math.min(100, (p.bytes / limit) * 100)}%`, background: p.color }} />)}
+      </div>
+      {some.length > 0 && some[0].label !== name && (
+        <ul className="ac-kinds">
+          {some.map((p) => <li key={p.label} style={{ '--dot': p.color } as CSSProperties}><span>{p.label}</span><b>{size(p.bytes)}</b>{p.files !== undefined && <small>{files(p.files)}</small>}</li>)}
+        </ul>
+      )}
     </div>
   );
 }
@@ -117,7 +127,8 @@ export default function AccountPage() {
   const drivePart = query.get('drive');
 
   const load = useCallback(() => api<Account>('/account').then(setAccount).catch((e) => setError(say(e))), []);
-  useEffect(() => { if (signedIn) void load(); }, [signedIn, load]);
+  // `config` is asked for again when somebody comes back to this tab, so the numbers here are fresh then too.
+  useEffect(() => { if (config?.user) void load(); }, [config, load]);
   /** Places to add files from. The other site asks for permission in a small window of its own. */
   const [asking, setAsking] = useState('');
   useEffect(() => (asking ? onWindow(asking, () => { setAsking(''); void load(); }, () => { void load(); }) : undefined), [asking, load]);
@@ -213,7 +224,9 @@ export default function AccountPage() {
     if (!connected) { const mark = crypto.randomUUID(); openWindow(id, mark); setAsking(mark); return; }
     void run('cloud', async () => { await post(`/from/${id}/disconnect`); await load(); });
   };
-  const { storage, today, saving } = account ?? {};
+  const { storage, shared, today, saving } = account ?? {};
+  const stored = storage?.kinds.reduce((n, k) => n + k.bytes, 0) ?? 0; // what "Delete files" deletes: not what is still on its way
+  const plans = (Object.keys(RANK) as Tier[]).flatMap((id) => (tiers?.[id] ? [{ id, ...tiers[id] }] : []));
   const gift = account?.paid && (!plan?.active || plan.status === 'comp'); // an administrator, or a plan somebody gave them
   const canGrow = !owing && (tier === 'free' || Boolean(RANK[tier] < RANK[tiers?.premium ? 'premium' : tiers ? 'max' : 'monthly'] && plan?.active && !gift));
   const docLimit = tiers?.[tier]?.convertBytes ?? (tier === 'free' ? account?.free.bytes ?? 0 : config.uploads.maxConvertBytes);
@@ -293,11 +306,16 @@ export default function AccountPage() {
             <Section id="storage" title="Storage" note={`Storage here is temporary. Files are deleted ${keptFor(storage.keepHours)} after you add them.`}>
               <div className="ac-split">
                 <div className="ac-usage">
-                  <p className="ac-used"><strong>{size(storage.used)}</strong> of {size(storage.limit)} used <span>{size(Math.max(0, storage.limit - storage.used))} free</span></p>
-                  <StorageMap storage={storage} />
-                  <ul className="ac-kinds">
-                    {storage.kinds.map((k) => <li key={k.id} style={{ '--dot': KIND[k.id].color } as CSSProperties}><span>{KIND[k.id].label}</span><b>{size(k.bytes)}</b><small>{files(k.files)}</small></li>)}
-                  </ul>
+                  <Meter name="Cloud" note={`Kept ${keptFor(storage.keepHours)}`} used={storage.used} limit={storage.limit}
+                    parts={[...storage.kinds.map((k) => ({ ...KIND[k.id], bytes: k.bytes, files: k.files })), { label: 'Still uploading', color: 'var(--muted)', bytes: storage.used - stored }]} />
+                  {shared && <Meter name="Shared with a link" note={shared.files ? `${files(shared.files)}, kept until the link ends` : 'Kept until the link ends'} used={shared.used} limit={shared.limit} parts={[{ label: 'Shared with a link', color: 'rgb(var(--accent))', bytes: shared.used }]} />}
+                  {saving && (
+                    <div className="ac-where">
+                      <p>{saving.to === 'app' ? 'New files are kept here.' : saving.to === 'drive' ? 'New files go to your Google Drive, not here.' : 'New files stay on your device, not here.'}</p>
+                      {saving.to === 'drive' && saving.drive.folder && <a href={`https://drive.google.com/drive/folders/${encodeURIComponent(saving.drive.folder)}`} target="_blank" rel="noopener noreferrer">Open folder</a>}
+                      {saving.to === 'device' ? <button type="button" disabled={Boolean(busy)} onClick={() => saveTo('app')}>Keep them here</button> : <a href="#saving">Change</a>}
+                    </div>
+                  )}
                 </div>
                 <div className="ac-folders">
                   <h3 className="ac-sub">Active folders</h3>
@@ -307,9 +325,23 @@ export default function AccountPage() {
                         <FolderRow key={f.id} folder={f} onChange={load} />
                       ))}
                     </ul>
-                  ) : <p className="ac-muted">No files stored right now. Files you upload or convert will appear here.</p>}
+                  ) : <p className="ac-muted">No files stored right now.</p>}
                 </div>
               </div>
+              {plans.length > 0 && (
+                <>
+                  <h3 className="ac-sub">Storage in each plan</h3>
+                  <ul className={`ac-tiles ac-plans${plans.length > 3 ? ' is-two' : ''}`}>
+                    {plans.map((p) => (
+                      <li key={p.id} className={p.id === tier ? 'is-mine' : undefined} aria-current={p.id === tier || undefined}>
+                        <b>{TIER_NAME[p.id]}{p.id === tier && <em>Your plan</em>}</b><strong>{size(p.storageBytes)}</strong>
+                        <small>Kept {keptFor(p.keepHours)}</small><small>One file up to {size(p.fileBytes)}</small>
+                        {shared && p.shareBytes && <small>Share up to {size(p.shareBytes)}</small>}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
             </Section>
           )}
 
@@ -395,8 +427,8 @@ export default function AccountPage() {
               {storage && (
                 <div className="ac-line">
                   <div><b>Delete stored files</b><small>Removes everything in your folders now. Your account stays.</small></div>
-                  <button type="button" className="ws-ghost" disabled={!storage.used} aria-expanded={ask === 'files'} onClick={() => toggle('files')}>Delete files</button>
-                  {ask === 'files' && <div className="ac-confirm"><p>Delete {size(storage.used)} of files for good?</p><Submit type="button" className="ws-btn ac-btn is-red" busy={busy === 'files'} onClick={deleteFiles}>Delete my files</Submit></div>}
+                  <button type="button" className="ws-ghost" disabled={!stored} aria-expanded={ask === 'files'} onClick={() => toggle('files')}>Delete files</button>
+                  {ask === 'files' && <div className="ac-confirm"><p>Delete {size(stored)} of files for good?</p><Submit type="button" className="ws-btn ac-btn is-red" busy={busy === 'files'} onClick={deleteFiles}>Delete my files</Submit></div>}
                 </div>
               )}
               <div className="ac-line">

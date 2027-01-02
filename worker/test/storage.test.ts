@@ -92,6 +92,18 @@ describe('cloud storage', () => {
     expect((await app.env.DB.prepare('SELECT status, file_name FROM uploads WHERE id = ?').bind(later).first())).toEqual({ status: 'deleted', file_name: '' });
   });
 
+  it('shows the same room as the one a new file is checked against', async () => {
+    const app = await freeApp();
+    await keep(app, 'done.pdf', 'x'.repeat(100));
+    expect((await begin(app, 'half.pdf', 24 * MB)).status).toBe(201); // never finished
+    const { storage } = await account(app);
+    expect(storage.used).toBe(24 * MB + 100);
+    expect(storage.kinds.reduce((n: number, k: { bytes: number }) => n + k.bytes, 0)).toBe(100); // only what is really there has a kind
+    expect((await begin(app, 'fits.pdf', 25 * MB)).status).toBe(201);
+    expect((await account(app)).storage.used).toBe(49 * MB + 100);
+    expect((await body(begin(app, 'too much.pdf', MB))).code).toBe('storage_full');
+  });
+
   it('lets go of the room taken by an upload that never finished', async () => {
     const app = setup();
     await begin(app, 'half.pdf', 1024 * MB, ben);
@@ -197,6 +209,7 @@ describe('saving to Google Drive', () => {
     expect(calls.filter((c) => c.url.includes('fields=id'))).toHaveLength(1);
     const upload = calls.find((c) => c.url.includes('/upload/'))!;
     expect(JSON.parse(upload.body)).toEqual({ name: 'a.pdf', parents: ['folder-1'] });
+    expect((await account(app)).saving.drive.folder).toBe('folder-1'); // the account page opens it
     expect([upload.headers.get('origin'), upload.headers.get('authorization')]).toEqual([ORIGIN, 'Bearer short-token']);
     expect((await send(app, free, { name: 'a.pdf', size: 26 * MB })).status).toBe(413);
     expect((await send(app, free, { name: 'a.exe', size: 5 })).status).toBe(400);
