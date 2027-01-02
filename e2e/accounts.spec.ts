@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { PASSWORD, connection, emailForm, expect, mailedLink, newEmail, signIn, test } from './helpers';
+import { PASSWORD, connection, emailForm, expect, mailedLink, newEmail, openMenu, signIn, test } from './helpers';
 import { asPhoto, photo } from './made';
 
 const session = (page: import('@playwright/test').Page) => page.getByRole('navigation', { name: 'Site navigation and account' }).getByRole('link', { name: /^(Sign in|Account)$/ });
@@ -144,6 +144,49 @@ test.describe('accounts', () => {
   });
 });
 
+test('the account rests at the bottom of the menu, under a line', async ({ page }) => {
+  await signIn(page, { plan: false });
+  const foot = () => page.evaluate(() => {
+    const open = document.querySelector('.ws-drawer[open]');
+    const menu = open ?? document.querySelector('.ws-shell-header')!;
+    const all = menu.querySelector(':scope > .ws-rail-foot, :scope > div > .ws-rail-foot');
+    const mine = all?.querySelector('a[href="/account"]')?.getBoundingClientRect();
+    if (!all || !mine?.height) return 'not there yet';
+    return { line: getComputedStyle(all).borderTopWidth, gap: Math.round(innerHeight - mine.bottom) <= 32, inside: mine.bottom <= innerHeight };
+  });
+  const right = { line: '1px', gap: true, inside: true };
+  // A computer, a phone, and a phone on its side, where the tools need more room than there is.
+  for (const size of [{ width: 1280, height: 720 }, { width: 390, height: 780 }, { width: 780, height: 360 }]) {
+    await page.setViewportSize(size);
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'Convert Any File' })).toBeVisible();
+    await openMenu(page);
+    await expect.poll(foot, { message: `${size.width} by ${size.height}` }).toEqual(right);
+  }
+  await page.getByRole('dialog', { name: 'Menu' }).getByRole('link', { name: 'Account' }).click();
+  await expect(page).toHaveURL('/account');
+});
+
+test.describe('signing out while the page is still loading', () => {
+  test.use({ allow: [[/401 \(Unauthorized\).*\/api\/account\/devices/], { scope: 'test' }] });
+
+  test('ends quietly, and nobody is asked to sign in', async ({ page }) => {
+    await signIn(page, { plan: false });
+    let answer = () => {};
+    const held = new Promise<void>((go) => { answer = go; });
+    await page.route('**/api/account/devices', async (route) => { await held; await route.continue(); });
+    await page.goto('/account');
+    await button(page, 'Sign out').click();
+    await expect(session(page)).toHaveText('Sign in');
+    const refused = page.waitForResponse('**/api/account/devices');
+    answer();
+    expect((await refused).status()).toBe(401);
+    await page.waitForTimeout(500);
+    await expect(page.locator('.acc-prompt')).toHaveCount(0);
+    await expect(page.getByText('Sign in to use this tool.')).toHaveCount(0);
+  });
+});
+
 test.describe('the monthly plan', () => {
   test.use({ allow: [[/^other host: http:\/\/localhost:\d+\/(pay|manage|change)\//], { scope: 'test' }] });
 
@@ -159,12 +202,26 @@ test.describe('the monthly plan', () => {
     await expect(page.getByText('Thank you. Your plan is on.')).toBeVisible();
     await expect(page).toHaveURL('/account');
     await expect(page.getByText(/^Renews on /)).toBeVisible();
+    // Small, and in the settings: the plan itself has no button for it. The help pages lead straight there.
+    await expect(page.locator('#plan').getByRole('button')).toHaveCount(0);
+    await page.goto('/refunds');
+    await page.getByRole('main').getByRole('link', { name: 'account' }).first().click();
+    await expect(page.locator('#settings').getByRole('button', { name: 'Change card or cancel' })).toBeInViewport();
     await button(page, 'Change card or cancel').click();
     await button(page, 'Cancel plan').click();
     await expect(page.getByText(/You can use everything until /)).toBeVisible();
     await expect(button(page, 'Keep plan or change card')).toBeVisible(); // the way back, by its name
     await expect(button(page, 'Change card or cancel')).toHaveCount(0);
   });
+});
+
+test('a failed payment asks for a card beside the plan, where it is seen', async ({ page }) => {
+  await signIn(page);
+  await page.route('**/api/account', async (route) => { const now = await (await route.fetch()).json(); await route.fulfill({ json: { ...now, paid: false, plan: { ...now.plan, active: false, status: 'past_due' } } }); });
+  await page.goto('/account');
+  await expect(page.locator('#plan').getByRole('button', { name: 'Update card' })).toBeVisible();
+  await expect(page.locator('#plan')).toContainText('Your last payment did not go through');
+  await expect(button(page, 'Change card or cancel')).toHaveCount(0);
 });
 
 test.describe('Max', () => {

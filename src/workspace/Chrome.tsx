@@ -72,8 +72,8 @@ function Mine() {
   if (!config?.signIn || !config.user) return null;
   return (
     <div className="ws-rail-foot">
-      {config.user.admin && <NavLink className="ws-rail-about" to="/settings"><SlidersHorizontal size={17} strokeWidth={1.7} /><span>Admin</span></NavLink>}
-      <NavLink className="ws-rail-about" to="/account" title={config.user.email}><CircleUserRound size={17} strokeWidth={1.7} /><span>Account</span></NavLink>
+      {config.user.admin && <NavLink className="ws-rail-about" to="/settings"><SlidersHorizontal size={19} strokeWidth={1.7} /><span>Admin</span></NavLink>}
+      <NavLink className="ws-rail-about" to="/account" title={config.user.email}><CircleUserRound size={19} strokeWidth={1.7} /><span>Account</span></NavLink>
     </div>
   );
 }
@@ -124,7 +124,6 @@ export function AppNav() {
         <div>
           <span className="ws-drawer-head"><Brand /><button type="button" className="ws-theme" aria-label="Close menu"><X size={20} strokeWidth={1.8} aria-hidden="true" /></button></span>
           <Tools of={tools} />
-          <nav className="ws-drawer-more" aria-label="About this site"><Link to="/pricing">Pricing</Link><Link to="/about">About</Link><Link to="/docs">Docs</Link></nav>
           <Mine />
         </div>
       </dialog>

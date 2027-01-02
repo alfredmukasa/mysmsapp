@@ -215,6 +215,7 @@ export default function AccountPage() {
   };
   const { storage, today, saving } = account ?? {};
   const gift = account?.paid && (!plan?.active || plan.status === 'comp'); // an administrator, or a plan somebody gave them
+  const canGrow = !owing && (tier === 'free' || Boolean(RANK[tier] < RANK[tiers?.premium ? 'premium' : tiers ? 'max' : 'monthly'] && plan?.active && !gift));
   const docLimit = tiers?.[tier]?.convertBytes ?? (tier === 'free' ? account?.free.bytes ?? 0 : config.uploads.maxConvertBytes);
   const mediaLimit = tier === 'free' ? account?.free.bytes ?? 0 : config.uploads.maxTranscribeBytes;
   const locked = tier === 'free' && !account?.freeLeft;
@@ -282,10 +283,10 @@ export default function AccountPage() {
               </div>
               <p className="ac-cost"><strong>{tier === 'free' || (gift && !owing) ? '$0' : tiers?.[tier] ? money(tiers[tier].cents) : priceOf(config)}</strong>{tier !== 'free' && !gift && ' a month'}</p>
             </div>
-            <div className="ac-buttons">
-              {!owing && (tier === 'free' || (RANK[tier] < RANK[tiers?.premium ? 'premium' : tiers ? 'max' : 'monthly'] && plan.active && !gift)) && <Link className="ws-btn ac-tiny" to="/pricing">Upgrade</Link>}
-              {((plan.active && !gift) || owing) && <Submit type="button" className="ws-btn ws-btn-line ac-tiny" busy={busy === 'portal'} onClick={portal}>{owing ? 'Update card' : plan.ending ? 'Keep plan or change card' : 'Change card or cancel'}</Submit>}
-            </div>
+            {(owing || canGrow) && <div className="ac-buttons">
+              {canGrow && <Link className="ws-btn ac-tiny" to="/pricing">Upgrade</Link>}
+              {owing && <Submit type="button" className="ws-btn ws-btn-line ac-tiny" busy={busy === 'portal'} onClick={portal}>Update card</Submit>}
+            </div>}
           </Section>
 
           {storage && (
@@ -379,6 +380,13 @@ export default function AccountPage() {
                 )}
               </div>
             ) : <p className="ac-muted">You sign in with Google, so there is no password here.</p>}
+            {/* Small and apart from the plan, but always here and named for what it does. A failed payment asks for a card up there. */}
+            {plan.active && !gift && !owing && (
+              <div className="ac-line">
+                <div><b>Payment</b></div>
+                <button type="button" className="ac-quiet" disabled={Boolean(busy)} onClick={portal}>{plan.ending ? 'Keep plan or change card' : 'Change card or cancel'}</button>
+              </div>
+            )}
             <Devices />
           </Section>
 

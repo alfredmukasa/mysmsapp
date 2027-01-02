@@ -148,7 +148,7 @@ const DocsPage = () => {
         <p>
           Monthly is $6 a month and Max, with more storage and larger files, is $15.{tiers?.premium && ` Premium, for sharing the largest files, is ${money(tiers.premium.cents)}.`} Payments are handled by Stripe, so your card details never touch
           this app. You can change your card or cancel any time from your{' '}
-          <Link to="/account">account</Link>. See <Link to="/pricing">pricing</Link> for what
+          <Link to="/account#settings">account</Link>. See <Link to="/pricing">pricing</Link> for what
           is included.
         </p>
 

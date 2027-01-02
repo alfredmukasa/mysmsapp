@@ -189,10 +189,14 @@ test.describe('sharing files', () => {
   });
 
   test('the next person on this browser does not see what the last one had open', async ({ page }) => {
+    // What the page is still asking the server for. Signing out in the middle of that has a test of its own.
+    const open = new Set<unknown>();
+    page.on('request', (r) => { if (r.url().includes('/api/')) open.add(r); });
+    for (const end of ['requestfinished', 'requestfailed'] as const) page.on(end as 'requestfinished', (r) => { open.delete(r); });
     await signIn(page); await page.goto('/share');
     await add(page, [{ name: 'mine only.txt', mimeType: 'text/plain', buffer: Buffer.from('mine') }]); await create(page).click();
     await expect(page.locator('.sh-look')).toBeVisible({ timeout: 60_000 });
-    await page.getByRole('link', { name: 'Account' }).first().click(); await expect(page.getByRole('button', { name: /^Sign out$/ })).toBeVisible(); await page.waitForLoadState('networkidle'); await page.getByRole('button', { name: /^Sign out$/ }).click(); await expect(page.getByRole('link', { name: 'Sign in' }).first()).toBeVisible();
+    await page.getByRole('link', { name: 'Account' }).first().click(); await expect(page.getByRole('button', { name: /^Sign out$/ })).toBeVisible(); await expect(page.locator('.ac-device').first()).toBeVisible(); await expect.poll(() => open.size).toBe(0); await page.getByRole('button', { name: /^Sign out$/ }).click(); await expect(page.getByRole('link', { name: 'Sign in' }).first()).toBeVisible();
     await openTool(page, 'Share files'); await expect(side(page)).toHaveCount(0); await expect(page.getByText('mine only')).toHaveCount(0);
   });
 
