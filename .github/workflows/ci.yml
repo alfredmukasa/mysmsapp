@@ -68,6 +68,8 @@ jobs:
       - uses: actions/setup-node@v6
         with: { node-version: 24, cache: npm }
       - run: npm ci
+      - run: npm ci # the pretend scanner in these tests runs the real service around ClamAV
+        working-directory: scanner
       - run: npx playwright install chrome
       - run: npm run deploy:check
       # Docker's new network links would each get an IPv6 address. Chrome takes that for a change of network

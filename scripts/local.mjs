@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { SIGNING, standIns } from '../e2e/stand-ins.mjs';
 import { passMessagesOn, publishableKey, testKey } from './stripe.mjs';
 
@@ -41,7 +41,8 @@ function start(key) {
     scanner.on('error', (e) => console.error(`The malware scanner could not start: ${e.message}`));
     process.on('exit', () => scanner.kill());
   } else if (process.env.PRETEND_SCANNER === '1') {
-    import('../e2e/pretend-scanner.mjs').then((m) => m.pretendScanner({ port: SCANNER, token: running.token, slow: 1500 })).catch((e) => console.error(`The pretend scanner could not start: ${e.message}`));
+    // As an address, so that Vite does not put it into its own settings: it needs the packages in scanner/, which a build has not.
+    import(pathToFileURL(path.join(root, 'e2e/pretend-scanner.mjs')).href).then((m) => m.pretendScanner({ port: SCANNER, token: running.token, slow: 1500 })).catch((e) => console.error(`The pretend scanner could not start. Run \`npm ci\` in scanner/ first. ${e.message}`));
     console.warn('  The malware check is PRETEND. It is only for looking at the screens.');
   } else console.warn('  No malware scanner here, so files you share wait and nobody is invited. See scanner/README.md.');
 
