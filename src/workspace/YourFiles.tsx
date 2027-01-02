@@ -4,7 +4,7 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { API_BASE_URL } from '../apiConfig';
 import { api, refreshConfig, useConfig } from '../api/client';
-import { loadKept, useKept, type KeptFile } from '../api/kept';
+import { FOLDER, folderOf, loadKept, useKept, type FolderId, type KeptFile } from '../api/kept';
 import { timeLeft } from '../share/parts';
 import { say, withNext } from './account';
 import { FileIcon } from './fileVisuals';
@@ -14,16 +14,15 @@ import { keptFor, size } from './plan';
 import '../Styles/share.css';
 import '../Styles/folders.css';
 
-type FolderId = 'convert' | 'compress' | 'scan' | 'video' | 'transcript' | 'share' | 'other';
-const FOLDERS: Array<{ id: FolderId; name: string; Icon: LucideIcon; color: string }> = [
-  { id: 'convert', name: 'Converted', Icon: RefreshCw, color: '#3f86f2' },
-  { id: 'compress', name: 'Compressed', Icon: FoldVertical, color: '#ee8a2c' },
-  { id: 'scan', name: 'Scans', Icon: ScanLine, color: '#8e6cf0' },
-  { id: 'video', name: 'Videos', Icon: Play, color: '#e4567f' },
-  { id: 'transcript', name: 'Transcripts', Icon: AlignLeft, color: '#159aa8' },
-  { id: 'share', name: 'Shared', Icon: Link2, color: '#1f9d66' },
-  { id: 'other', name: 'Other', Icon: Ellipsis, color: '#7c8494' },
-];
+const FOLDERS = ([
+  { id: 'convert', Icon: RefreshCw, color: '#3f86f2' },
+  { id: 'compress', Icon: FoldVertical, color: '#ee8a2c' },
+  { id: 'scan', Icon: ScanLine, color: '#8e6cf0' },
+  { id: 'video', Icon: Play, color: '#e4567f' },
+  { id: 'transcript', Icon: AlignLeft, color: '#159aa8' },
+  { id: 'share', Icon: Link2, color: '#1f9d66' },
+  { id: 'other', Icon: Ellipsis, color: '#7c8494' },
+] as Array<{ id: FolderId; Icon: LucideIcon; color: string }>).map((f) => ({ ...f, name: FOLDER[f.id] }));
 
 /** With sheets of paper in it while there is something inside. */
 const FolderArt = ({ color, Icon, full }: { color: string; Icon: LucideIcon; full: boolean }) => (
@@ -66,7 +65,7 @@ export function YourFiles({ first, only, without }: { first?: FolderId; only?: F
   useEffect(() => { const timer = window.setInterval(() => setMinute((n) => n + 1), 60_000); return () => window.clearInterval(timer); }, []);
 
   const now = Date.now();
-  const inside = (id: FolderId) => (kept ?? []).filter((f) => f.deletesAt > now && (FOLDERS.some((x) => x.id === f.by) ? f.by : 'other') === id);
+  const inside = (id: FolderId) => (kept ?? []).filter((f) => f.deletesAt > now && folderOf(f) === id);
   const ends = (id: FolderId) => (id === 'share' ? sent.filter((s) => s.expires > now).map((s) => s.expires) : inside(id).map((f) => f.deletesAt));
   // These two are only there while they hold something, except on a page of their own.
   const quiet = (id: FolderId) => (id === 'other' || id === 'transcript') && !inside(id).length;

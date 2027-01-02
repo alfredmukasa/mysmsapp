@@ -150,7 +150,7 @@ describe('saving to Google Drive', () => {
   const SCOPE = 'https://www.googleapis.com/auth/drive.file';
   const part = (o: object) => btoa(JSON.stringify(o)).replaceAll('=', '');
   /** Google, as far as this app sees it. */
-  function google(over: { scope?: string; refresh?: object; folderGone?: boolean } = {}) {
+  function google(over: { scope?: string; refresh?: object; folderGone?: boolean; list?: object | null } = {}) {
     const calls: Array<{ url: string; body: string; headers: Headers }> = [];
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
@@ -161,6 +161,7 @@ describe('saving to Google Drive', () => {
         : over.refresh ? Response.json(over.refresh, { status: 400 }) : Response.json({ access_token: 'short-token' });
       if (url.includes('/revoke')) return new Response();
       if (url.includes('/upload/')) return over.folderGone && sent.includes('folder-1') ? new Response(null, { status: 404 }) : new Response(null, { headers: { location: 'https://www.googleapis.com/upload/session' } });
+      if (url.includes('/drive/v3/files?q=')) return over.list === null ? new Response(null, { status: 500 }) : Response.json(over.list ?? { files: [] });
       return Response.json({ id: `folder-${calls.filter((c) => c.url.includes('/drive/v3/files?fields')).length}` });
     }));
     return calls;
@@ -200,6 +201,26 @@ describe('saving to Google Drive', () => {
     expect([upload.headers.get('origin'), upload.headers.get('authorization')]).toEqual([ORIGIN, 'Bearer short-token']);
     expect((await send(app, free, { name: 'a.pdf', size: 26 * MB })).status).toBe(413);
     expect((await send(app, free, { name: 'a.exe', size: 5 })).status).toBe(400);
+  });
+
+  it('marks each file with its tool, and lists what the app put there', async () => {
+    const folder = { id: 'folder-1', name: 'Stationarry', mimeType: 'application/vnd.google-apps.folder' };
+    const item = (id: string, more: object = {}) => ({ id, name: `${id}.pdf`, size: '2048', mimeType: 'application/pdf', parents: ['folder-1'], ...more });
+    const over: { list: object | null; refresh?: object } = { list: { files: [folder, item('new', { appProperties: { by: 'scan' } }), item('old'), item('picked', { parents: ['their own folder'] })] } };
+    const { app, calls } = await connected(over);
+    await send(app, free, { name: 'a.pdf', size: 5, by: 'scan' });
+    await send(app, free, { name: 'b.pdf', size: 5, by: 'nonsense' });
+    expect(calls.filter((c) => c.url.includes('/upload/')).map((c) => JSON.parse(c.body).appProperties)).toEqual([{ by: 'scan' }, undefined]);
+    const drive = (init: object = free) => app.call('/api/account/drive', init);
+    // A file somebody picked in their Drive to work on is theirs, and is not in a folder of ours.
+    expect(await body(drive())).toEqual({ files: [{ id: 'new', name: 'new.pdf', size: 2048, by: 'scan' }, { id: 'old', name: 'old.pdf', size: 2048, by: null }], more: false });
+    expect(await body(drive(ben))).toEqual({ files: [], more: false }); // not connected
+    expect((await drive({ user: null })).status).toBe(401);
+    over.list = null;
+    expect((await body(drive())).code).toBe('drive_failed');
+    over.refresh = { error: 'invalid_grant' };
+    expect((await body(drive())).code).toBe('drive_not_connected');
+    expect((await account(app)).saving).toEqual({ to: 'device', drive: { email: null } });
   });
 
   it('makes its folder again if it was deleted', async () => {

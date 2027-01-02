@@ -1,10 +1,11 @@
-import { AudioLines, CirclePlay, Cloud, Download, FileText, Folder, Images, LogOut, MessageSquareText, Pencil, Share2, SlidersHorizontal, Smartphone, Trash2 } from 'lucide-react';
+import { AudioLines, CirclePlay, Cloud, Download, ExternalLink, FileText, Folder, FolderOpen, Images, LogOut, MessageSquareText, Pencil, Share2, SlidersHorizontal, Smartphone, Trash2 } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { FaDropbox, FaGoogleDrive } from 'react-icons/fa';
 import { Link, Navigate, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { API_BASE_URL } from '../apiConfig';
 import { api, leavingNow, priceOf, refreshConfig, useConfig } from '../api/client';
 import { onWindow, openWindow } from '../api/from';
+import { FOLDER, folderOf, loadKept, useKept, type FolderId, type KeptFile } from '../api/kept';
 import { say } from '../workspace/account';
 import { ActivityPanel } from '../workspace/ActivityPanel';
 import { clearActivity, useActivity } from '../workspace/activity';
@@ -20,7 +21,7 @@ type Used = { used: number; limit: number };
 type Account = {
   email: string; name: string; password: boolean; paid: boolean; freeLeft: boolean; free: { bytes: number; seconds: number }; plan: Plan;
   tier?: Tier; image?: string | null; since?: number;
-  storage?: { used: number; limit: number; keepHours: number; kinds: Array<{ id: KindId; bytes: number; files: number }>; folders: Array<{ id: string; name: string; bytes: number; files: number; nextDelete: number | null }> };
+  storage?: { used: number; limit: number; keepHours: number; kinds: Array<{ id: KindId; bytes: number; files: number }> };
   today?: { convert: Used; transcribe: Used; links: Used };
   saving?: { to: SaveTo; drive: { email: string | null } };
   clouds?: Array<{ id: 'dropbox' | 'onedrive'; name: string; connected: boolean }>;
@@ -36,11 +37,11 @@ const KIND: Record<KindId, { label: string; color: string }> = {
   document: { label: 'Office files', color: '#4a8bf5' },
   image: { label: 'Images', color: '#b48cf2' },
   media: { label: 'Audio and video', color: '#3ebd7a' },
-  text: { label: 'Text and transcripts', color: 'var(--press-hover)' },
+  text: { label: 'Text', color: 'var(--press-hover)' },
 };
 
 /** The whole allowance as a sheet of blocks: each block is an equal share, coloured by what fills it. */
-const BLOCKS = 120;
+const BLOCKS = 60;
 function StorageMap({ storage }: { storage: NonNullable<Account['storage']> }) {
   const cells: string[] = [];
   for (const k of storage.kinds) if (k.bytes) cells.push(...Array<string>(Math.max(1, Math.round((k.bytes / storage.limit) * BLOCKS))).fill(KIND[k.id].color));
@@ -51,34 +52,38 @@ function StorageMap({ storage }: { storage: NonNullable<Account['storage']> }) {
   );
 }
 
-type StoredFile = { id: string; name: string; size: number; deletesAt: number };
-type FolderInfo = NonNullable<Account['storage']>['folders'][number];
-/** Opens to show its files, each with a way to get it back or remove it. */
-function FolderRow({ folder: f, onChange }: { folder: FolderInfo; onChange: () => Promise<void> }) {
+type DriveFile = { id: string; name: string; size: number; by: string | null };
+/** One folder: files that are kept here, files sent with a link, or files this app put in the person's Google Drive. */
+type Inside = { key: string; name: string; note: string; bytes: number; kept?: KeptFile[]; drive?: DriveFile[] };
+const add = (list: Array<{ size: number }>) => list.reduce((n, f) => n + f.size, 0);
+/** Opens to show its files, each with a way to get it. Shared files have a page of their own. */
+function FolderRow({ folder: f, onChange }: { folder: Inside; onChange: () => Promise<unknown> }) {
+  const navigate = useNavigate();
   const [open, setOpen] = useState(false);
-  const [list, setList] = useState<StoredFile[] | null>(null);
   const [problem, setProblem] = useState('');
-  useEffect(() => {
-    if (!open) return;
-    api<{ files: StoredFile[] }>(`/account/files?folder=${f.id}`).then((r) => { setList(r.files); setProblem(''); }).catch((e) => setProblem(say(e)));
-  }, [open, f.id, f.files]);
-  const remove = async (id: string) => { try { await api(`/uploads/${id}`, { method: 'DELETE' }); await onChange(); } catch (e) { setProblem(say(e)); } };
+  const list = f.kept ?? f.drive;
+  const remove = async (id: string) => { try { await api(`/uploads/${id}`, { method: 'DELETE' }); setProblem(''); await onChange(); } catch (e) { setProblem(say(e)); } };
   return (
     <li className="ac-folder">
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Folder size={19} strokeWidth={1.6} aria-hidden="true" />
-        <span><b>{f.name}</b><small>{files(f.files)}{f.nextDelete ? ` · next deletion in ${until(f.nextDelete)}` : ''}</small></span>
+      <button type="button" aria-expanded={list ? open : undefined} onClick={() => (list ? setOpen(!open) : navigate('/share'))}>
+        {f.drive ? <FaGoogleDrive size={17} aria-hidden="true" /> : <Folder size={19} strokeWidth={1.6} aria-hidden="true" />}
+        <span><b>{f.name}</b><small>{f.note}</small></span>
         <em>{size(f.bytes)}</em>
       </button>
       {open && problem && <p className="ac-muted" role="alert">{problem}</p>}
-      {open && !list && !problem && <p className="ac-muted" role="status">Loading…</p>}
       {open && list && (
         <ul>
-          {list.map((x) => (
+          {f.kept?.map((x) => (
             <li key={x.id}>
               <span><b>{x.name}</b><small>{size(x.size)} · deleted in {until(x.deletesAt)}</small></span>
               <a href={`${API_BASE_URL}/account/files/${x.id}`} download={x.name} aria-label={`Download ${x.name}`}><Download size={17} strokeWidth={1.7} /></a>
               <button type="button" aria-label={`Delete ${x.name}`} onClick={() => remove(x.id)}><Trash2 size={17} strokeWidth={1.7} /></button>
+            </li>
+          ))}
+          {f.drive?.map((x) => (
+            <li key={x.id}>
+              <span><b>{x.name}</b><small>{size(x.size)}</small></span>
+              <a href={`https://drive.google.com/file/d/${encodeURIComponent(x.id)}/view`} target="_blank" rel="noopener noreferrer" aria-label={`Open ${x.name} in Google Drive`}><ExternalLink size={17} strokeWidth={1.7} /></a>
             </li>
           ))}
         </ul>
@@ -116,8 +121,24 @@ export default function AccountPage() {
   const managed = query.has('managed');
   const drivePart = query.get('drive');
 
+  const [inDrive, setInDrive] = useState<{ files: DriveFile[]; problem?: string } | null>(null);
   const load = useCallback(() => api<Account>('/account').then(setAccount).catch((e) => setError(say(e))), []);
-  useEffect(() => { if (signedIn) void load(); }, [signedIn, load]);
+  // What is in the folders: files that are kept here, and files sent with a link where that is switched on.
+  const kept = useKept();
+  const [sent, setSent] = useState<Array<{ size: number; expires: number }>>([]);
+  // `config` is asked for again when somebody comes back to this tab, so what is shown here is fresh then too.
+  useEffect(() => {
+    if (!config?.user) return;
+    void load(); void loadKept();
+    if (config.sharing) void api<{ files: typeof sent }>('/transfers').then((r) => setSent(r.files), () => undefined);
+  }, [config, load]);
+  const driveOf = account?.saving?.drive.email;
+  useEffect(() => {
+    if (!driveOf) { setInDrive(null); return undefined; }
+    let gone = false;
+    api<{ files: DriveFile[] }>('/account/drive').then((r) => { if (!gone) setInDrive(r); }, (e) => { if (!gone) setInDrive({ files: [], problem: say(e) }); });
+    return () => { gone = true; };
+  }, [driveOf, config]);
   /** Places to add files from. The other site asks for permission in a small window of its own. */
   const [asking, setAsking] = useState('');
   useEffect(() => (asking ? onWindow(asking, () => { setAsking(''); void load(); }, () => { void load(); }) : undefined), [asking, load]);
@@ -193,7 +214,7 @@ export default function AccountPage() {
     e.preventDefault();
     void run('delete', async () => { await post('/auth/delete-user', account?.password ? { password: proof } : {}); if (config.user) clearActivity(config.user.email); await leave(); });
   };
-  const deleteFiles = () => run('files', async () => { await post('/account/files/delete'); await load(); setAsk(''); setInfo('Your stored files are deleted.'); });
+  const deleteFiles = () => run('files', async () => { await post('/account/files/delete'); await refresh(); setAsk(''); setInfo('Your stored files are deleted.'); });
   const saveTo = (to: SaveTo) => run('saving', async () => {
     // Shown at once; what the server says replaces it.
     setAccount((a) => (a?.saving ? { ...a, saving: { ...a.saving, to } } : a));
@@ -214,6 +235,25 @@ export default function AccountPage() {
     void run('cloud', async () => { await post(`/from/${id}/disconnect`); await load(); });
   };
   const { storage, today, saving } = account ?? {};
+  const now = Date.now();
+  const inFolder = (id: FolderId): Inside[] => {
+    const here = (kept ?? []).filter((f) => f.deletesAt > now && folderOf(f) === id);
+    const there = (inDrive?.files ?? []).filter((f) => f.by === id);
+    const links = id === 'share' ? sent.filter((f) => f.expires > now) : [];
+    const next = (ends: number[]) => `${files(ends.length)} · ${until(Math.min(...ends))} left`;
+    return [
+      ...(here.length ? [{ key: id, name: FOLDER[id], note: next(here.map((f) => f.deletesAt)), bytes: add(here), kept: here }] : []),
+      ...(links.length ? [{ key: 'links', name: FOLDER[id], note: next(links.map((f) => f.expires)), bytes: add(links) }] : []),
+      ...(there.length ? [{ key: `drive ${id}`, name: FOLDER[id], note: `${files(there.length)} · Google Drive`, bytes: add(there), drive: there }] : []),
+    ];
+  };
+  // Files that went to Google Drive before they were marked with their tool.
+  const unmarked = (inDrive?.files ?? []).filter((f) => !f.by || !(f.by in FOLDER));
+  const folders = [
+    ...(Object.keys(FOLDER) as FolderId[]).flatMap(inFolder),
+    ...(unmarked.length ? [{ key: 'drive', name: 'Google Drive', note: files(unmarked.length), bytes: add(unmarked), drive: unmarked }] : []),
+  ];
+  const refresh = () => Promise.all([load(), loadKept()]);
   const gift = account?.paid && (!plan?.active || plan.status === 'comp'); // an administrator, or a plan somebody gave them
   const canGrow = !owing && (tier === 'free' || Boolean(RANK[tier] < RANK[tiers?.premium ? 'premium' : tiers ? 'max' : 'monthly'] && plan?.active && !gift));
   const docLimit = tiers?.[tier]?.convertBytes ?? (tier === 'free' ? account?.free.bytes ?? 0 : config.uploads.maxConvertBytes);
@@ -290,7 +330,7 @@ export default function AccountPage() {
           </Section>
 
           {storage && (
-            <Section id="storage" title="Storage" note={`Storage here is temporary. Files are deleted ${keptFor(storage.keepHours)} after you add them.`}>
+            <Section id="storage" title="Storage" note={driveOf ? `Files in Cloud are deleted after ${keptFor(storage.keepHours)}. Files in Google Drive stay, and take no room here.` : `Storage here is temporary. Files are deleted ${keptFor(storage.keepHours)} after you add them.`}>
               <div className="ac-split">
                 <div className="ac-usage">
                   <p className="ac-used"><strong>{size(storage.used)}</strong> of {size(storage.limit)} used <span>{size(Math.max(0, storage.limit - storage.used))} free</span></p>
@@ -301,13 +341,20 @@ export default function AccountPage() {
                 </div>
                 <div className="ac-folders">
                   <h3 className="ac-sub">Active folders</h3>
-                  {storage.folders.length ? (
+                  {folders.length ? (
                     <ul className="ac-rows">
-                      {storage.folders.map((f) => (
-                        <FolderRow key={f.id} folder={f} onChange={load} />
+                      {folders.map((f) => (
+                        <FolderRow key={f.key} folder={f} onChange={refresh} />
                       ))}
                     </ul>
-                  ) : <p className="ac-muted">No files stored right now. Files you upload or convert will appear here.</p>}
+                  ) : (
+                    <div className="ac-none">
+                      <FolderOpen size={38} strokeWidth={1.2} aria-hidden="true" />
+                      <p>{!kept || (driveOf && !inDrive) ? 'Looking for your files…' : 'No files stored right now.'}</p>
+                      {saving?.to === 'device' && <small>New files stay on your device. <a href="#saving">Change</a></small>}
+                    </div>
+                  )}
+                  {inDrive?.problem && <p className="ac-muted" role="alert">{inDrive.problem}</p>}
                 </div>
               </div>
             </Section>

@@ -15,7 +15,7 @@ let saved = 0;
 
 async function send(to: keyof typeof PLACE, file: File, by: string) {
   if (to === 'app') { await uploadFile(file, 'keep', { by }); keptChanged(); return; }
-  const { url } = await api<{ url: string }>('/connections/google-drive/upload', { method: 'POST', json: { name: file.name, size: file.size } });
+  const { url } = await api<{ url: string }>('/connections/google-drive/upload', { method: 'POST', json: { name: file.name, size: file.size, by } });
   await retry(async () => { const r = await fetch(url, { method: 'PUT', body: file }); if (!r.ok) throw new ApiProblem('Google Drive did not accept the file. Try again.', r.status); });
 }
 

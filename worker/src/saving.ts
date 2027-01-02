@@ -4,7 +4,7 @@
  * from the browser straight to Google; this Worker only opens the upload.
  */
 import { currentUser, homeOrigin, type User } from './auth.ts';
-import { cleanName, kindOf } from './files.ts';
+import { MADE_BY, cleanName, kindOf } from './files.ts';
 import { ApiError, countUse, json, log, readJson, secretOf, str } from './http.ts';
 import { TIERS, tierOf } from './plan.ts';
 
@@ -127,11 +127,33 @@ async function accessToken(env: Env, userId: string, sealed: string): Promise<st
   return got.access_token;
 }
 
+const FOLDER_TYPE = 'application/vnd.google-apps.folder';
+type DriveItem = { id: string; name: string; size?: string; mimeType: string; parents?: string[]; appProperties?: { by?: string } };
+/**
+ * What this app has put in the person's Drive. Google shows the app only files it made or was handed,
+ * and those that were handed to it to work on are left out: they are not in a folder of ours.
+ */
+export async function driveFiles(env: Env, user: User): Promise<Response> {
+  const row = await rowOf(env, user.id);
+  if (!row?.drive_token) return json({ files: [], more: false });
+  const url = new URL('https://www.googleapis.com/drive/v3/files');
+  url.search = new URLSearchParams({ q: 'trashed = false', orderBy: 'folder,createdTime desc', pageSize: '1000', fields: 'nextPageToken,files(id,name,size,mimeType,parents,appProperties)' }).toString();
+  const r = await fetch(url, { headers: { Authorization: `Bearer ${await accessToken(env, user.id, row.drive_token)}` }, signal: AbortSignal.timeout(15_000) }).catch(() => { throw BUSY(); });
+  if (!r.ok) { log('drive.list_failed', { status: r.status }); throw BUSY(); }
+  const { files = [], nextPageToken } = await r.json<{ files?: DriveItem[]; nextPageToken?: string }>();
+  const ours = new Set(files.filter((f) => f.mimeType === FOLDER_TYPE).map((f) => f.id));
+  return json({
+    files: files.filter((f) => f.mimeType !== FOLDER_TYPE && f.parents?.some((p) => ours.has(p))).map((f) => ({ id: f.id, name: f.name, size: Number(f.size) || 0, by: f.appProperties?.by ?? null })),
+    more: Boolean(nextPageToken),
+  });
+}
+
 /** Opens an upload in the person's Drive and gives back its one-file address, which the browser sends the file to. */
 export async function driveUpload(request: Request, env: Env, user: User): Promise<Response> {
   const input = await readJson(request);
   const name = cleanName(input.name);
   const size = Number(input.size);
+  const by = MADE_BY.includes(str(input.by)) ? { appProperties: { by: str(input.by) } } : {}; // the tool, which only this app can read there
   if (!Number.isSafeInteger(size) || size <= 0 || !kindOf(name)) throw new ApiError(400, 'That file cannot be saved.', 'bad_file');
   if (size > TIERS[await tierOf(env, user)].fileBytes) throw new ApiError(413, 'That file is larger than your plan allows.', 'too_large');
   const row = await rowOf(env, user.id);
@@ -141,14 +163,14 @@ export async function driveUpload(request: Request, env: Env, user: User): Promi
   const ask = (url: string, body: object, headers: Record<string, string> = {}) =>
     fetch(url, { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json; charset=UTF-8', ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) }).catch(() => { throw BUSY(); });
   const makeFolder = async () => {
-    const r = await ask('https://www.googleapis.com/drive/v3/files?fields=id', { name: 'Stationarry', mimeType: 'application/vnd.google-apps.folder' });
+    const r = await ask('https://www.googleapis.com/drive/v3/files?fields=id', { name: 'Stationarry', mimeType: FOLDER_TYPE });
     const { id } = r.ok ? await r.json<{ id?: string }>() : {};
     if (!id) { log('drive.folder_failed', { status: r.status }); throw BUSY(); }
     await env.DB.prepare('UPDATE saving SET drive_folder = ? WHERE user_id = ?').bind(id, user.id).run();
     return id;
   };
   // Naming our address here is what lets the browser send the file there itself.
-  const open = (folder: string) => ask('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable', { name, parents: [folder] }, { Origin: homeOrigin(request, env), 'X-Upload-Content-Length': String(size) });
+  const open = (folder: string) => ask('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable', { name, parents: [folder], ...by }, { Origin: homeOrigin(request, env), 'X-Upload-Content-Length': String(size) });
   let r = await open(row.drive_folder ?? await makeFolder());
   if (r.status === 404 && row.drive_folder) r = await open(await makeFolder()); // the folder was deleted
   const url = r.headers.get('location');

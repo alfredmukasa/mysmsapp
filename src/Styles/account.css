@@ -55,8 +55,8 @@
 .ac-empty a { text-decoration: none; }
 
 .ac-used { color: var(--muted); font-size: 15px; font-variant-numeric: tabular-nums; }
-.ac-used strong { color: var(--ink); font-size: 2.3rem; font-weight: 600; letter-spacing: -.04em; }
-.ac-used span { float: right; margin-top: 1.35em; }
+.ac-used strong { color: var(--ink); font-size: 1.7rem; font-weight: 600; letter-spacing: -.04em; }
+.ac-used span { float: right; margin-top: .75em; }
 /* Usage on the left, folders in the right-hand corner; one above the other when there is no room */
 #storage .ac-body { container-type: inline-size; }
 .ac-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; }
@@ -67,21 +67,26 @@
   .ac-split { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 36px; }
   .ac-folders { padding-left: 36px; border-left: 1px solid var(--line); }
   .ac-split .ac-map { grid-template-columns: repeat(20, minmax(0, 1fr)); }
-  .ac-split .ac-kinds { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ac-split .ac-kinds { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
-@container (min-width: 820px) { .ac-split .ac-kinds { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-.ac-map { display: grid; grid-template-columns: repeat(40, minmax(0, 1fr)); gap: 4px; }
+.ac-map { display: grid; grid-template-columns: repeat(30, minmax(0, 1fr)); gap: 4px; }
 .ac-map i { aspect-ratio: 1; border-radius: 3px; background: rgba(var(--tint),.09); }
-.ac-kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 14px 20px; }
-.ac-kinds span { display: block; color: var(--muted); font-size: 13.5px; }
-.ac-kinds span::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 7px; border-radius: 2px; background: var(--dot); }
-.ac-kinds b { font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+.ac-kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px 14px; }
+.ac-kinds span { display: block; color: var(--muted); font-size: 12.5px; }
+.ac-kinds small { display: inline; margin-left: 6px; font-size: 12.5px; white-space: nowrap; }
+.ac-kinds span::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 2px; background: var(--dot); }
+.ac-kinds b { font-size: .95rem; font-variant-numeric: tabular-nums; }
 .ac-sub { margin-top: 10px !important; font-size: 15px; font-weight: 600; }
 
 .ac-rows > li { border-top: 1px solid var(--line); }
 .ac-rows > li:first-child { border-top: 0; }
 .ac-folder svg { flex: none; }
-.ac-folder > button { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 60px; padding: 10px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ac-folder > button > svg { width: 19px; }
+.ac-folder > button small { margin: 0; font-size: 12.5px; }
+.ac-none { display: grid; justify-items: center; gap: 4px; padding: 10px 0; color: var(--muted); font-size: 14.5px; text-align: center; }
+.ac-none svg { opacity: .55; }
+.ac-none a { color: var(--ink); text-underline-offset: 3px; }
+.ac-folder > button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 5px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .ac-folder > button:hover b { text-decoration: underline; text-underline-offset: 3px; }
 .ac-folder > button > svg { color: var(--muted); }
 .ac-folder > button > span, .ac-folder ul span { flex: 1; min-width: 0; }
